@@ -1,0 +1,30 @@
+#pragma code_page(65001)
+#include "capsule-version.h"
+1 ICON "assets/jino.ico"
+1 24 "assets/windows.manifest"
+1 VERSIONINFO
+ FILEVERSION CAPSULE_VERSION_PARTS
+ PRODUCTVERSION CAPSULE_VERSION_PARTS
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x2L
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "080404b0"
+        BEGIN
+            VALUE "FileDescription", "Jino的小岛"
+            VALUE "InternalName", "JinoIsland"
+            VALUE "OriginalFilename", "Jino的小岛.exe"
+            VALUE "ProductName", "Jino的小岛"
+            VALUE "ProductVersion", CAPSULE_PRODUCT_VERSION
+            VALUE "FileVersion", CAPSULE_FILE_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0804, 1200
+    END
+END

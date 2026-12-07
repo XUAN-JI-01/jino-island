@@ -1,0 +1,138 @@
+use super::*;
+use std::{sync::{Arc, mpsc::{self, TryRecvError}}, time::Instant};
+
+fn current_position(sample: &NowPlaying, original: f64) -> f64 {
+    if !sample.playing { return sample.position; }
+    let playhead = match sample.sampled_at {
+        Some(at) => sample.position + Instant::now().saturating_duration_since(at).as_secs_f64() * sample.playback_rate(),
+        None => original,
+    };
+    if sample.duration > 0. { playhead.min(sample.duration) } else { playhead }
+}
+
+fn copy_text(to: &mut String, from: &String) {
+    if to != from { to.clone_from(from); }
+}
+
+impl App {
+    pub(super) fn update_media(&mut self, env: &Env, ctx: &egui::Context) {
+        let sample = &env.media;
+        if !self.module_on(MUSIC_PAGE) || !sample.is_music() {
+            self.music_seek_ui = None;
+            self.music_restart_at = None;
+            self.music_volume_open = false;
+            self.music_volume_quiet_until = 0.;
+            self.music_volume_ui = None;
+            self.ly = LyricsState::default();
+            self.media = NowPlaying::default();
+            self.media_anchor = Default::default();
+            self.music_artwork = None;
+            return;
+        }
+        let different_player = self.media.source != sample.source;
+        let different_id = self.media.song_id.zip(sample.song_id).is_some_and(|(old, new)| old != new);
+        if different_player || different_id { self.ly = LyricsState::default(); }
+        if different_player || sample.volume.is_none() { self.music_volume_open = false; }
+        if different_player || sample.volume.is_none() || self.t >= self.music_volume_quiet_until {
+            self.music_volume_ui = sample.volume;
+        }
+        let anchor = &mut self.media_anchor;
+        if anchor.0 != sample.title || (anchor.1 - sample.position).abs() > 0.01 || anchor.3 != sample.playing {
+            copy_text(&mut anchor.0, &sample.title);
+            (anchor.1, anchor.2, anchor.3) = (sample.position, env.t, sample.playing);
+        }
+        let pos = current_position(sample, anchor.1);
+        let NowPlaying { title, artist, album, source, song_id, playback_type, sampled_at, published, playing,
+            position: _, duration, volume, artwork } = sample;
+        let current = &mut self.media;
+        copy_text(&mut current.source, source);
+        copy_text(&mut current.title, title);
+        copy_text(&mut current.artist, artist);
+        copy_text(&mut current.album, album);
+        (current.song_id, current.playing, current.playback_type) = (*song_id, *playing, *playback_type);
+        (current.sampled_at, current.published, current.position) = (*sampled_at, *published, pos);
+        (current.duration, current.volume) = (*duration, *volume);
+        match artwork {
+            Some(image) => {
+                if self.music_artwork.as_ref().is_none_or(|(old, _)| !Arc::ptr_eq(image, old)) {
+                    self.music_artwork = Some((image.clone(), ctx.load_texture("music-artwork", image.clone(), egui::TextureOptions::LINEAR)));
+                }
+                if current.artwork.as_ref().is_none_or(|old| !Arc::ptr_eq(image, old)) { current.artwork = Some(image.clone()); }
+            }
+            None => { self.music_artwork = None; current.artwork = None; }
+        }
+    }
+
+    fn receive_lyrics(&mut self) {
+        let Some(answer) = self.ly.rx.as_ref().map(|rx| rx.try_recv()) else { return; };
+        let result = match answer {
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err(lyrics::FetchError::Unavailable(
+                crate::tr!("歌词读取已中断", "The lyrics request was interrupted").into())),
+            Ok(result) => result,
+        };
+        self.ly.rx = None;
+        self.ly.loading = false;
+        match result {
+            Ok((value, _)) => {
+                self.ly.lyrics = Some(value);
+                self.ly.error = None;
+                self.ly.retry_at = None;
+            }
+            Err(error) => {
+                let transient = matches!(&error, lyrics::FetchError::InvalidResponse(_) | lyrics::FetchError::Unavailable(_));
+                self.ly.retry_at = (transient && self.ly.attempts < NETWORK_RETRIES).then_some(self.t + 30.);
+                self.ly.error = Some(error);
+            }
+        }
+    }
+
+    pub(super) fn poll_lyrics(&mut self) {
+        let enabled = self.show_lyrics || self.settings.island_lyrics;
+        if !enabled || self.media.title.is_empty() || !self.media.is_music() || self.music_lyrics_limited() {
+            self.ly = Default::default();
+            return;
+        }
+        let current = &self.media;
+        let synced = self.ly.lyrics.as_ref().is_some_and(|v| v.synced);
+        if lyric_key_matches(&self.ly.key, current) {
+            let identified = !self.ly.loading && !synced && self.ly.song_id.is_none() && current.song_id.is_some();
+            if identified || self.ly.retry_at.is_some_and(|deadline| deadline <= self.t) {
+                let key = std::mem::take(&mut self.ly.key);
+                self.start_lyrics(key, None, true);
+            }
+        } else {
+            let change = self.ly.song.as_ref().map_or(SongChange::Different, |old| song_change(old, current));
+            let key = format!("{}|{}|{:.0}", current.title, current.artist, current.duration);
+            if synced && change == SongChange::Same {
+                self.ly.key = key;
+                self.ly.song = Some(LyricSong::of(current));
+            } else {
+                let keep = if change == SongChange::Different { None } else { self.ly.lyrics.take() };
+                self.start_lyrics(key, keep, false);
+            }
+        }
+        self.spawn_lyrics_job();
+        self.receive_lyrics();
+    }
+
+    pub(super) fn spawn_lyrics_job(&mut self) {
+        if self.ly_worker.as_ref().is_some_and(|w| !w.is_finished()) || self.ly.pending.is_none() { return; }
+        let Some(slot) = crate::resources::LYRICS.acquire() else { return; };
+        let Some(query) = self.ly.pending.take() else { return; };
+        let (sender, receiver) = mpsc::channel();
+        self.ly_worker = slot.spawn(move || {
+            let answer = lyrics::fetch_for_display_with(&query.source, &query.title, &query.artist, query.duration, query.song_id, None, query.manual);
+            let _ = sender.send(answer);
+        });
+        match &self.ly_worker {
+            Some(_) => self.ly.rx = Some(receiver),
+            None => { self.ly.key.clear(); self.ly.loading = false; self.ly.rx = None; }
+        }
+    }
+
+    pub fn set_lyrics(&mut self, title: &str, artist: &str, duration: f64, text: lyrics::Lyrics) {
+        let key = format!("{title}|{artist}|{duration:.0}");
+        self.ly = LyricsState { lyrics: Some(text), key, ..Default::default() };
+    }
+}

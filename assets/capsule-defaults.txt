@@ -1,0 +1,10 @@
+language=zh-CN
+skin=classic
+island_shape=pill
+glass_blur=1
+mail_enabled=0
+calendar_auto_sync=0
+clipboard_history=0
+show_weather=0
+clock_seconds=0
+notification_preview=1

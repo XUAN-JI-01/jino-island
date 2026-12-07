@@ -1,0 +1,265 @@
+//! Schedule read-only receiver queries and publish completed samples on the next
+//! enumeration pass. A reconnect always receives a new generation number.
+use super::compat::{builtin_receivers, BatteryProtocol, Package};
+use super::{usb_battery_protocols, BatteryReading, BatterySource, Device, FRESH_FOR};
+use std::collections::BTreeMap;
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::{Duration, Instant};
+
+type Read = fn(&str, BatteryProtocol) -> Option<(u8, Option<bool>)>;
+const RETRY: Duration = Duration::from_secs(20);
+const REFRESH: Duration = Duration::from_secs(60);
+
+static PENDING: Mutex<[Option<Arc<str>>; 4]> = Mutex::new([const { None }; 4]);
+
+pub(super) fn is_reading(id: &str) -> bool {
+    PENDING
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .iter()
+        .any(|cell| cell.as_deref() == Some(id))
+}
+
+struct Reservation {
+    index: usize,
+    id: Arc<str>,
+}
+impl Reservation {
+    fn new(id: &str) -> Option<Self> {
+        let mut slots = PENDING.lock().unwrap_or_else(|p| p.into_inner());
+        if slots.iter().any(|slot| slot.as_deref() == Some(id)) {
+            return None;
+        }
+        let index = slots.iter().position(Option::is_none)?;
+        let owner = Arc::<str>::from(id);
+        slots[index] = Some(owner.clone());
+        Some(Self { index, id: owner })
+    }
+}
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        PENDING.lock().unwrap_or_else(|p| p.into_inner())[self.index] = None;
+    }
+}
+
+struct Completion {
+    id: Arc<str>,
+    generation: u64,
+    value: Option<BatteryReading>,
+}
+struct DeviceSlot {
+    protocol: BatteryProtocol,
+    generation: u64,
+    seen: bool,
+    pending: bool,
+    next: Instant,
+    value: Option<BatteryReading>,
+}
+impl DeviceSlot {
+    fn new(protocol: BatteryProtocol, generation: u64, now: Instant) -> Self {
+        Self {
+            protocol,
+            generation,
+            seen: true,
+            pending: false,
+            next: now,
+            value: None,
+        }
+    }
+}
+
+pub(super) struct Poller {
+    entries: BTreeMap<String, DeviceSlot>,
+    generation: u64,
+    send: mpsc::Sender<Completion>,
+    completed: mpsc::Receiver<Completion>,
+    read: Read,
+}
+impl Poller {
+    pub(super) fn new() -> Self {
+        let (send, completed) = mpsc::channel();
+        Self {
+            entries: BTreeMap::new(),
+            generation: 0,
+            send,
+            completed,
+            read: usb_battery_protocols::read,
+        }
+    }
+
+    pub(super) fn sync(
+        &mut self,
+        devices: &[Device],
+        pack: Option<&Package>,
+        now: Instant,
+        enhanced: bool,
+    ) {
+        for slot in self.entries.values_mut() {
+            slot.seen = false;
+        }
+        for device in devices {
+            let Some((model, _)) = device
+                .id
+                .strip_prefix("usb:USB\\")
+                .and_then(|id| id.split_once('\\'))
+            else {
+                continue;
+            };
+            let Some(protocol) = builtin_receivers()
+                .battery_protocol(model)
+                .or_else(|| pack?.battery_protocol(model))
+            else {
+                continue;
+            };
+            if enhanced
+                && protocol == BatteryProtocol::Mouse(super::compat::MouseReader::InphicIn10)
+            {
+                continue;
+            }
+            if let Some(existing) = self.entries.get_mut(&device.id) {
+                if existing.protocol == protocol {
+                    existing.seen = true;
+                    continue;
+                }
+            }
+            self.generation = self.generation.wrapping_add(1);
+            self.entries.insert(
+                device.id.clone(),
+                DeviceSlot::new(protocol, self.generation, now),
+            );
+        }
+        self.entries.retain(|_, s| s.seen);
+    }
+
+    pub(super) fn target_ids(&self) -> impl Iterator<Item = &str> {
+        self.entries.keys().map(|s| s.as_str())
+    }
+    pub(super) fn invalidate(&mut self, id: &str) {
+        if let Some(slot) = self.entries.get_mut(id) {
+            self.generation = self.generation.wrapping_add(1);
+            *slot = DeviceSlot::new(slot.protocol, self.generation, Instant::now());
+        }
+    }
+    fn collect(&mut self, now: Instant) {
+        for result in self.completed.try_iter() {
+            let Some(slot) = self.entries.get_mut(result.id.as_ref()) else {
+                continue;
+            };
+            if result.generation != slot.generation {
+                continue;
+            }
+            slot.pending = false;
+            slot.next = now
+                + if result.value.is_some() {
+                    REFRESH
+                } else {
+                    RETRY
+                };
+            slot.value = result.value;
+        }
+    }
+
+    pub(super) fn poll(
+        &mut self,
+        devices: &mut [Device],
+        now: Instant,
+        blocked: impl Fn(&str) -> bool,
+    ) {
+        self.collect(now);
+        for item in devices {
+            let live = self.entries.get_mut(&item.id);
+            item.reading = live
+                .as_deref()
+                .and_then(|s| s.value.as_ref())
+                .filter(|v| now.saturating_duration_since(v.observed) <= FRESH_FOR)
+                .cloned();
+            item.battery = item.reading.as_ref().map(|r| r.percent);
+            let Some(slot) = live else {
+                continue;
+            };
+            if slot.pending || now < slot.next || blocked(&item.id) {
+                continue;
+            }
+            let Some(owner) = Reservation::new(&item.id) else {
+                continue;
+            };
+            let (send, read, protocol, generation) =
+                (self.send.clone(), self.read, slot.protocol, slot.generation);
+            let worker = std::thread::Builder::new()
+                .name("capsule-device-battery".into())
+                .stack_size(384 * 1024)
+                .spawn(move || {
+                    let value = std::panic::catch_unwind(|| read(&owner.id, protocol))
+                        .ok()
+                        .flatten()
+                        .filter(|(p, _)| *p <= 100)
+                        .map(|(p, c)| {
+                            BatteryReading::new(p, BatterySource::UsbReceiver, Instant::now(), c)
+                        });
+                    let id = owner.id.clone();
+                    drop(owner);
+                    let _ = send.send(Completion {
+                        id,
+                        generation,
+                        value,
+                    });
+                });
+            slot.pending = worker.is_ok();
+            if !slot.pending {
+                slot.next = now + RETRY;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ports_are_exclusive_across_pollers_and_release_on_worker_drop() {
+        let id = "fixture:receiver-reservation";
+        let lease = Reservation::new(id).unwrap();
+        assert!(is_reading(id));
+        assert!(Reservation::new(id).is_none());
+        drop(lease);
+        assert!(!is_reading(id));
+    }
+
+    #[test]
+    fn late_results_cannot_reappear_after_reconnection_or_invalidation() {
+        let id = r"usb:USB\VID_1D57&PID_FA65\test";
+        let mut devices = [Device {
+            id: id.into(),
+            ..Default::default()
+        }];
+        let mut poller = Poller::new();
+        let t = Instant::now();
+        poller.sync(&devices, None, t, false);
+        let old = poller.entries[id].generation;
+        poller.sync(&[], None, t, false);
+        poller.sync(&devices, None, t, false);
+        let current = poller.entries[id].generation;
+        for (generation, percent) in [(old, 83), (current, 0)] {
+            poller
+                .send
+                .send(Completion {
+                    id: id.into(),
+                    generation,
+                    value: Some(BatteryReading::new(
+                        percent,
+                        BatterySource::UsbReceiver,
+                        t,
+                        None,
+                    )),
+                })
+                .unwrap();
+        }
+        poller.poll(&mut devices, t, |_| true);
+        assert_eq!(devices[0].battery, Some(0));
+        poller.invalidate(id);
+        poller.poll(&mut devices, t, |_| true);
+        assert_eq!(devices[0].battery, None);
+        poller.sync(&devices, None, t, true);
+        assert!(poller.target_ids().next().is_none());
+    }
+}

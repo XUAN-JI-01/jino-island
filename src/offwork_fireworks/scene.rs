@@ -1,0 +1,470 @@
+use crate::app::ShiftOccasion;
+use std::f32::consts::TAU;
+
+pub(super) const DURATION: f32 = 6.2;
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Placement {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+impl Placement {
+    pub fn actor(width: i32, height: i32) -> Self {
+        let h = (height as f32 * 0.55)
+            .min(width as f32 * 0.86)
+            .round()
+            .max(5.) as i32;
+        let w = (4 * h / 5).max(4);
+        Self {
+            x: (width - w) / 2,
+            y: ((height as f32 * 0.51) as i32 - h / 2).max(0),
+            w,
+            h,
+        }
+    }
+
+    pub fn gaze(self, x: i32, y: i32) -> [f32; 2] {
+        [
+            ((x - self.x) as f32 / self.w as f32 * 2. - 1.).clamp(-1., 1.),
+            ((y - self.y) as f32 / self.h as f32 * 2. - 0.66).clamp(-1., 1.),
+        ]
+    }
+}
+
+pub(super) fn opacity(seconds: f32, reduced: bool) -> u8 {
+    if reduced {
+        return 237;
+    }
+    let ratio = (seconds / 0.42)
+        .min((DURATION - seconds) / 0.52)
+        .clamp(0., 1.);
+    (237. * ratio * ratio * (3. - 2. * ratio)).round() as u8
+}
+
+type RGB = [u8; 3];
+fn pack(c: RGB) -> u32 {
+    u32::from_be_bytes([0, c[0], c[1], c[2]])
+}
+fn compose(a: u32, b: RGB, amount: f32) -> u32 {
+    let alpha = (amount.clamp(0., 1.) * 256.) as u32;
+    let rgb = pack(b);
+    let blend = |mask: u32| (((a & mask) * (256 - alpha) + (rgb & mask) * alpha) >> 8) & mask;
+    blend(0x00ff00ff) | blend(0x0000ff00)
+}
+
+#[derive(Clone, Copy)]
+struct Dot {
+    x: f32,
+    y: f32,
+}
+
+struct Surface {
+    w: usize,
+    h: usize,
+    pixels: Vec<u32>,
+}
+
+impl Surface {
+    fn blank(w: usize, h: usize) -> Option<Self> {
+        let len = w.checked_mul(h)?;
+        let mut pixels = Vec::new();
+        pixels.try_reserve_exact(len).ok()?;
+        pixels.resize(len, 0);
+        Some(Self { w, h, pixels })
+    }
+
+    fn area(
+        &mut self,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        mut blend: impl FnMut(f32, f32, u32) -> u32,
+    ) {
+        let xs =
+            (x0.floor().max(0.) as usize).min(self.w)..(x1.ceil().max(0.) as usize).min(self.w);
+        let ys =
+            (y0.floor().max(0.) as usize).min(self.h)..(y1.ceil().max(0.) as usize).min(self.h);
+        if xs.is_empty() || ys.is_empty() {
+            return;
+        }
+        for y in ys {
+            let row = &mut self.pixels[y * self.w..(y + 1) * self.w];
+            for (i, pixel) in row[xs.clone()].iter_mut().enumerate() {
+                *pixel = blend((xs.start + i) as f32 + 0.5, y as f32 + 0.5, *pixel);
+            }
+        }
+    }
+
+    fn point(&self, x: f32, y: f32) -> Dot {
+        Dot {
+            x: x * self.w as f32,
+            y: y * self.h as f32,
+        }
+    }
+
+    fn glow(&mut self, at: Dot, rx: f32, ry: f32, color: RGB, alpha: f32) {
+        if rx < 0.25 || ry < 0.25 {
+            return;
+        }
+        self.area(at.x - rx, at.y - ry, at.x + rx, at.y + ry, |x, y, p| {
+            let u = (x - at.x) / rx;
+            let v = (y - at.y) / ry;
+            let t = (1. - u * u - v * v).max(0.);
+            compose(p, color, t * t * alpha)
+        });
+    }
+
+    fn stroke(&mut self, a: Dot, b: Dot, width: f32, color: RGB, opacity: f32) {
+        let radius = width * 0.5;
+        let extent = radius + 1.;
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
+        let length = (dx * dx + dy * dy).max(0.0001);
+        self.area(
+            a.x.min(b.x) - extent,
+            a.y.min(b.y) - extent,
+            a.x.max(b.x) + extent,
+            a.y.max(b.y) + extent,
+            |x, y, p| {
+                let f = (((x - a.x) * dx + (y - a.y) * dy) / length).clamp(0., 1.);
+                let u = x - a.x - f * dx;
+                let v = y - a.y - f * dy;
+                let coverage = (radius + 0.55 - (u * u + v * v).sqrt()).clamp(0., 1.);
+                compose(p, color, coverage * opacity)
+            },
+        );
+    }
+
+    fn ring(&mut self, at: Dot, radius: f32, squash: f32, width: f32, color: RGB, strength: f32) {
+        let d = radius + width + 1.;
+        self.area(
+            at.x - d,
+            at.y - d * squash - 1.,
+            at.x + d,
+            at.y + d * squash + 1.,
+            |x, y, p| {
+                let a = x - at.x;
+                let b = (y - at.y) / squash;
+                let coverage =
+                    (0.55 + 0.5 * width - ((a * a + b * b).sqrt() - radius).abs()).clamp(0., 1.);
+                compose(p, color, strength * coverage)
+            },
+        );
+    }
+}
+
+fn noise(seed: u32) -> f32 {
+    let mut v = seed.wrapping_mul(0x7feb352d);
+    v ^= v >> 15;
+    v = v.wrapping_mul(0x846ca68b);
+    ((v ^ (v >> 16)) & 0xffff) as f32 / 65535.
+}
+
+pub(super) struct Backdrop {
+    pub width: usize,
+    pub height: usize,
+    scene: ShiftOccasion,
+    base: Vec<u32>,
+    frame: Surface,
+}
+
+impl Backdrop {
+    pub fn new(w: i32, h: i32, scene: ShiftOccasion) -> Option<Self> {
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+        let scale = (1120. / w as f32).min(700. / h as f32).min(1.);
+        let (width, height) = (
+            (w as f32 * scale).round().max(1.) as usize,
+            (h as f32 * scale).round().max(1.) as usize,
+        );
+        let mut frame = Surface::blank(width, height)?;
+        prepare(&mut frame, scene);
+        let mut base = Vec::new();
+        base.try_reserve_exact(frame.pixels.len()).ok()?;
+        base.extend_from_slice(&frame.pixels);
+        Some(Self {
+            width,
+            height,
+            scene,
+            base,
+            frame,
+        })
+    }
+
+    pub fn render(&mut self, seconds: f32, reduced: bool, reaction: f32) -> &[u32] {
+        self.frame.pixels.copy_from_slice(&self.base);
+        match self.scene {
+            ShiftOccasion::OffWork => {
+                for (i, &(x, y, start, scale, color)) in SHELLS.iter().enumerate() {
+                    let age = if reduced {
+                        if i % 2 != 0 || i > 4 {
+                            continue;
+                        }
+                        0.50 + 0.07 * i as f32
+                    } else {
+                        seconds - start
+                    };
+                    shell(&mut self.frame, i as u32, x, y, age, scale, color);
+                }
+            }
+            ShiftOccasion::Lunch => steam(&mut self.frame, if reduced { 0.7 } else { seconds }),
+        }
+        if reaction > 0.01 {
+            let center = self.frame.point(0.56, 0.43);
+            let color = match self.scene {
+                ShiftOccasion::Lunch => [151, 96, 56],
+                ShiftOccasion::OffWork => [242, 202, 136],
+            };
+            let travel = (1. - reaction) * self.height as f32 * 0.072;
+            for i in 0..6 {
+                let a = i as f32 * TAU / 6.;
+                let distance =
+                    (0.032 * self.height as f32 + travel) * (if reduced { 0.55 } else { 1. });
+                let pt = Dot {
+                    x: center.x + a.cos() * distance,
+                    y: center.y + a.sin() * distance,
+                };
+                self.frame.stroke(
+                    pt,
+                    Dot {
+                        x: pt.x + 2.2 * a.cos(),
+                        y: pt.y + 2.2 * a.sin(),
+                    },
+                    1.5,
+                    color,
+                    reaction * 0.76,
+                );
+            }
+        }
+        &self.frame.pixels
+    }
+}
+
+fn prepare(canvas: &mut Surface, scene: ShiftOccasion) {
+    let w = canvas.w as f32;
+    let h = canvas.h as f32;
+    let (top, bottom) = match scene {
+        ShiftOccasion::OffWork => ([11, 17, 35], [29, 37, 58]),
+        ShiftOccasion::Lunch => ([222, 199, 163], [192, 154, 123]),
+    };
+    for (y, row) in canvas.pixels.chunks_exact_mut(canvas.w).enumerate() {
+        row.fill(compose(pack(top), bottom, y as f32 / h));
+    }
+    match scene {
+        ShiftOccasion::OffWork => {
+            canvas.glow(
+                canvas.point(0.25, 0.32),
+                w * 0.48,
+                h * 0.62,
+                [51, 46, 88],
+                0.59,
+            );
+            canvas.glow(
+                canvas.point(0.79, 0.67),
+                w * 0.52,
+                h * 0.58,
+                [37, 74, 79],
+                0.59,
+            );
+            for i in 0..93 {
+                let p = canvas.point(noise(17 * i + 2), noise(17 * i + 3) * 0.85);
+                canvas.stroke(
+                    p,
+                    p,
+                    0.5 + 1.15 * noise(17 * i + 4),
+                    [166, 185, 195],
+                    0.14 + 0.38 * noise(17 * i + 5),
+                );
+            }
+            canvas.glow(
+                canvas.point(0.5, 0.765),
+                h * 0.22,
+                h * 0.035,
+                [3, 8, 19],
+                0.86,
+            );
+        }
+        ShiftOccasion::Lunch => {
+            canvas.glow(
+                canvas.point(0.46, 0.29),
+                w * 0.59,
+                h * 0.64,
+                [239, 222, 182],
+                0.8,
+            );
+            canvas.glow(
+                canvas.point(0.92, 0.07),
+                w * 0.4,
+                h * 0.73,
+                [223, 170, 105],
+                0.6,
+            );
+            // Cloth stripes stay at the edges and leave the face and eyes clear.
+            for i in 0..11 {
+                let x = -h * 0.65 + i as f32 * h * 0.058;
+                canvas.stroke(
+                    Dot { x, y: h },
+                    Dot {
+                        x: x + h * 0.37,
+                        y: h * 0.51,
+                    },
+                    (h * 0.003).max(1.),
+                    [136, 114, 91],
+                    0.15,
+                );
+            }
+            let plate = canvas.point(0.006, 0.72);
+            let radius = h * 0.245;
+            canvas.glow(plate, radius * 1.15, radius * 0.82, [250, 226, 178], 0.87);
+            for (r, width, alpha) in [(1., 0.006, 0.44), (0.94, 0.003, 0.38), (0.75, 0.003, 0.34)] {
+                canvas.ring(plate, radius * r, 0.73, h * width, [148, 118, 87], alpha);
+            }
+            let saucer = canvas.point(0.92, 0.72);
+            canvas.ring(saucer, h * 0.13, 0.47, h * 0.0035, [136, 106, 77], 0.38);
+            canvas.ring(
+                Dot {
+                    x: saucer.x,
+                    y: saucer.y - h * 0.055,
+                },
+                h * 0.076,
+                0.46,
+                h * 0.008,
+                [247, 222, 171],
+                0.98,
+            );
+            canvas.glow(
+                canvas.point(0.5, 0.775),
+                h * 0.20,
+                h * 0.031,
+                [112, 88, 70],
+                0.46,
+            );
+        }
+    }
+}
+
+const SHELLS: &[(f32, f32, f32, f32, RGB)] = &[
+    (0.20, 0.36, 0.60, 0.94, [242, 192, 131]),
+    (0.78, 0.27, 1.27, 1.0, [156, 210, 205]),
+    (0.69, 0.40, 2.04, 0.68, [227, 164, 179]),
+    (0.14, 0.54, 2.80, 0.75, [155, 184, 223]),
+    (0.83, 0.48, 3.43, 1.12, [242, 196, 133]),
+    (0.27, 0.23, 4.37, 1.02, [199, 167, 222]),
+    (0.73, 0.38, 4.95, 0.93, [138, 204, 190]),
+];
+
+fn shell(canvas: &mut Surface, index: u32, x: f32, y: f32, age: f32, scale: f32, color: RGB) {
+    let origin = canvas.point(x, y);
+    let h = canvas.h as f32;
+    if (-0.50..0.).contains(&age) {
+        let lead = (-age / 0.50).powi(2) * h * 0.44;
+        let tip = Dot {
+            x: origin.x + lead * 0.03,
+            y: origin.y + lead,
+        };
+        canvas.stroke(
+            tip,
+            Dot {
+                x: tip.x + 0.4,
+                y: tip.y + 0.018 * h,
+            },
+            1.25,
+            color,
+            0.70,
+        );
+        return;
+    }
+    if !(0.0..1.66).contains(&age) {
+        return;
+    }
+    let alpha = (1. - age / 1.66).powf(0.85);
+    canvas.glow(
+        origin,
+        (h * 0.08 * scale).max(1.),
+        (h * 0.066 * scale).max(1.),
+        color,
+        0.19 * alpha,
+    );
+    for n in 0..41 {
+        let seed = index * 327 + n * 13;
+        let a = (n as f32 + 0.43 * noise(seed + 2)) * TAU / 41.;
+        let reach = h * (0.095 + 0.10 * noise(seed + 4)) * scale;
+        let spot = |t: f32| {
+            let radius = reach * (1. - (-2.5 * t).exp());
+            Dot {
+                x: origin.x + a.cos() * radius,
+                y: origin.y + a.sin() * radius + h * 0.036 * t * t,
+            }
+        };
+        let end = spot(age);
+        let middle = spot((age - 0.13).max(0.));
+        let tail = spot((age - 0.37).max(0.));
+        canvas.stroke(tail, middle, 1.25, color, alpha * 0.63);
+        canvas.stroke(
+            middle,
+            end,
+            1.6 + noise(seed) * 0.74,
+            color,
+            alpha.min(1.).sqrt(),
+        );
+        if n % 3 == 0 {
+            canvas.stroke(end, end, 2.4, [249, 227, 184], alpha.sqrt());
+        }
+    }
+}
+
+fn steam(canvas: &mut Surface, seconds: f32) {
+    let h = canvas.h as f32;
+    let base = canvas.point(0.92, 0.635);
+    for thread in 0..3 {
+        let draw = |t: f32| Dot {
+            x: base.x
+                + ((thread as f32 - 1.) * 0.022
+                    + (t * 4.2 + seconds * 0.83 + thread as f32 * 1.7).sin() * 0.012)
+                    * h,
+            y: base.y - t * h * (0.105 + thread as f32 * 0.011),
+        };
+        for n in 1..15 {
+            let t = n as f32 / 14.;
+            canvas.stroke(
+                draw((n - 1) as f32 / 14.),
+                draw(t),
+                (h * 0.004).max(1.),
+                [252, 234, 197],
+                (1. - t) * 0.60,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reduced_fireworks_are_steady_and_keep_the_subject_area_free() {
+        let mut art = Backdrop::new(1000, 500, ShiftOccasion::OffWork).unwrap();
+        let first = art.render(0.9, true, 0.).to_vec();
+        assert_eq!(first, art.render(4.1, true, 0.));
+        assert_ne!(first, art.render(1.1, false, 0.));
+        assert_eq!(first[250 * 1000 + 500], art.base[250 * 1000 + 500]);
+    }
+
+    #[test]
+    fn wide_and_portrait_displays_keep_the_entire_character_visible() {
+        for (w, h) in [(360, 800), (1920, 1080), (5120, 1440)] {
+            let r = Placement::actor(w, h);
+            assert!(r.x >= 0 && r.y >= 0 && r.x + r.w <= w && r.y + r.h <= h);
+            assert_eq!(r.w, 4 * r.h / 5);
+            let mut bg = Backdrop::new(w, h, ShiftOccasion::Lunch).unwrap();
+            assert!(bg.render(1., false, 0.).len() <= 1120 * 700);
+        }
+        assert_eq!(opacity(0., false), 0);
+        assert_eq!(opacity(DURATION, false), 0);
+        assert_eq!(opacity(3., false), 237);
+    }
+}

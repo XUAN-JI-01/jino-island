@@ -1,0 +1,735 @@
+//! 面板内绘制：局部坐标画布 `Card` + 全部矢量图标。
+//!
+//! `Card` 把「面板局部逻辑点」映射到屏幕，并自带裁剪、整体透明度与可交互开关：
+//! 切页时旧页用 `live = false` 的画布绘制，只画不响应点击，也不会和新页抢 id。
+
+use crate::theme::{self, font, W};
+use eframe::egui::{self, Color32, FontId, Id, Pos2, Rect, Response, Sense, Stroke, Vec2};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+mod rolling;
+pub(crate) use rolling::progress as digit_roll_progress;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum H {
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Clone)]
+pub struct Card<'a> {
+    pub ui: &'a egui::Ui,
+    pub painter: egui::Painter,
+    pub origin: Pos2,
+    pub s: f32,
+    pub live: bool,
+    pub(crate) readout: Option<Id>,
+    pub(crate) face_pointer: Option<&'a crate::dabai_gestures::FramePointer>,
+}
+
+impl<'a> Card<'a> {
+    pub fn new(ui: &'a egui::Ui, origin: Pos2, clip: Rect) -> Self {
+        Self {
+            ui,
+            origin,
+            s: 1.,
+            live: true,
+            readout: None,
+            face_pointer: None,
+            painter: ui.painter().with_clip_rect(clip),
+        }
+    }
+    pub fn pos(&self, x: f32, y: f32) -> Pos2 {
+        self.origin + egui::vec2(x * self.s, y * self.s)
+    }
+    pub fn rect(&self, x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect::from_min_size(self.pos(x, y), egui::vec2(w * self.s, h * self.s))
+    }
+    pub fn to_local(&self, p: Pos2) -> Pos2 {
+        ((p - self.origin) / self.s).to_pos2()
+    }
+    pub fn shifted(&self, dx: f32, dy: f32) -> Self {
+        Self {
+            origin: self.pos(dx, dy),
+            ..self.clone()
+        }
+    }
+    pub fn ghost(&self) -> Self {
+        Self {
+            live: false,
+            ..self.clone()
+        }
+    }
+    pub fn scaled(&self, x: f32, y: f32, factor: f32) -> Self {
+        let pivot = self.pos(x, y);
+        Self {
+            s: self.s * factor,
+            origin: pivot + (self.origin - pivot) * factor,
+            ..self.clone()
+        }
+    }
+    pub fn faded(&self, opacity: f32) -> Self {
+        let mut painter = self.painter.clone();
+        painter.multiply_opacity(opacity.clamp(0., 1.));
+        Self {
+            painter,
+            ..self.clone()
+        }
+    }
+    pub fn clipped(&self, x: f32, y: f32, w: f32, h: f32) -> Self {
+        let bounds = self.rect(x, y, w, h).intersect(self.painter.clip_rect());
+        Self {
+            painter: self.painter.with_clip_rect(bounds),
+            ..self.clone()
+        }
+    }
+    pub(crate) fn edge_control(&self, x: f32, y: f32, w: f32, h: f32) -> Option<Self> {
+        let inner = self.rect(x, y, w, h);
+        let outer = self.painter.clip_rect();
+        if inner.min.y < outer.min.y || inner.max.y > outer.max.y {
+            return None;
+        }
+        let available = (inner.min.x - outer.min.x).min(outer.max.x - inner.max.x);
+        if available <= 0. {
+            return None;
+        }
+        let fade = crate::anim::smoothstep(0., 6. * self.s, available);
+        let mut canvas = self.faded(fade);
+        canvas.live &= fade >= 0.8;
+        Some(canvas)
+    }
+    pub fn font(&self, size: f32, weight: W) -> FontId {
+        theme::font(self.s * size, weight)
+    }
+    pub fn galley(
+        &self,
+        text: &str,
+        size: f32,
+        weight: W,
+        ink: Color32,
+    ) -> std::sync::Arc<egui::Galley> {
+        let ordered = crate::rtl_text::display(text);
+        self.painter
+            .layout_no_wrap(ordered.into_owned(), self.font(size, weight), ink)
+    }
+    pub fn text_w(&self, text: &str, size: f32, weight: W) -> f32 {
+        let run = self.galley(text, size, weight, Color32::WHITE);
+        run.size().x / self.s
+    }
+    fn aligned(
+        &self,
+        x: f32,
+        y: f32,
+        galley: std::sync::Arc<egui::Galley>,
+        offset: f32,
+        ink: Color32,
+        h: H,
+    ) -> f32 {
+        let width = galley.size().x;
+        let fraction = match h {
+            H::Left => 0.,
+            H::Center => 0.5,
+            H::Right => 1.,
+        };
+        let anchored = self.pos(x, y) - egui::vec2(width * fraction, offset);
+        self.paint_readout(anchored, galley, ink);
+        width / self.s
+    }
+    pub fn centered_text(
+        &self,
+        x: f32,
+        y: f32,
+        text: &str,
+        size: f32,
+        weight: W,
+        ink: Color32,
+        h: H,
+    ) {
+        if text.is_empty() {
+            return;
+        }
+        let run = self.galley(text, size, weight, ink);
+        let offset = run.mesh_bounds.center().y;
+        self.aligned(x, y, run, offset, ink, h);
+    }
+    pub fn text(
+        &self,
+        x: f32,
+        baseline: f32,
+        text: &str,
+        size: f32,
+        weight: W,
+        ink: Color32,
+        h: H,
+    ) -> f32 {
+        let run = self.galley(text, size, weight, ink);
+        let offset = run
+            .rows
+            .first()
+            .and_then(|r| r.glyphs.first())
+            .map_or(self.s * size, |glyph| glyph.pos.y);
+        self.aligned(x, baseline, run, offset, ink, h)
+    }
+    /// Single-line numeric readouts share a centerline, font size and weight.
+    pub fn resident_value(&self, x: f32, center_y: f32, text: &str, color: Color32, align: H) {
+        self.tabular_text(
+            x,
+            center_y,
+            text,
+            theme::size::RESIDENT_VALUE,
+            W::Semibold,
+            color,
+            align,
+        );
+    }
+    pub(crate) fn tabular_text(
+        &self,
+        x: f32,
+        cy: f32,
+        text: &str,
+        size: f32,
+        weight: W,
+        color: Color32,
+        align: H,
+    ) {
+        self.tabular_text_in(x, cy, text, size, weight, color, align, f32::INFINITY);
+    }
+    /// A fixed points slot keeps neighbouring controls still through 999 → 1k.
+    /// Only a long compact balance needs tighter spacing between glyphs.
+    pub(crate) fn resident_points_value(
+        &self,
+        x: f32,
+        cy: f32,
+        text: &str,
+        color: Color32,
+        width: f32,
+    ) {
+        self.tabular_text_in(
+            x,
+            cy,
+            text,
+            theme::size::RESIDENT_VALUE,
+            W::Semibold,
+            color,
+            H::Right,
+            width,
+        );
+    }
+    fn tabular_text_in(
+        &self,
+        x: f32,
+        cy: f32,
+        text: &str,
+        size: f32,
+        weight: W,
+        color: Color32,
+        align: H,
+        max_width: f32,
+    ) {
+        if text.is_empty() {
+            return;
+        }
+        let id = self.font(size, weight);
+        let galley = self.ui.fonts(|fonts| {
+            let widths = std::array::from_fn::<_, 10, _>(|n| {
+                fonts.glyph_width(&id, (b'0' + n as u8) as char)
+            });
+            let widest = widths.into_iter().fold(0.0_f32, f32::max);
+            let tracking = if max_width.is_finite() {
+                let full = text
+                    .chars()
+                    .map(|ch| {
+                        if ch.is_ascii_digit() {
+                            widest
+                        } else {
+                            fonts.glyph_width(&id, ch)
+                        }
+                    })
+                    .sum::<f32>();
+                ((max_width * self.s - full) / text.chars().count().saturating_sub(1).max(1) as f32)
+                    .min(0.)
+            } else {
+                0.
+            };
+            if tracking == 0. && widths.iter().all(|w| widest - *w < 0.01) {
+                return fonts.layout_no_wrap(text.into(), id, color);
+            }
+            let mut job = egui::text::LayoutJob::default();
+            let format = egui::TextFormat::simple(id, color);
+            let mut carry = 0.0;
+            for (i, ch) in text.char_indices() {
+                let pad = if ch.is_ascii_digit() {
+                    (widest - widths[ch as usize - '0' as usize]) * 0.5
+                } else {
+                    0.0
+                };
+                job.append(
+                    &text[i..i + ch.len_utf8()],
+                    carry + pad + if i > 0 { tracking } else { 0. },
+                    format.clone(),
+                );
+                carry = pad;
+            }
+            fonts.layout_job(job)
+        });
+        let width = galley.size().x;
+        let mut origin = self.pos(x, cy);
+        // Insets in a font's advance box differ across digits and DPI. Anchor
+        // to the last visible glyph, keeping the tabular advances inside it.
+        origin.x -= match align {
+            H::Left => galley.mesh_bounds.left(),
+            H::Center => width * 0.5,
+            H::Right => galley.mesh_bounds.right(),
+        };
+        origin.y -= self
+            .galley("0123456789", size, weight, color)
+            .mesh_bounds
+            .center()
+            .y;
+        self.paint_readout(origin, galley, color);
+    }
+    /// Find the largest prefix that fits without allocating a character array or splitting UTF-8.
+    fn prefix_end(text: &str, mut fits: impl FnMut(&str) -> bool) -> usize {
+        let (mut low, mut high) = (0, text.len());
+        while low < high {
+            let mut mid = low + (high - low).div_ceil(2);
+            while !text.is_char_boundary(mid) {
+                mid -= 1;
+            }
+            if mid == low {
+                mid = low + text[low..].chars().next().unwrap().len_utf8();
+            }
+            if fits(&text[..mid]) {
+                low = mid;
+            } else {
+                high = mid - 1;
+                while !text.is_char_boundary(high) {
+                    high -= 1;
+                }
+            }
+        }
+        low
+    }
+    pub fn fit(&self, text: &str, size: f32, weight: W, room: f32) -> String {
+        if self.text_w(text, size, weight) <= room {
+            return text.to_owned();
+        }
+        let end = text.char_indices().next_back().map_or(0, |(i, _)| i);
+        let mut shortened = String::new();
+        let n = Self::prefix_end(&text[..end], |prefix| {
+            shortened.clear();
+            shortened.push_str(prefix);
+            shortened.push('…');
+            self.text_w(&shortened, size, weight) <= room
+        });
+        shortened.clear();
+        shortened.push_str(&text[..n]);
+        shortened.push('…');
+        shortened
+    }
+    pub fn wrap(&self, text: &str, size: f32, weight: W, room: f32, limit: usize) -> Vec<String> {
+        let mut consumed = 0;
+        let mut rows = Vec::new();
+        if limit == 0 || text.is_empty() {
+            return rows;
+        }
+        for line in text.split_inclusive('\n') {
+            let mut rest = line.strip_suffix('\n').unwrap_or(line);
+            if rest.is_empty() {
+                rows.push(String::new());
+            }
+            while !rest.is_empty() && rows.len() < limit {
+                // Probe only a short prefix until the row width is reached. Rich text can be megabytes long.
+                let mut probe = 32usize.min(rest.len());
+                let take = loop {
+                    while !rest.is_char_boundary(probe) {
+                        probe += 1;
+                    }
+                    if self.text_w(&rest[..probe], size, weight) > room {
+                        break Self::prefix_end(&rest[..probe], |s| {
+                            self.text_w(s, size, weight) <= room
+                        });
+                    }
+                    if probe == rest.len() {
+                        break probe;
+                    }
+                    probe = probe.saturating_mul(2).min(rest.len());
+                };
+                let take = if take == 0 {
+                    rest.chars().next().unwrap().len_utf8()
+                } else {
+                    take
+                };
+                rows.push(rest[..take].to_owned());
+                consumed += take;
+                rest = &rest[take..];
+            }
+            if rest.is_empty() && line.ends_with('\n') {
+                consumed += 1;
+            }
+            if rows.len() >= limit {
+                break;
+            }
+        }
+        if rows.len() == limit && consumed < text.len() {
+            if let Some(last) = rows.last_mut() {
+                *last = self.fit(last, size, weight, room);
+            }
+        }
+        rows
+    }
+    fn control_response(&self, bounds: Rect, id: Id, sense: Sense) -> Response {
+        self.ui.interact(
+            bounds.intersect(self.painter.clip_rect()),
+            id,
+            if self.live { sense } else { Sense::hover() },
+        )
+    }
+    pub fn hit(&self, x: f32, y: f32, w: f32, h: f32, key: impl std::hash::Hash) -> Response {
+        self.control_response(
+            self.rect(x, y, w, h),
+            Id::new(("card", self.live, key)),
+            Sense::click(),
+        )
+    }
+    pub fn hit_drag(&self, x: f32, y: f32, w: f32, h: f32, key: impl std::hash::Hash) -> Response {
+        self.control_response(
+            self.rect(x, y, w, h),
+            Id::new(("card-drag", self.live, key)),
+            Sense::click_and_drag(),
+        )
+    }
+    pub fn hover_t(&self, response: &Response) -> (f32, f32) {
+        let blend = |id, active, duration| {
+            self.ui.ctx().animate_bool_with_time(
+                response.id.with(id),
+                self.live && active,
+                duration,
+            )
+        };
+        (
+            blend("h", response.hovered(), 0.14),
+            blend("p", response.is_pointer_button_down_on(), 0.07),
+        )
+    }
+    #[cfg(all(windows, feature = "sdk-material"))]
+    pub(crate) fn material_circle_with_role(
+        &self,
+        response: &Response,
+        x: f32,
+        y: f32,
+        radius: f32,
+        role: crate::material::ControlRole,
+    ) {
+        let center = self.pos(x, y);
+        let size = Vec2::splat(2. * radius * self.s);
+        self.material_control(response, Rect::from_center_size(center, size), radius, role);
+    }
+
+    #[cfg(all(windows, feature = "sdk-material"))]
+    pub(crate) fn material_control(
+        &self,
+        response: &Response,
+        rect: Rect,
+        radius: f32,
+        role: crate::material::ControlRole,
+    ) {
+        if !self.live {
+            return;
+        }
+        let bounds = self.painter.clip_rect().intersect(rect);
+        crate::material::control(response.id, bounds, self.s * radius, role);
+    }
+}
+
+pub fn mix(first: Color32, last: Color32, t: f32) -> Color32 {
+    let a = first.to_array();
+    let b = last.to_array();
+    let blend = t.clamp(0., 1.);
+    let [r, g, b, alpha] = std::array::from_fn(|i| {
+        let base = f32::from(a[i]);
+        (base + (f32::from(b[i]) - base) * blend).round() as u8
+    });
+    Color32::from_rgba_premultiplied(r, g, b, alpha)
+}
+pub fn alpha(color: Color32, coverage: f32) -> Color32 {
+    color.gamma_multiply(coverage.clamp(0., 1.))
+}
+
+#[cfg(test)]
+mod gradient_tests {
+    use super::*;
+    #[test]
+    fn regression_play_icon_has_no_internal_seam() {
+        for ppp in [1.0, 1.25, 1.5, 2.0] {
+            for scale in [0.9, 1.0, 1.4] {
+                for offset in [0.0, 0.25, 0.5, 0.75] {
+                    for (size, color) in [11.0, 15.0].into_iter().flat_map(|size| {
+                        [
+                            Color32::WHITE,
+                            Color32::from_gray(22),
+                            Color32::from_white_alpha(128),
+                        ]
+                        .map(|color| (size, color))
+                    }) {
+                        let ctx = egui::Context::default();
+                        ctx.set_zoom_factor(ppp);
+                        let center = Pos2::new(30.0 + offset, 26.0 + offset);
+                        let raw = egui::RawInput {
+                            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(64.0))),
+                            ..Default::default()
+                        };
+                        let output = ctx.run(raw, |ctx| {
+                            egui::CentralPanel::default().frame(egui::Frame::NONE).show(
+                                ctx,
+                                |ui| {
+                                    let card = Card::new(ui, Pos2::ZERO, ui.max_rect())
+                                        .scaled(center.x, center.y, scale);
+                                    play_pause(&card, center.x, center.y, size, 0.0, color);
+                                },
+                            );
+                        });
+                        let mut raster = crate::preview_raster::Raster::new(
+                            (64.0 * ppp) as usize,
+                            (64.0 * ppp) as usize,
+                        );
+                        raster.update_textures(&output.textures_delta);
+                        raster.draw(&ctx.tessellate(output.shapes, ppp), ppp);
+                        let y = (center.y * ppp).floor() as usize;
+                        for dx in [-0.5, 0.0, 0.5, 1.0, 1.5] {
+                            let x = ((center.x + dx * scale) * ppp).floor() as usize;
+                            let expected = color.a() as f32 / 255.0;
+                            assert!((raster.buf[y*raster.w+x][3]-expected).abs()<0.02,"播放三角形内部应连续：ppp={ppp}, scale={scale}, offset={offset}, dx={dx}, alpha={}",raster.buf[y*raster.w+x][3]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn long_email_links_do_not_create_hundreds_of_layouts() {
+        let ctx = egui::Context::default();
+        let text = format!("https://example.com/{}", "newsletter-link-".repeat(40));
+        let raw = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(500.0))),
+            ..Default::default()
+        };
+        let _ = ctx.run(raw, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let c = Card::new(ui, Pos2::ZERO, ui.max_rect());
+                let before = ctx.fonts(|f| f.num_galleys_in_cache());
+                let fitted = c.fit(&text, 10.5, W::Regular, 180.0);
+                assert!(fitted.ends_with('…'));
+                assert!(c.text_w(&fitted, 10.5, W::Regular) <= 180.0);
+                let layouts = ctx.fonts(|f| f.num_galleys_in_cache()) - before;
+                assert!(
+                    layouts <= 20,
+                    "长邮件链接只需少量排版，不应逐字重排：{layouts}"
+                );
+                println!("长链接排版次数：{layouts}");
+            });
+        });
+    }
+    #[test]
+    fn text_fitting_preserves_short_text_and_unicode_results() {
+        let ctx = egui::Context::default();
+        let raw = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(500.0))),
+            ..Default::default()
+        };
+        let _ = ctx.run(raw, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let c = Card::new(ui, Pos2::ZERO, ui.max_rect());
+                for text in [
+                    "",
+                    "a",
+                    "收到新的邮件与验证码",
+                    "会议提醒 🌴 完整标题",
+                    "https://example.com/short",
+                ] {
+                    for width in [0.0, 10.0, 40.0, 80.0, 300.0] {
+                        let expected = if c.text_w(text, 10.5, W::Regular) <= width {
+                            text.into()
+                        } else {
+                            let chars: Vec<_> = text.chars().collect();
+                            (1..chars.len())
+                                .rev()
+                                .map(|n| chars[..n].iter().collect::<String>() + "…")
+                                .find(|s| c.text_w(s, 10.5, W::Regular) <= width)
+                                .unwrap_or_else(|| "…".into())
+                        };
+                        assert_eq!(
+                            c.fit(text, 10.5, W::Regular, width),
+                            expected,
+                            "宽度 {width} 的文字裁剪应保持原来的显示结果"
+                        );
+                    }
+                }
+            });
+        });
+    }
+    #[test]
+    fn cover_gradient_keeps_all_four_corners_clear() {
+        let ctx = egui::Context::default();
+        let raw = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(100.0))),
+            ..Default::default()
+        };
+        let output = ctx.run(raw, |ctx| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::new())
+                .show(ctx, |ui| {
+                    let c = Card::new(ui, Pos2::ZERO, ui.max_rect());
+                    c.vgrad(20.0, 20.0, 62.0, 62.0, 13.0, Color32::RED, Color32::BLUE);
+                });
+        });
+        let meshes: Vec<_> = output
+            .shapes
+            .into_iter()
+            .filter_map(|s| {
+                if let egui::Shape::Mesh(m) = s.shape {
+                    Some(m)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let covers = |point: Pos2| {
+            meshes.iter().any(|m| {
+                m.indices.chunks_exact(3).any(|tri| {
+                    let [a, b, c] = [
+                        m.vertices[tri[0] as usize].pos,
+                        m.vertices[tri[1] as usize].pos,
+                        m.vertices[tri[2] as usize].pos,
+                    ];
+                    let cross = |a: Pos2, b: Pos2| {
+                        (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x)
+                    };
+                    let signs = [cross(a, b), cross(b, c), cross(c, a)];
+                    signs.iter().all(|s| *s >= 0.0) || signs.iter().all(|s| *s <= 0.0)
+                })
+            })
+        };
+        assert!(covers(Pos2::new(51.0, 51.0)), "封面中心需要被绘制");
+        for (x, y) in [(20.5, 20.5), (81.5, 20.5), (20.5, 81.5), (81.5, 81.5)] {
+            assert!(!covers(Pos2::new(x, y)), "渐变不能覆盖圆角之外的区域");
+        }
+    }
+}
+
+mod chrome;
+pub use chrome::{capsule, chevron, close};
+pub(crate) use chrome::{
+    chevron_glass, chrome_mark, chrome_since, glass_capsule, glass_chip, glass_disc, glass_groove,
+    material_capsule,
+};
+pub(crate) const RESIDENT_CENTER_Y: f32 = crate::app::BAR_H / 2.0;
+pub(crate) const RESIDENT_RING_SIZE: f32 = 20.0;
+
+/// Reserve the widest decimal digit in the active font. Different fallbacks and
+/// Windows scale factors can otherwise resize the capsule as a readout updates.
+pub(crate) fn numeric_width(ctx: &egui::Context, text: &str, size: f32, weight: W) -> f32 {
+    let id = font(size, weight);
+    ctx.fonts(|fonts| {
+        let digit = ('0'..='9')
+            .map(|ch| fonts.glyph_width(&id, ch))
+            .fold(0.0_f32, f32::max);
+        text.chars()
+            .map(|ch| {
+                if ch.is_ascii_digit() {
+                    digit
+                } else {
+                    fonts.glyph_width(&id, ch)
+                }
+            })
+            .sum::<f32>()
+    })
+}
+pub(crate) fn resident_width(ctx: &egui::Context, text: &str) -> f32 {
+    numeric_width(ctx, text, theme::size::RESIDENT_VALUE, W::Semibold).ceil()
+}
+pub(crate) const RESIDENT_RING_STROKE: f32 = 2.0;
+
+mod files;
+mod primitives;
+mod symbols;
+pub use files::{file_glyph, file_kind, FileKind};
+pub use symbols::{
+    battery, bell, chair, check, checklist, coffee, droplet, gear, note, pencil, play_pause,
+    playback_bars, plus, reset, skip, sliders, speaker, stopwatch, target, tray,
+};
+pub(crate) use symbols::{bell_swing, page_shortcut_icon};
+
+mod clock;
+pub use clock::{clock, clock_width};
+pub(crate) use clock::{resident_clock, resident_clock_width};
+pub fn hold_pin(c: &Card, x: f32, y: f32, pressed: f32, ink: Color32) {
+    let angle = 0.55 * (1. - pressed);
+    let (sn, cs) = angle.sin_cos();
+    let place = |(a, b): (f32, f32)| (x + a * cs - b * sn, y + a * sn + b * cs);
+    let outline = [
+        (-2.7, -5.8),
+        (2.7, -5.8),
+        (2., -4.5),
+        (2., -0.8),
+        (3.9, 1.5),
+        (-3.9, 1.5),
+        (-2., -0.8),
+        (-2., -4.5),
+    ]
+    .map(place);
+    if pressed > 0. {
+        let filled = c.faded(pressed);
+        for face in [[0, 1, 2, 7], [7, 2, 3, 6], [6, 3, 4, 5]] {
+            filled.poly(&face.map(|index| outline[index]), ink);
+        }
+    }
+    let mut previous = outline[7];
+    for next in outline {
+        c.seg(previous, next, 1.2, ink);
+        previous = next;
+    }
+    c.seg(place((0., 1.5)), place((0., 6.)), 1.2, ink);
+}
+pub fn pin(c: &Card, x: f32, y: f32, size: f32, ink: Color32) {
+    let k = size / 10.;
+    let local = c.shifted(x, y).scaled(0., 0., k);
+    local.fill(-2.4, -5., 4.8, 4.2, 1., ink);
+    local.poly(&[(-4.2, -1.2), (4.2, -1.2), (2.6, 1.), (-2.6, 1.)], ink);
+    c.seg((x, y + k), (x, y + 5.2 * k), 1.1, ink);
+}
+pub fn clipboard_glyph(c: &Card, x: f32, y: f32, size: f32, ink: Color32, shade: Color32) {
+    let k = size / 22.;
+    let local = c.shifted(x, y).scaled(0., 0., k);
+    local.fill(-9., -9., 18., 22., 3., shade);
+    c.stroke(x - 9. * k, y - 9. * k, 18. * k, 22. * k, 3. * k, 1.3, ink);
+    local.fill(-4.5, -11.5, 9., 5., 1.6, ink);
+    for (row, width) in [11., 8., 10.].into_iter().enumerate() {
+        local.fill(-5.5, 4.5 * row as f32 - 1.5, width, 1.4, 0.7, ink);
+    }
+}
+mod trail;
+pub use trail::chase;
+
+/// A recessed instrument face shared by Jino's compact cards.
+pub(crate) fn instrument_panel(c:&Card, bounds:[f32;4], accent:Color32) {
+    let [x,y,w,h]=bounds;
+    let base=Color32::from_gray(23);
+    c.fill(x,y,w,h,6.,mix(base,accent,0.035));
+    c.stroke(x+0.5,y+0.5,w-1.,h-1.,5.5,0.8,mix(base,accent,0.23));
+}
+
+/// Separate ticks keep a progress gauge legible at the resident card's scale.
+pub(crate) fn instrument_arc(c:&Card,center:(f32,f32),radius:f32,width:f32,
+    start:f32,sweep:f32,progress:f32,steps:u32,track:Color32,ink:Color32) {
+    let (x,y)=center;
+    let pitch=sweep/(steps as f32);
+    for i in 0..steps {
+        let angle=start+i as f32*pitch;
+        let span=pitch*0.76;
+        c.arc(x,y,radius,angle,angle+span,width,track);
+        let filled=(progress.clamp(0.,1.)*steps as f32-i as f32).clamp(0.,1.);
+        if filled>0. { c.arc(x,y,radius,angle,angle+filled*span,width,ink); }
+    }
+}

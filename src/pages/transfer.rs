@@ -1,0 +1,687 @@
+//! File shelf and local clipboard share only the top strip. The model is changed after the hovered row has been resolved.
+use super::*;
+use std::path::Path;
+#[derive(Clone, Copy)]
+enum ClipAction {
+    Copy,
+    Pin,
+    Delete,
+}
+fn confirm_panel(
+    c: &Card,
+    right: f32,
+    y: f32,
+    id: &str,
+    armed: bool,
+    glass: bool,
+    tip: &str,
+) -> bool {
+    let idle = crate::tr!("清空", "Clear");
+    let ask = crate::tr!("确认", "Confirm");
+    let width = [idle, ask]
+        .map(|s| c.text_w(s, size::SMALL, W::Regular))
+        .into_iter()
+        .fold(0., f32::max)
+        + 16.;
+    let x = right - width;
+    let (response, card) = if glass && !armed {
+        paint::glass_capsule(c, x, y, width, 17., id, 0.14, 0.42)
+    } else {
+        let colors = if armed {
+            (
+                Color32::from_rgb(120, 28, 36),
+                Color32::from_rgb(150, 34, 44),
+            )
+        } else {
+            (theme::BTN, theme::BTN_HOVER)
+        };
+        capsule(c, x, y, width, 17., id, colors.0, colors.1)
+    };
+    card.text(
+        x + width / 2.,
+        y + 12.,
+        if armed { ask } else { idle },
+        size::SMALL,
+        W::Regular,
+        theme::WHITE,
+        H::Center,
+    );
+    response.on_hover_text(tip).clicked()
+}
+fn empty_frame(c: &Card) {
+    c.dashed(42., 32., 335., 91., 12., 1.2, Color32::from_gray(70), 0.);
+}
+fn empty_text(c: &Card, title: &str, caption: &str) {
+    c.text(209.5, 93., title, 12., W::Semibold, theme::WHITE, H::Center);
+    c.text(
+        209.5,
+        108.,
+        caption,
+        size::TINY,
+        W::Regular,
+        theme::GRAY,
+        H::Center,
+    );
+}
+fn image(c: &Card, texture: &egui::TextureHandle, center: (f32, f32), span: f32) {
+    let px = texture.size_vec2();
+    let bounds = Rect::from_center_size(
+        c.pos(center.0, center.1),
+        px * (span * c.s / px.x.max(px.y)),
+    );
+    crate::skin_paint::mark_colored(texture.id());
+    c.painter.image(
+        texture.id(),
+        bounds,
+        Rect::from_min_max(Pos2::ZERO, Pos2::new(1., 1.)),
+        Color32::WHITE,
+    );
+}
+impl App {
+    fn shelf_switch(&mut self, c: &Card) {
+        let tabs = [
+            crate::tr!("中转站", "Shelf"),
+            crate::tr!("剪贴板", "Clipboard"),
+        ];
+        let widths = tabs.map(|label| c.text_w(label, 12., W::Bold) + 14.);
+        let span = widths[0] + widths[1] + 4.;
+        if self.glassy() {
+            paint::glass_chip(c, 13., 9.5, span, 21., 10.5, 0.12);
+        } else {
+            c.fill(13., 9.5, span, 21., 10.5, theme::BTN);
+        }
+        let mut x = 15.;
+        for (i, (label, width)) in tabs.into_iter().zip(widths).enumerate() {
+            let button = c.hit(x, 9.5, width, 21., ("shelf-tab", i));
+            let active = self.shelf_tab == i;
+            let hover = c.hover_t(&button).0;
+            if active || hover > 0.01 {
+                c.fill(
+                    x,
+                    11.5,
+                    width,
+                    17.,
+                    8.5,
+                    if active {
+                        Color32::from_gray(88)
+                    } else {
+                        Color32::from_white_alpha((18. * hover) as u8)
+                    },
+                );
+            }
+            c.text(
+                x + width / 2.,
+                24.3,
+                label,
+                12.,
+                W::Bold,
+                if active { theme::WHITE } else { theme::GRAY },
+                H::Center,
+            );
+            if button.clicked() && !active {
+                self.shelf_tab = i;
+                self.confirm_clear = None;
+                self.clip_confirm_clear = None;
+            }
+            x += width;
+        }
+    }
+    pub(crate) fn page_shelf(
+        &mut self,
+        c: &Card,
+        header: &Card,
+        _env: &Env,
+        commands: &mut Vec<Cmd>,
+    ) {
+        let drag = self.drag_a;
+        if drag > 0.002 {
+            self.shelf_tab = 0;
+        }
+        self.shelf_switch(header);
+        let header = header.shifted(-self.header_music_shift(), 0.);
+        if self.shelf_tab == 1 {
+            self.clipboard_panel(c, &header, commands);
+            return;
+        }
+        header.text(
+            344.,
+            23.,
+            crate::tr!("添加", "Add"),
+            size::SMALL,
+            W::Regular,
+            theme::GRAY,
+            H::Right,
+        );
+        if header
+            .hit(311., 8., 38., 22., "shelf-add")
+            .on_hover_text(crate::tr!(
+                "从电脑选择文件",
+                "Choose files from your computer"
+            ))
+            .clicked()
+        {
+            commands.push(Cmd::AddFiles);
+        }
+        let count = self.shelf.items.len();
+        let face = c.faded(1. - 0.86 * drag);
+        if count == 0 {
+            let empty = face.faded(1. - drag);
+            if drag < 1. {
+                empty_frame(&empty);
+                paint::tray(
+                    &empty,
+                    209.5,
+                    60.,
+                    28.,
+                    0.,
+                    Color32::from_gray(200),
+                    Color32::from_gray(80),
+                );
+                empty_text(
+                    &empty,
+                    crate::tr!("把文件拖到这儿", "Drop files here"),
+                    crate::tr!(
+                        "只记位置，不复制文件 · 点一下打开",
+                        "Stores file paths · Click to open"
+                    ),
+                );
+            }
+        } else {
+            if count > 5 {
+                c.text(209.5,121.,&crate::tr!("{first}–{last} / {count} · 滚轮查看","{first}–{last} / {count} · Scroll for more";first=self.shelf_first+1,last=(self.shelf_first+5).min(count)),10.5,W::Regular,theme::DIM,H::Center);
+            }
+            let armed = self.confirm_clear.is_some();
+            let tip = if armed {
+                crate::tr!(
+                    "再点一次清空中转站（文件本身不动）",
+                    "Click again to clear the shelf and keep the files"
+                )
+            } else {
+                crate::tr!("清空中转站", "Clear the shelf")
+            };
+            if confirm_panel(
+                &c.faded(1. - drag),
+                377.,
+                109.,
+                "shelf-clear",
+                armed,
+                self.glassy(),
+                tip,
+            ) {
+                if armed {
+                    self.shelf.clear();
+                    self.icons.clear();
+                    self.shelf_born.clear();
+                    self.shelf_x.clear();
+                    self.shelf_first = 0;
+                    self.confirm_clear = None;
+                    self.say(crate::tr!(
+                        "中转站已清空（文件本身没动）",
+                        "Shelf cleared. Files kept."
+                    ));
+                } else {
+                    self.confirm_clear = Some(self.t);
+                }
+            }
+            self.file_strip(&face, commands);
+        }
+        if drag > 0.002 {
+            self.drag_overlay(&c.faded(drag));
+        }
+    }
+    pub(crate) fn drag_overlay(&self, c: &Card) {
+        let white = theme::WHITE;
+        c.fill(42., 31., 335., 93., 12., Color32::from_black_alpha(110));
+        if let Some(mouse) = self.cursor_local {
+            c.clipped(42., 31., 335., 93.).glow(
+                mouse.x.clamp(62., 357.),
+                mouse.y.clamp(41., 114.),
+                90.,
+                Color32::from_rgba_unmultiplied(120, 170, 255, 34),
+            );
+        }
+        c.dashed(
+            42.,
+            31.,
+            335.,
+            93.,
+            12.,
+            1.4,
+            Color32::from_white_alpha(230),
+            self.t as f32 * 14.,
+        );
+        paint::tray(
+            c,
+            209.5,
+            64.,
+            30.,
+            1.5 * (1. + (5. * self.t).sin() as f32),
+            white,
+            Color32::from_gray(90),
+        );
+        c.text(
+            209.5,
+            98.,
+            crate::tr!("松手放进中转站", "Release to add to the shelf"),
+            12.,
+            W::Semibold,
+            white,
+            H::Center,
+        );
+    }
+    pub(crate) fn system_file_icon(
+        &mut self,
+        c: &Card,
+        path: &Path,
+        x: f32,
+        y: f32,
+        size: f32,
+    ) -> bool {
+        if let Some(texture) = self.icons.get(c.ui.ctx(), path).and_then(|item| item.image) {
+            image(c, &texture, (x, y), size);
+            true
+        } else {
+            false
+        }
+    }
+    fn file_strip(&mut self, base: &Card, commands: &mut Vec<Cmd>) {
+        let c = base.clipped(36., 28., 347., 100.);
+        let paths = &self.shelf.items;
+        self.icons.retain(paths);
+        self.shelf_x.retain(|path, _| paths.contains(path));
+        let first_center =
+            209.5 - 68. * (self.shelf_scroll.pos + (paths.len().min(5) as f32 - 1.) / 2.);
+        let mut remove = None;
+        let mut missing = false;
+        for (slot, path) in paths.iter().enumerate() {
+            let target = first_center + 68. * slot as f32;
+            let born = self.shelf_born.get(path);
+            // Existing entries are updated by reference; allocate another path only on first sight.
+            if !self.shelf_x.contains_key(path) {
+                self.shelf_x.insert(
+                    path.clone(),
+                    Spring::new(
+                        if born.is_some() {
+                            target + 61.2
+                        } else {
+                            target
+                        },
+                        230.,
+                        0.9,
+                    ),
+                );
+            }
+            let spring = self.shelf_x.get_mut(path).unwrap();
+            spring.target = target;
+            spring.step(self.dt);
+            let x = spring.pos;
+            if !(0. ..=420.).contains(&x) {
+                continue;
+            }
+            let enter = born.map_or(1., |at| smoothstep(0., 0.35, (self.t - at) as f32));
+            let opacity = enter * smoothstep(26., 60., x) * smoothstep(392., 358., x);
+            if opacity <= 0.01 {
+                continue;
+            }
+            let hit = c.hit_drag(x - 31., 30., 62., 78., ("shelf", path));
+            let hints = self.shelf_menu_rect.is_none()
+                && !hit.context_menu_opened()
+                && !hit.secondary_clicked();
+            if hints && hit.hovered() {
+                hit.clone().on_hover_text(path.display().to_string());
+            }
+            let (hover, press) = c.hover_t(&hit);
+            let tile = c.faded(opacity).scaled(x, 66., 1. - 0.04 * press);
+            if hover > 0.01 {
+                tile.fill(
+                    x - 31.,
+                    30.,
+                    62.,
+                    78.,
+                    10.,
+                    Color32::from_white_alpha((16. * hover) as u8),
+                );
+            }
+            let y = 52. - 2. * hover + 8. * (1. - enter);
+            let preview = self.icons.get(base.ui.ctx(), path);
+            if let Some(texture) = preview.as_ref().and_then(|p| p.image.as_ref()) {
+                image(&tile, texture, (x, y), 36.);
+            } else {
+                paint::file_glyph(&tile, paint::file_kind(path), x, y, 36.);
+            }
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            tile.text(
+                x,
+                86.,
+                &tile.fit(&name, size::SMALL, W::Semibold, 60.),
+                size::SMALL,
+                W::Semibold,
+                theme::WHITE,
+                H::Center,
+            );
+            if let Some(info) = preview {
+                tile.text(
+                    x,
+                    99.,
+                    &info.metadata,
+                    size::TINY,
+                    W::Regular,
+                    theme::GRAY,
+                    H::Center,
+                );
+            }
+            if hit.drag_started() && path.exists() {
+                commands.push(Cmd::DragFile(path.clone()));
+            }
+            let cross = c.hit(x + 15., 30., 17., 18., ("shelf-remove", path));
+            let mark = c.faded(opacity);
+            mark.circle(x + 23.5, 39., 7.5, Color32::from_rgb(55, 40, 46));
+            paint::close(&mark, x + 23.5, 39., 2.4, theme::WHITE);
+            let mut deleting = cross.clicked();
+            if hints {
+                cross.on_hover_text(crate::tr!(
+                    "从中转站移除，保留原文件",
+                    "Remove from the shelf and keep the original file"
+                ));
+            }
+            let labels = [
+                crate::tr!("打开", "Open"),
+                crate::tr!("在文件夹中显示", "Show in folder"),
+                crate::tr!("复制完整路径", "Copy full path"),
+                crate::tr!("从中转站移除", "Remove from shelf"),
+            ];
+            hit.context_menu(|ui| {
+                for (idx, label) in labels.into_iter().enumerate() {
+                    if ui.button(label).clicked() {
+                        match idx {
+                            0 if path.exists() => commands.push(Cmd::Open(path.clone())),
+                            1 => commands.push(Cmd::Reveal(path.clone())),
+                            2 => commands.push(Cmd::Copy(path.display().to_string())),
+                            3 => deleting = true,
+                            _ => {}
+                        }
+                        ui.close_menu();
+                    }
+                }
+                self.shelf_menu_rect =
+                    Some(egui::Frame::menu(ui.style()).widget_rect(ui.min_rect()));
+            });
+            if deleting {
+                remove = Some(path.clone());
+            } else if hit.clicked() {
+                if path.exists() {
+                    commands.push(Cmd::Open(path.clone()));
+                } else {
+                    missing = true;
+                }
+            }
+        }
+        if let Some(path) = remove {
+            self.shelf.remove(&path);
+            self.icons.remove(&path);
+            self.shelf_x.remove(&path);
+            self.shelf_born.remove(&path);
+            self.shelf_first = self
+                .shelf_first
+                .min(self.shelf.items.len().saturating_sub(5));
+        }
+        if missing {
+            self.say(crate::tr!(
+                "文件已移动或删除，可从中转站移除",
+                "File moved or deleted. You can remove it from the shelf."
+            ));
+        }
+    }
+    fn clipboard_panel(&mut self, c: &Card, header: &Card, _commands: &mut Vec<Cmd>) {
+        if !self.settings.clipboard_history {
+            empty_frame(c);
+            c.text(
+                209.5,
+                66.,
+                crate::tr!("剪贴板记录已关闭", "Clipboard history is off"),
+                12.,
+                W::Semibold,
+                theme::WHITE,
+                H::Center,
+            );
+            c.text(
+                209.5,
+                82.,
+                crate::tr!(
+                    "开启后，最近复制的文字会出现在这里",
+                    "Turn it on to see recently copied text"
+                ),
+                size::TINY,
+                W::Regular,
+                theme::GRAY,
+                H::Center,
+            );
+            let (button, face) = capsule(
+                c,
+                179.5,
+                92.,
+                60.,
+                20.,
+                "clip-enable",
+                theme::BTN,
+                theme::BTN_HOVER,
+            );
+            face.centered_text(
+                209.5,
+                102.,
+                crate::tr!("开启", "Turn on"),
+                size::SMALL,
+                W::Semibold,
+                theme::WHITE,
+                H::Center,
+            );
+            if button.clicked() {
+                self.settings.clipboard_history = true;
+                self.clipboard.set_enabled(true);
+                self.settings.save();
+            }
+            return;
+        }
+        let shared = self.clipboard.clone();
+        let history = shared.lock();
+        let count = history.items.len();
+        let recent = history.items.iter().any(|entry| !entry.pinned);
+        self.clip_first = self.clip_first.min(count.saturating_sub(CLIP_ROWS));
+        if count == 0 {
+            drop(history);
+            empty_frame(c);
+            paint::clipboard_glyph(
+                c,
+                209.5,
+                58.,
+                22.,
+                Color32::from_gray(200),
+                Color32::from_gray(80),
+            );
+            empty_text(
+                c,
+                crate::tr!("复制的文字会出现在这里", "Copied text appears here"),
+                crate::tr!(
+                    "记录保存在本机，重新打开仍可查看",
+                    "History is saved on this device"
+                ),
+            );
+            return;
+        }
+        let mut clearing = false;
+        if recent {
+            let armed = self.clip_confirm_clear.is_some_and(|at| self.t - at < 3.);
+            if !armed {
+                self.clip_confirm_clear = None;
+            }
+            let hint = if armed {
+                crate::tr!(
+                    "再点一次清空未固定的记录",
+                    "Click again to clear unpinned items"
+                )
+            } else {
+                crate::tr!("清空未固定的记录", "Clear unpinned items")
+            };
+            if confirm_panel(header, 351., 11.5, "clip-clear", armed, self.glassy(), hint) {
+                if armed {
+                    clearing = true;
+                } else {
+                    self.clip_confirm_clear = Some(self.t);
+                }
+            }
+        }
+        c.fill(42., 31., 335., 93., 12., theme::CARD);
+        if count > CLIP_ROWS {
+            let thumb = (79. * CLIP_ROWS as f32 / count as f32).max(12.);
+            let travel = (79. - thumb) * self.clip_first as f32 / (count - CLIP_ROWS) as f32;
+            c.fill(371., 38., 2.5, 79., 1.25, Color32::from_white_alpha(14));
+            c.fill(
+                371.,
+                38. + travel,
+                2.5,
+                thumb,
+                1.25,
+                Color32::from_white_alpha(70),
+            );
+        }
+        let mut chosen = None;
+        for (row, entry) in history
+            .items
+            .iter()
+            .skip(self.clip_first)
+            .take(CLIP_ROWS)
+            .enumerate()
+        {
+            let index = self.clip_first + row;
+            if let Some(action) = clip_row(c, index, 44. + 22.5 * row as f32, entry) {
+                chosen = Some((action, entry.text.clone()));
+            }
+        }
+        drop(history);
+        if clearing {
+            shared.lock().clear_recent();
+            self.clip_first = 0;
+            self.clip_confirm_clear = None;
+            self.say(crate::tr!(
+                "剪贴板记录已清空（固定的保留）",
+                "Clipboard history cleared. Pinned items kept."
+            ));
+            return;
+        }
+        if let Some((action, text)) = chosen {
+            match action {
+                ClipAction::Copy => {
+                    #[cfg(windows)]
+                    self.say(if crate::clipboard::copy_history(&text) {
+                        crate::tr!("已复制", "Copied")
+                    } else {
+                        crate::tr!("复制失败，请重试", "Couldn't copy. Try again.")
+                    });
+                    #[cfg(not(windows))]
+                    _commands.push(Cmd::Copy(text));
+                }
+                other => {
+                    let mut history = shared.lock();
+                    if let Some(i) = history.items.iter().position(|entry| entry.text == text) {
+                        match other {
+                            ClipAction::Pin => {
+                                if !history.toggle_pin(i) {
+                                    self.say(crate::tr!("最多固定 {max} 条","Up to {max} pinned items";max=crate::clipboard::MAX_PINNED));
+                                }
+                            }
+                            ClipAction::Delete => history.remove(i),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+fn clip_row(c: &Card, index: usize, y: f32, item: &crate::clipboard::Clip) -> Option<ClipAction> {
+    let row = c.hit(
+        48.,
+        y - 10.,
+        323.,
+        20.,
+        ("clip", index, item.text.len(), item.at.as_str()),
+    );
+    let hover = c.hover_t(&row).0;
+    if hover > 0.01 {
+        c.fill(
+            48.,
+            y - 10.,
+            323.,
+            20.,
+            7.,
+            Color32::from_white_alpha((12. * hover) as u8),
+        );
+    }
+    if item.pinned {
+        paint::pin(c, 58., y, 9., theme::BLUE);
+    } else {
+        c.circle(58., y, 2.2, Color32::from_gray(110));
+    }
+    // Only the beginning can fit inside a 210-point row. Keep a very long saved clip out of the text atlas.
+    let snippet = item
+        .text
+        .split_whitespace()
+        .flat_map(|w| std::iter::once(' ').chain(w.chars()))
+        .skip(1)
+        .take(256)
+        .collect::<String>();
+    c.text(
+        68.,
+        y + 3.8,
+        &c.fit(&snippet, size::BODY, W::Regular, 210.),
+        size::BODY,
+        W::Regular,
+        Color32::from_gray(235),
+        H::Left,
+    );
+    c.text(
+        318.,
+        y + 3.5,
+        &item.at,
+        size::TINY,
+        W::Regular,
+        theme::DIM,
+        H::Right,
+    );
+    if row.hovered() {
+        let end = item.text.char_indices().nth(400).map(|(i, _)| i);
+        let tip = &item.text[..end.unwrap_or(item.text.len())];
+        row.clone().on_hover_text(crate::tr!("{tip}{tail}\n点击复制","{tip}{tail}\nClick to copy";tail=if end.is_some(){"…"}else{""}));
+    }
+    let pin = c
+        .hit(323., y - 9., 18., 18., ("clip-pin", index))
+        .on_hover_text(if item.pinned {
+            crate::tr!("取消固定", "Unpin")
+        } else {
+            crate::tr!("固定（清空时保留）", "Pin to keep when clearing history")
+        });
+    paint::pin(
+        c,
+        332.,
+        y,
+        9.,
+        if item.pinned || pin.hovered() {
+            theme::BLUE
+        } else {
+            theme::GRAY
+        },
+    );
+    let remove = c
+        .hit(345., y - 9., 17., 18., ("clip-delete", index))
+        .on_hover_text(crate::tr!("删除这条记录", "Delete item"));
+    paint::close(c, 353.5, y, 2.4, theme::GRAY);
+    if remove.clicked() {
+        Some(ClipAction::Delete)
+    } else if pin.clicked() {
+        Some(ClipAction::Pin)
+    } else if row.clicked() {
+        Some(ClipAction::Copy)
+    } else {
+        None
+    }
+}
