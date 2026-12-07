@@ -154,17 +154,21 @@ impl App {
         let stroke = crate::paint::RESIDENT_RING_STROKE;
         c.ring_centered(x,y,(crate::paint::RESIDENT_RING_SIZE-stroke)*0.5,stroke,ink);
         let id=if let Some(a)=account {
-            account_logo(c,a.provider,self.quota.config.relay_icon(a),x,y-4.6,9.);
+            account_logo(c,a.provider,self.quota.config.relay_icon(a),x,y-5.1,8.);
             a.id.as_str()
         } else {
             if let Some(texture)=jimeng_texture(c.ui.ctx()){
-                c.painter.image(texture.id(),resident_logo_rect(c.pos(x,y-4.6),9.*c.s,c.ui.ctx().pixels_per_point()),egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.,1.)),Color32::WHITE);
+                c.painter.image(texture.id(),resident_logo_rect(c.pos(x,y-5.1),8.*c.s,c.ui.ctx().pixels_per_point()),egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.,1.)),Color32::WHITE);
             }
             "jimeng"
         };
-        let text=value.map(resident_points).unwrap_or_else(||"—".into());
-        let size=(20./c.text_w(&text,8.,W::Semibold).max(1.)*8.).min(8.);
-        c.rolling(("jino-points",id)).tabular_text(x,y+4.3,&text,size,W::Semibold,theme::WHITE,H::Center);
+        let text = match value {
+            Some(v) if v.is_finite() && v >= 1e15 => format!("{v:.0e}"),
+            Some(v) => resident_points(v),
+            None => "—".into(),
+        };
+        let inner_radius = crate::paint::RESIDENT_RING_SIZE * 0.5 - stroke;
+        c.rolling(("jino-points", id)).points_ring_label(x, y, inner_radius, &text, theme::WHITE);
     }
     fn quota_badge_skin(&self)->crate::model::Skin {
         use crate::model::Skin;

@@ -229,8 +229,28 @@ impl<'a> Card<'a> {
         if text.is_empty() {
             return;
         }
+        let galley = self.tabular_galley(text, size, weight, color, max_width);
+        let width = galley.size().x;
+        let mut origin = self.pos(x, cy);
+        // Insets in a font's advance box differ across digits and DPI. Anchor
+        // to the last visible glyph, keeping the tabular advances inside it.
+        origin.x -= match align {
+            H::Left => galley.mesh_bounds.left(),
+            H::Center => width * 0.5,
+            H::Right => galley.mesh_bounds.right(),
+        };
+        origin.y -= self
+            .galley("0123456789", size, weight, color)
+            .mesh_bounds
+            .center()
+            .y;
+        self.paint_readout(origin, galley, color);
+    }
+    fn tabular_galley(
+        &self, text: &str, size: f32, weight: W, color: Color32, max_width: f32,
+    ) -> std::sync::Arc<egui::Galley> {
         let id = self.font(size, weight);
-        let galley = self.ui.fonts(|fonts| {
+        self.ui.fonts(|fonts| {
             let widths = std::array::from_fn::<_, 10, _>(|n| {
                 fonts.glyph_width(&id, (b'0' + n as u8) as char)
             });
@@ -271,23 +291,39 @@ impl<'a> Card<'a> {
                 carry = pad;
             }
             fonts.layout_job(job)
-        });
-        let width = galley.size().x;
-        let mut origin = self.pos(x, cy);
-        // Insets in a font's advance box differ across digits and DPI. Anchor
-        // to the last visible glyph, keeping the tabular advances inside it.
-        origin.x -= match align {
-            H::Left => galley.mesh_bounds.left(),
-            H::Center => width * 0.5,
-            H::Right => galley.mesh_bounds.right(),
-        };
-        origin.y -= self
-            .galley("0123456789", size, weight, color)
-            .mesh_bounds
-            .center()
-            .y;
-        self.paint_readout(origin, galley, color);
+        })
     }
+
+    /// Fit the actual tabular ink into the lower chord, including frames in a digit roll.
+    pub(crate) fn points_ring_label(&self, x: f32, y: f32, inner_radius: f32, text: &str, ink: Color32) {
+        let center = self.pos(x, y);
+        let radius = (inner_radius - 1.) * self.s;
+        let mut size = 8.;
+        loop {
+            let run = self.tabular_galley(text, size, W::Semibold, ink, f32::INFINITY);
+            let bounds = run.mesh_bounds;
+            if !bounds.is_positive() { return; }
+            let half_height = bounds.height() * 0.5;
+            // Keep the top of the number below the icon, even with a tall font fallback.
+            let offset = (2.8 * self.s).max(half_height - self.s);
+            let bottom = offset + half_height;
+            let half_width = (radius * radius - bottom * bottom).max(0.).sqrt();
+            if bounds.width() <= 2. * half_width {
+                let middle = center + egui::vec2(0., offset);
+                let band = Rect::from_center_size(middle, egui::vec2(2. * half_width, bounds.height()));
+                let card = Self {
+                    painter: self.painter.with_clip_rect(self.painter.clip_rect().intersect(band)),
+                    ..self.clone()
+                };
+                card.paint_readout(middle - bounds.center().to_vec2(), run, ink);
+                return;
+            }
+            if size <= 2. { return; }
+            let diagonal = (bounds.width() * 0.5).hypot(bottom);
+            size = (size * radius / diagonal).min(size - 0.5).max(2.);
+        }
+    }
+
     /// Find the largest prefix that fits without allocating a character array or splitting UTF-8.
     fn prefix_end(text: &str, mut fits: impl FnMut(&str) -> bool) -> usize {
         let (mut low, mut high) = (0, text.len());
