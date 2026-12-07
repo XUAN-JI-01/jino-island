@@ -70,7 +70,7 @@ impl App {
             (1.-0.08*push,paint::mix(theme::GRAY,theme::WHITE,hover))
         };
         if glass && self.effective_skin()==crate::model::Skin::Liquid {
-            crate::desk_ui::toolbar_glyph(&c.scaled(394.,18.,scale),"settings",386.5,10.5,15.,ink,true);
+            crate::desk_ui::icon(&c.scaled(394.,18.,scale),"settings",386.5,10.5,15.,ink);
         }else{
             paint::gear(&c.scaled(394.,18.,0.8*scale),394.,18.,ink);
         }

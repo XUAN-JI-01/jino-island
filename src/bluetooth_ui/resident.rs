@@ -63,7 +63,7 @@ impl App {
         } else {
             0.
         };
-        size + 3. + plug + paint::resident_width(ctx, sample)
+        size + 2. + plug + paint::resident_width(ctx, sample)
     }
     pub(crate) fn wireless_slot_geometry(&self, ctx: &egui::Context) -> ([Option<(usize, f32)>; 2], f32) {
         let widths = self
@@ -136,7 +136,7 @@ impl App {
             c,
             d,
             (start + paint::RESIDENT_RING_SIZE / 2., y),
-            self.shows_reading(d).then_some((start + w, y, H::Right)),
+            self.shows_reading(d).then_some((start + paint::RESIDENT_RING_SIZE + 2., y, H::Left)),
         );
         if c.live {
             let response = c.hit(start - 2., 2., w + 4., 26., ("wireless-resident", &d.id));

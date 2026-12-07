@@ -12,22 +12,18 @@ const AMBER:Color32=Color32::from_rgb(246,182,108);
 const TABS:[&str;12]=["music-2","timer","heart-pulse","folder-input","list-checks","mail","gauge","calendar-days","cloud-sun","activity","bluetooth","coins"];
 
 pub(crate) fn icon(c:&Card,key:&str,x:f32,y:f32,size:f32,color:Color32){
-    toolbar_glyph(c,key,x,y,size,color,false);
-}
-pub(crate) fn toolbar_glyph(c:&Card,key:&str,x:f32,y:f32,size:f32,color:Color32,local_ink:bool){
     let (name,bytes)=crate::desk_icons::svg(key);
     let r=c.rect(x,y,size,size);let px=(r.width()*c.ui.ctx().pixels_per_point()).ceil() as u32;
     let img=egui::Image::from_bytes(format!("bytes://desk/{name}-{px}.svg"),bytes);
     if let Ok(egui::load::TexturePoll::Ready{texture})=img.fit_to_exact_size(r.size()).load_for_size(c.ui.ctx(),r.size()){
         crate::skin_paint::mark_monochrome(texture.id);
-        let u=if local_ink{-3.0}else{0.0};
-        c.painter.image(texture.id,r,egui::Rect::from_min_size(egui::pos2(u,0.),egui::vec2(1.,1.)),color);
+        c.painter.image(texture.id,r,egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1.,1.)),color);
     }
 }
-fn icon_button(c:&Card,key:&str,label:&str,id:impl std::hash::Hash,x:f32,active:bool,tint:Color32,local_ink:bool)->bool{
+fn icon_button(c:&Card,key:&str,label:&str,id:impl std::hash::Hash,x:f32,active:bool,tint:Color32)->bool{
     let b=c.hit(x,4.0,23.0,23.0,id).on_hover_text(label).on_hover_cursor(egui::CursorIcon::PointingHand);
     if active||b.hovered(){c.fill(x,4.0,23.0,23.0,7.0,Color32::from_white_alpha(if active{32}else{18}));}
-    toolbar_glyph(c,key,x+4.0,8.0,15.0,if active{tint}else{theme::WHITE},local_ink);
+    icon(c,key,x+4.0,8.0,15.0,if active{tint}else{theme::WHITE});
     c.live&&b.clicked()
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -277,7 +273,6 @@ impl App {
     pub(crate) fn tab_icon(&self,tab:&crate::dabai::Tab)->&'static str{use crate::dabai::Tab::*;match tab{Home=>"house",Controls=>"settings-2",Agent=>"bot",Messages=>"messages-square",Clipboard=>"clipboard-list",Page(i)=>page_icon(self,*i)}}
     pub(crate) fn desk_header(&mut self,c:&Card){
         use crate::dabai::Tab;
-        let local_ink=self.glassy() && self.effective_skin()==crate::model::Skin::Liquid;
         let tabs=self.toolbar(false);
         let slots=if !self.settings.show_page_shortcuts{0}else if tabs.len()<=14{tabs.len()}else{12};
         for (i,tab) in tabs.iter().take(slots).enumerate(){
@@ -287,14 +282,14 @@ impl App {
             let active=match tab{Tab::Home=>self.desk.view==View::Home, Tab::Controls=>self.desk.view==View::Controls,Tab::Agent=>self.desk.view==View::Agent,Tab::Messages=>self.desk.view==View::Messages || self.desk.view==View::Original && self.page()==5,
                 Tab::Clipboard=>self.desk.view==View::Original&&self.page()==3&&self.shelf_tab==1,
                 Tab::Page(p)=>self.desk.view==View::Original&&self.page()==*p&&(*p!=3||self.shelf_tab==0)};
-            if icon_button(c,self.tab_icon(tab),self.tab_name(tab),("desk-tab",tab),x,active,self.tab_color(tab),local_ink){self.choose_tab(tab);}
+            if icon_button(c,self.tab_icon(tab),self.tab_name(tab),("desk-tab",tab),x,active,self.tab_color(tab)){self.choose_tab(tab);}
             if matches!(tab,Tab::Messages)&&self.settings.dabai.unread_light&&self.desk.inbox.iter().any(|m|m.unread){
                 c.circle(x+19.0,8.0,2.2,self.settings.dabai.indicator_colors.color(crate::dabai::IndicatorKind::Unread));
             }
             if matches!(tab,Tab::Agent)&&!self.desk.approvals.is_empty(){c.circle(x+19.0,8.0,2.2,AMBER);}
         }
-        if tabs.len()>slots&&icon_button(c,"ellipsis","更多功能","desk-more",18.0+slots as f32*(342.0/(slots+1) as f32).min(32.0),self.desk.overflow,ACCENT,local_ink){self.desk.overflow=!self.desk.overflow;}
-        if self.desk.view!=View::Original && icon_button(c,"settings","设置","desk-settings",380.0,false,theme::GRAY,local_ink){
+        if tabs.len()>slots&&icon_button(c,"ellipsis","更多功能","desk-more",18.0+slots as f32*(342.0/(slots+1) as f32).min(32.0),self.desk.overflow,ACCENT){self.desk.overflow=!self.desk.overflow;}
+        if self.desk.view!=View::Original && icon_button(c,"settings","设置","desk-settings",380.0,false,theme::GRAY){
             match self.desk.view {
                 View::Home=>self.open_home_shortcut_settings(),
                 View::Controls=>self.pending.push(Cmd::Open("ms-settings:".into())),

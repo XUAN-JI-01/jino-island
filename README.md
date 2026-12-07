@@ -1,10 +1,10 @@
 # Jino的小岛
 
-**V0.1 抢先体验版** · Windows x64 · 作者 XUAN-JI
+**V0.1.1 抢先体验版** · Windows x64 · 作者 XUAN-JI
 
 Jino 是住在桌面边缘的像素小机器人。悬停可从灵动条展开为灵动胶囊和灵动卡片，点击角色进入主页，拖动移动位置，按住 Alt 拖动调整组件顺序。
 
-[下载 Windows 安装包与便携包](https://github.com/XUAN-JI-01/jino-island/releases/tag/v0.1.0)
+[下载 Windows 安装包与便携包](https://github.com/XUAN-JI-01/jino-island/releases/tag/v0.1.1)
 
 软件包含音乐歌词、消息、专注、健康提醒、天气、无线设备、电量与系统性能、日程、文件中转和 AI 额度。WorkBuddy 支持授权查询和读取可见的钱包窗口，成功与否取决于接口授权和客户端状态。
 

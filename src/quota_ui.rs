@@ -151,7 +151,8 @@ impl App {
     pub(crate) fn draw_points_badge(&self,c:&Card,x:f32,y:f32,account:Option<&Account>,value:Option<f64>) {
         let brand=account.map_or_else(||self.quota.rules.jimeng_color(),|a|accent_colors(&self.quota.config,a)[0]);
         let ink=value.map_or(brand,|v|self.quota.rules.color(alerts::Unit::Points,v,brand));
-        c.ring_centered(x,y,12.3,1.7,ink);
+        let stroke = crate::paint::RESIDENT_RING_STROKE;
+        c.ring_centered(x,y,(crate::paint::RESIDENT_RING_SIZE-stroke)*0.5,stroke,ink);
         let id=if let Some(a)=account {
             account_logo(c,a.provider,self.quota.config.relay_icon(a),x,y-4.6,9.);
             a.id.as_str()
@@ -162,7 +163,7 @@ impl App {
             "jimeng"
         };
         let text=value.map(resident_points).unwrap_or_else(||"—".into());
-        let size=(23./c.text_w(&text,8.,W::Semibold).max(1.)*8.).min(8.);
+        let size=(20./c.text_w(&text,8.,W::Semibold).max(1.)*8.).min(8.);
         c.rolling(("jino-points",id)).tabular_text(x,y+4.3,&text,size,W::Semibold,theme::WHITE,H::Center);
     }
     fn quota_badge_skin(&self)->crate::model::Skin {
@@ -218,9 +219,9 @@ impl App {
     }
     pub(crate) fn resident_quota_width(&self, ctx: &egui::Context, source: QuotaSource) -> f32 {
         let value = || crate::paint::resident_width(ctx, "00.0k");
-        let QuotaSource::Account(i) = source else { return 28. };
+        let QuotaSource::Account(i) = source else { return crate::paint::RESIDENT_RING_SIZE };
         let account = &self.quota.config.accounts[i];
-        if self.points_badge(account) {return 28.;}
+        if self.points_badge(account) {return crate::paint::RESIDENT_RING_SIZE;}
         let ring = crate::paint::RESIDENT_RING_SIZE;
         if account.official_usage_page().is_some() { return ring; }
         let icon = if account.provider == Provider::DeepSeek { 17. } else if account.provider.balance() { 16. } else { ring };

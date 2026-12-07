@@ -253,7 +253,7 @@ impl Pet {
         let cursor = crate::dabai_gestures::look_at(c, rect);
         let look = if self.dabai_face == 14 { egui::Vec2::ZERO } else { cursor };
         let pose = self.portrait.sample(time, if held { 17 } else { self.dabai_face }, look, pressed, animate);
-        crate::dabai_face::in_rect(c, rect, pose.from, pose.face, pose.mix, time, ink, pose.gaze, pose.press, self.music_eyes());
+        crate::dabai_face::in_rect(c, rect, pose.from, pose.face, pose.mix, time, crate::dabai_face::FaceStyle::Eyes { dark: ink }, pose.gaze, pose.press, self.music_eyes());
         if pose.moving { crate::dabai_gestures::repaint_motion(c); }
     }
 }

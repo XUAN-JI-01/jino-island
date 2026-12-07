@@ -111,7 +111,7 @@ impl App {
         let pose = self.dabai.home.portrait.get_or_insert_with(Default::default)
             .sample(self.t, face, look, held, animate);
         let dark_ink = self.island_palette().is_some_and(|palette| palette.ink[0] < 128);
-        crate::dabai_face::in_rect(c, rect, pose.from, pose.face, pose.mix, self.t, dark_ink, pose.gaze, pose.press, self.pet.music_eyes());
+        crate::dabai_face::in_rect(c, rect, pose.from, pose.face, pose.mix, self.t, crate::dabai_face::FaceStyle::Eyes { dark: dark_ink }, pose.gaze, pose.press, self.pet.music_eyes());
         if pose.moving {
             gestures::repaint_motion(c);
         }

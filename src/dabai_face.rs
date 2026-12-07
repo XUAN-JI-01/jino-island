@@ -114,27 +114,39 @@ pub(crate) fn eye_pair(expression: usize) -> [usize; 2] {
     PAIRS[expression.min(PAIRS.len()-1)]
 }
 
-fn draw(painter: &Painter, rect: Rect, from: usize, to: usize, mix: f32, _dark_ink: bool, gesture: Gesture) {
+#[derive(Clone, Copy)]
+pub(crate) enum FaceStyle { Robot, Eyes { dark: bool } }
+
+fn draw(painter: &Painter, rect: Rect, from: usize, to: usize, mix: f32, style: FaceStyle, gesture: Gesture) {
     if !rect.is_positive() || !painter.clip_rect().intersects(rect) { return; }
-    let u = (rect.width()/94.).min(rect.height()/48.);
+    let u = match style {
+        FaceStyle::Robot => (rect.width()/94.).min(rect.height()/48.),
+        FaceStyle::Eyes { .. } => (rect.width()/57.).min(rect.height()/27.),
+    };
     let center = rect.center();
     let press = gesture.press.clamp(0.,1.);
     let part = |x:f32,y:f32,w:f32,h:f32| Rect::from_center_size(
         center+vec2(x,y)*u, vec2(w*(1.+0.045*press),h*(1.-0.085*press))*u);
-    for sign in [-1.,1.] {
-        painter.rect_filled(part(43.*sign,0.,5.,13.),3.*u,Color32::from_gray(74));
+    if matches!(style, FaceStyle::Robot) {
+        for sign in [-1.,1.] {
+            painter.rect_filled(part(43.*sign,0.,5.,13.),3.*u,Color32::from_gray(74));
+        }
+        painter.rect_filled(part(0.,0.,77.,43.),20.*u,Color32::from_gray(142));
+        painter.rect_filled(part(0.,0.,74.,40.),19.*u,Color32::from_gray(20));
+        painter.rect_filled(part(0.,0.,65.,32.),15.*u,Color32::from_gray(64));
+        painter.rect_filled(part(0.,0.,63.,30.),14.*u,Color32::from_gray(8));
     }
-    painter.rect_filled(part(0.,0.,77.,43.),20.*u,Color32::from_gray(142));
-    painter.rect_filled(part(0.,0.,74.,40.),19.*u,Color32::from_gray(20));
-    painter.rect_filled(part(0.,0.,65.,32.),15.*u,Color32::from_gray(64));
-    painter.rect_filled(part(0.,0.,63.,30.),14.*u,Color32::from_gray(8));
     let expression = if mix < 0.5 {from} else {to};
     let expression = if expression == 13 {
         gesture.listening.map_or(expression, |m| if m.amount < 0.5 {m.from} else {m.to})
     } else {expression};
+    let dark = matches!(style, FaceStyle::Eyes { dark: true });
     let colored = match expression {
+        4|15|20 if dark => Color32::from_rgb(148,36,63),
+        11|22|24 if dark => Color32::from_rgb(115,78,6),
+        7|29 if dark => Color32::from_rgb(17,89,114),
         4|15|20 => Color32::from_rgb(255,120,133), 11|22|24 => Color32::from_rgb(255,219,98),
-        7|29 => Color32::from_rgb(141,218,247), _ => Color32::from_gray(246),
+        7|29 => Color32::from_rgb(141,218,247), _ if dark => Color32::from_gray(32), _ => Color32::from_gray(246),
     };
     let lift = 1. - 0.84 * gesture.blink.clamp(0.,1.);
     let delta = gesture.look.clamp(Vec2::splat(-1.),Vec2::splat(1.))*u*3.;
@@ -154,9 +166,9 @@ fn draw(painter: &Painter, rect: Rect, from: usize, to: usize, mix: f32, _dark_i
     painter.add(Shape::mesh(pixels));
 }
 
-pub(crate) fn preview(painter: &Painter, rect: Rect, face: usize, dark_ink: bool, blink: f32, pointer: Option<Pos2>) {
+pub(crate) fn preview(painter: &Painter, rect: Rect, face: usize, _dark_ink: bool, blink: f32, pointer: Option<Pos2>) {
     let look = pointer.map_or(Vec2::ZERO, |p| crate::dabai_gestures::GazeWatch::at(rect, p).direction);
-    draw(painter, rect, face, face, 1., dark_ink, Gesture { look, blink: blink.clamp(0., 1.), ..Default::default() });
+    draw(painter, rect, face, face, 1., FaceStyle::Robot, Gesture { look, blink: blink.clamp(0., 1.), ..Default::default() });
 }
 
 fn scheduled_lids(c: &Card<'_>, time: f64, napping: bool) -> Gesture {
@@ -178,7 +190,7 @@ fn scheduled_lids(c: &Card<'_>, time: f64, napping: bool) -> Gesture {
 /// Translate it as one piece; only the shell squeezes or the lids blink.
 pub(crate) fn on_progress(c: &Card<'_>, rect: Rect, from: usize, to: usize, mix: f32, time: f64, gaze: Vec2) {
     if !c.painter.clip_rect().intersects(rect) || c.painter.opacity() <= 0.001 { return; }
-    in_rect(c, rect, from, to, mix, time, false, gaze, 0., None);
+    in_rect(c, rect, from, to, mix, time, FaceStyle::Robot, gaze, 0., None);
 }
 
 pub(crate) fn in_rect(
@@ -188,7 +200,7 @@ pub(crate) fn in_rect(
     face: usize,
     mix: f32,
     t: f64,
-    dark_ink: bool,
+    style: FaceStyle,
     look: Vec2,
     press: f32,
     listening: Option<crate::pet::MusicEyes>,
@@ -207,14 +219,14 @@ pub(crate) fn in_rect(
     let ctx = c.ui.ctx();
     let layer = c.painter.layer_id();
     let start = crate::skin_paint::shape_count(ctx, layer);
-    draw(&c.painter, rect, from, face, if animated { mix } else { 1. }, dark_ink, gesture);
+    draw(&c.painter, rect, from, face, if animated { mix } else { 1. }, style, gesture);
     // These inks are selected for the actual background. Applying the general
     // skin mapping a second time would turn graphite eyes back into paper.
     crate::skin_paint::tone_since(ctx, layer, start, |color, _| color);
 }
 
 pub(crate) fn paint(c: &Card<'_>, cx: f32, face: usize, t: f64, dark_ink: bool) {
-    in_rect(c, c.rect(cx - 23.5, 1., 47., 28.), face, face, 1., t, dark_ink, Vec2::ZERO, 0., None);
+    in_rect(c, c.rect(cx - 23.5, 1., 47., 28.), face, face, 1., t, FaceStyle::Eyes { dark: dark_ink }, Vec2::ZERO, 0., None);
 }
 
 #[cfg(test)]

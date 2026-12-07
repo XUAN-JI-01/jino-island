@@ -625,7 +625,7 @@ pub(crate) use chrome::{
     material_capsule,
 };
 pub(crate) const RESIDENT_CENTER_Y: f32 = crate::app::BAR_H / 2.0;
-pub(crate) const RESIDENT_RING_SIZE: f32 = 20.0;
+pub(crate) const RESIDENT_RING_SIZE: f32 = 24.0;
 
 /// Reserve the widest decimal digit in the active font. Different fallbacks and
 /// Windows scale factors can otherwise resize the capsule as a readout updates.

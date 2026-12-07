@@ -2,7 +2,7 @@
 use crate::anim::{smoothstep, Spring};
 use smallvec::SmallVec;
 
-pub(crate) const GROUP_GAP: f32 = 7.0;
+pub(crate) const GROUP_GAP: f32 = 10.0;
 pub(crate) const WEATHER_WIDTH: f32 = 38.0;
 
 // The numbers are saved in the profile. Keeping the initial width next to each
@@ -475,12 +475,12 @@ mod tests {
             let mut order=DEFAULT_ORDER.to_vec();if reverse {order.reverse();}
             let mut layout=Layout::new(true,count,true,true,false,true,true);
             layout.reorder(&order);layout.widen_clock(64.0);
-            let width=layout.width;let removed=layout.widths[CLOCK]+12.0;
+            let width=layout.width;let removed=layout.widths[CLOCK]+GROUP_GAP;
             layout.hide_clock();assert!(layout.x[CLOCK].is_none());
             assert_eq!(layout.width,(width-removed).max(96.0));
             let mut boxes:Vec<_>=layout.x.iter().enumerate().filter_map(|(i,x)|x.map(|x|(x-layout.widths[i]/2.0,x+layout.widths[i]/2.0))).collect();
             boxes.sort_by(|a,b|a.0.total_cmp(&b.0));
-            assert!(boxes.windows(2).all(|p|p[1].0-p[0].1>=6.9),"关闭时间后相邻组件不应重叠");
+            assert!(boxes.windows(2).all(|p|p[1].0-p[0].1>=GROUP_GAP-0.1),"关闭时间后相邻组件不应重叠");
             let after=layout.x.clone();layout.hide_clock();assert_eq!(layout.x,after);
         }}
         let mut empty=Layout::new(false,0,false,false,false,false,false);
@@ -502,7 +502,7 @@ mod tests {
         for order in [DEFAULT_ORDER,[FOCUS,MUSIC,QUOTA,CLOCK,WEATHER,PET,BATTERY,PERFORMANCE,BLUETOOTH]] {for quotas in 1..=6 {for battery in [false,true]{
             let mut layout=Layout::new(battery,quotas,true,true,false,true,false);layout.reorder(&order);layout.balance_tail(quotas-1,76.0);layout.widen_clock(40.0);
             let mut boxes:Vec<_>=layout.x.iter().enumerate().filter_map(|(i,x)|x.map(|x|{let width=layout.widths[i];(x-width/2.0,x+width/2.0)})).collect();boxes.sort_by(|a,b|a.0.total_cmp(&b.0));
-            assert!(boxes.windows(2).all(|p|p[1].0-p[0].1>=6.9));assert!(boxes.last().unwrap().1<=layout.width/2.0-15.9);
+            assert!(boxes.windows(2).all(|p|p[1].0-p[0].1>=GROUP_GAP-0.1));assert!(boxes.last().unwrap().1<=layout.width/2.0-15.9);
             assert!(layout.width<crate::app::WIN_W);
         }}}
     }
@@ -517,7 +517,7 @@ mod tests {
                     (x-width/2.0,x+width/2.0)
                 })).collect();
                 boxes.sort_by(|a,b|a.0.total_cmp(&b.0));
-                assert!(boxes.windows(2).all(|p|p[1].0-p[0].1>=6.9));
+                assert!(boxes.windows(2).all(|p|p[1].0-p[0].1>=GROUP_GAP-0.1));
                 assert!(boxes.first().unwrap().0>=-layout.width/2.0+15.9);
                 assert!(boxes.last().unwrap().1<=layout.width/2.0-15.9);
             }
@@ -535,7 +535,7 @@ mod tests {
             if count>1 {assert_eq!(layout.x[QUOTA+1].unwrap()-layout.x[QUOTA].unwrap(),layout.widths[QUOTA]+GROUP_GAP);}
             let mut boxes:Vec<_>=layout.x.iter().enumerate().filter_map(|(i,x)|x.map(|x|(x-layout.widths[i]/2.0,x+layout.widths[i]/2.0))).collect();
             boxes.sort_by(|a,b|a.0.total_cmp(&b.0));
-            assert!(boxes.windows(2).all(|p|p[1].0-p[0].1>=6.9));
+            assert!(boxes.windows(2).all(|p|p[1].0-p[0].1>=GROUP_GAP-0.1));
         }}
     }
     #[test]
@@ -575,10 +575,10 @@ mod tests {
                 let (clock,weather)=match (layout.x[CLOCK],layout.x[WEATHER]) {(Some(c),Some(w))=>(c,w),_=>panic!("时钟与天气都应就位：{layout:?}")};
                 assert!(weather>clock+22.0+6.9,"天气应紧跟时钟右侧：时钟 {clock}，天气 {weather}");
                 // 相邻排列的时钟与天气保持标准组件间距。
-                assert!((weather-clock-(38.0+44.0)/2.0-12.0).abs()<0.01);
+                assert!((weather-clock-(38.0+44.0)/2.0-GROUP_GAP).abs()<0.01);
                 let mut boxes:Vec<_>=layout.x.iter().enumerate().filter_map(|(i,x)|x.map(|x|(x-layout.widths[i]/2.0,x+layout.widths[i]/2.0))).collect();
                 boxes.sort_by(|a,b|a.0.total_cmp(&b.0));
-                assert!(boxes.windows(2).all(|p|p[1].0-p[0].1>=6.9));
+                assert!(boxes.windows(2).all(|p|p[1].0-p[0].1>=GROUP_GAP-0.1));
                 assert!(boxes.last().unwrap().1<=layout.width/2.0-15.9);
                 assert!(layout.clearance(WEATHER)>0.99,"天气与额度环不应对撞：{layout:?}");
             }}
@@ -599,7 +599,7 @@ mod tests {
         }
         let mut boxes:Vec<_>=layout.x.iter().enumerate().filter_map(|(i,x)|x.map(|x|(x-layout.widths[i]/2.0,x+layout.widths[i]/2.0))).collect();
         boxes.sort_by(|a,b|a.0.total_cmp(&b.0));
-        assert!(boxes.windows(2).all(|p|p[1].0-p[0].1>=6.9));
+        assert!(boxes.windows(2).all(|p|p[1].0-p[0].1>=GROUP_GAP-0.1));
         // 未就位的槽位调用 widen 应是空操作。
         let mut empty=Layout::new(true,0,true,true,false,true,false);
         let width=empty.width;empty.widen(WEATHER,20.0);

@@ -47,8 +47,10 @@ if ($CertificateThumbprint) {
 $baseName="Jino-Island-v$version-windows-x64"
 $archives=@()
 if ($MakeNsis) {
+    $interface = Join-Path $root "dist/JinoSetupUI.exe"
+    & (Join-Path $root "installer/ui/build.ps1") -OutputFile $interface
     $setup=Join-Path $OutputDirectory "$baseName-Setup.exe"
-    $opts=@('/V2','/INPUTCHARSET','UTF8',"/DPAYLOAD_DIR=$payload","/DOUTPUT_EXE=$setup",
+    $opts=@('/V2','/INPUTCHARSET','UTF8',"/DPAYLOAD_DIR=$payload","/DOUTPUT_EXE=$setup","/DSETUP_UI=$interface",
         "/DFILE_VERSION=$($resource.FileVersion)","/DDISPLAY_VERSION=$($resource.ProductVersion)","/DPACKAGE_VERSION=$version")
     if ($CertificateThumbprint) { $opts+=@("/DSIGN_TOOL=$SignTool","/DSIGN_SHA1=$CertificateThumbprint") }
     & $MakeNsis @opts (Join-Path $root 'installer/setup.nsi')

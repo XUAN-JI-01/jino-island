@@ -3,14 +3,14 @@ use crate::preview_raster::Raster;
 use eframe::egui::{self, pos2};
 use image::RgbaImage;
 
-fn render(size: Vec2, ppp: f32, from: usize, to: usize, mix: f32, dark: bool, gesture: Gesture) -> RgbaImage {
+fn render(size: Vec2, ppp: f32, from: usize, to: usize, mix: f32, style: FaceStyle, gesture: Gesture) -> RgbaImage {
     let ctx = egui::Context::default();
     let rect = Rect::from_min_size(Pos2::ZERO, size);
     let mut input = egui::RawInput { screen_rect: Some(rect), ..Default::default() };
     input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().native_pixels_per_point = Some(ppp);
     let frame = ctx.run(input, |ctx| {
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::new("face")));
-        draw(&painter, rect, from, to, mix, dark, gesture);
+        draw(&painter, rect, from, to, mix, style, gesture);
     });
     rasterize(&ctx, frame, size, ppp)
 }
@@ -43,9 +43,23 @@ fn solid_bounds(image: &RgbaImage) -> Rect {
 }
 
 #[test]
+fn standalone_eyes_keep_the_center_clear_in_both_palettes() {
+    for dark in [false, true] {
+        let img = render(vec2(114.,54.),1.,0,0,1.,FaceStyle::Eyes { dark },Gesture::default());
+        assert_eq!(img.get_pixel(57,27)[3],0);
+        let lit: Vec<_> = img.pixels().filter(|p|p[3]>230).collect();
+        assert!(!lit.is_empty());
+        assert!(lit.iter().all(|p|if dark {p[0]<60} else {p[0]>210}));
+        if let Some(out) = std::env::var_os("CAPSULE_DESK_SHOTS") {
+            img.save(std::path::Path::new(&out).join(format!("eyes-only-{dark}.png"))).unwrap();
+        }
+    }
+}
+
+#[test]
 fn jino_pixel_expressions_keep_the_faceplate_and_respond_to_input() {
     let size=vec2(200.,108.);
-    let render_face = |face,g| render(size,1.,face,face,1.,false,g);
+    let render_face = |face,g| render(size,1.,face,face,1.,FaceStyle::Robot,g);
     let idle=render_face(0,Gesture::default());
     assert_eq!(idle.get_pixel(0,0)[3],0);
     assert!(idle.get_pixel(100,54)[0]<30 && idle.get_pixel(100,54)[3]>240);

@@ -12128,3 +12128,69 @@ fn performance_morph_film() {
         sheet.save(dir.join(format!("morph-{n}.png"))).unwrap();
     }
 }
+
+#[cfg(all(windows, feature = "sdk-material"))]
+#[test]
+fn jino_liquid_navigation_uses_visible_icon_textures() {
+    use crate::bt::{BatteryReading, BatterySource, Device, DeviceKind};
+    use crate::material::Appearance;
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    for scene in ["resident", "focus", "home"] {
+        let mut h = H::new();
+        h.app.settings.skin = crate::model::Skin::Liquid;
+        h.app.settings.island_shape = crate::model::IslandShape::Pill;
+        h.app.settings.show_page_shortcuts = true;
+        h.app.settings.pet = true;
+        h.app.settings.minimal = false;
+        h.app.settings.bluetooth_resident_style = 0;
+        h.app.settings.show_bluetooth = true;
+        h.quota_accounts(1);
+        h.app.settings.dabai.jimeng_enabled = true;
+        h.app.settings.dabai.jimeng_pinned = true;
+        h.app.dabai.jimeng.balance = Some(717.);
+        let wallet = h.app.quota.config.connect_workbuddy("preview".into(),"WorkBuddy".into());
+        h.app.quota_event(crate::quota::Event { id:wallet, result:crate::quota::parse(
+            crate::quota::Provider::WorkBuddy,&serde_json::json!({"code":0,"data":{"Packages":[{"CycleRemainCapacity":"3800"}]}})) });
+        let device = Device { id:"test-mouse".into(), name:"测试鼠标".into(), kind:DeviceKind::Mouse,
+            connected:true, battery:Some(89), reading:Some(BatteryReading::new(89,BatterySource::Gatt,std::time::Instant::now(),None)), ..Default::default() };
+        let viewport = Rect::from_min_size(Pos2::ZERO,egui::vec2(WIN_W,WIN_H));
+        let mut raster = crate::preview_raster::Raster::new((WIN_W*2.) as usize,(WIN_H*2.) as usize);
+        for frame in 0..80 {
+            if frame == 12 && scene != "resident" {
+                h.app.show_page(1);
+                if scene == "home" { h.app.choose_tab(&crate::dabai::Tab::Home); }
+            }
+            let t = frame as f64 / 60.;
+            let env = Env { t, clock:"17:00".into(), date:"12月7日 周一".into(),
+                cursor: if scene == "resident" {None} else {Some(egui::pos2(WIN_W/2.,65.))},
+                bt:vec![device.clone()], bt_ready:true, backdrop:Some([0.05,0.09,0.15]),
+                material_active:true, material_appearance:Appearance {ready:true,glass_foreground:true,..Default::default()}, ..Default::default() };
+            let mut input = egui::RawInput { screen_rect:Some(viewport),time:Some(t),..Default::default() };
+            input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().native_pixels_per_point=Some(2.);
+            let output=h.ctx.run(input,|ctx| {egui::CentralPanel::default().frame(egui::Frame::new()).show(ctx,|ui|{h.app.frame(ui,viewport,&env);});});
+            raster.update_textures(&output.textures_delta);
+            if frame == 79 {
+                let meshes=h.ctx.tessellate(output.shapes,output.pixels_per_point);
+                if scene!="resident" {
+                    let mut icons=0;
+                    for prim in &meshes {
+                        if let egui::epaint::Primitive::Mesh(m)=&prim.primitive {
+                            if m.texture_id!=egui::TextureId::default() {
+                                assert!(m.vertices.iter().all(|v| v.uv.x>=0. && v.uv.x<=1.),"icon sampled outside its texture");
+                                icons+=1;
+                            }
+                        }
+                    }
+                    assert!(icons>=6,"missing navigation textures on {scene}: {icons}");
+                }
+                if let Some(dir)=std::env::var_os("CAPSULE_DESK_SHOTS") {
+                    raster.buf.fill([0.04,0.08,0.14,1.]);
+                    raster.draw(&meshes,2.);
+                    let mut rgba=Vec::new();raster.to_rgba8(&mut rgba);
+                    image::save_buffer(std::path::Path::new(&dir).join(format!("jino-v011-{scene}.png")),&rgba,(WIN_W*2.) as u32,(WIN_H*2.) as u32,image::ColorType::Rgba8).unwrap();
+                }
+            }
+            raster.free_textures(&output.textures_delta);
+        }
+    }
+}

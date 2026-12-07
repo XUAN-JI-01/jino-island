@@ -29,11 +29,6 @@ pub type Tone = fn(Color32, &Palette) -> Color32;
 pub fn recolor(shape: &mut Shape, p: &Palette) {
     paint(shape, p, map_color)
 }
-// Monochrome toolbar textures carry UVs in [-3,-2]. Font quads use [-1,0].
-// Both are decoded by the island renderer before sampling their original atlas.
-fn toolbar_ink(mesh: &egui::epaint::Mesh) -> bool {
-    mesh.vertices.first().is_some_and(|v| v.uv.x <= -2.)
-}
 fn paint(shape: &mut Shape, palette: &Palette, tone: Tone) {
     let selected = *palette;
     let adjust = move |color: &mut Color32| {
@@ -43,7 +38,6 @@ fn paint(shape: &mut Shape, palette: &Palette, tone: Tone) {
     };
     match shape {
         Shape::Callback(_) => {}
-        Shape::Mesh(mesh) if toolbar_ink(mesh) => {}
         Shape::Vec(group) => {
             for item in group {
                 paint(item, palette, tone);

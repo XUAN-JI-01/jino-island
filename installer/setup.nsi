@@ -1,7 +1,7 @@
 Unicode true
 RequestExecutionLevel user
 ManifestSupportedOS all
-SetCompressor /SOLID lzma
+SetCompressor lzma
 CRCCheck force
 AllowSkipFiles off
 !include "MUI2.nsh"
@@ -15,11 +15,17 @@ AllowSkipFiles off
 !ifndef OUTPUT_EXE
   !error "Specify /DOUTPUT_EXE=<absolute output exe>"
 !endif
+!ifndef SETUP_UI
+  !define SETUP_UI "${__FILEDIR__}\..\dist\JinoSetupUI.exe"
+!endif
+Var ProgressHandle
 !ifdef QA_SHELL
+  !define RUNKEY "Software\JinoIsland\InstallerQA\Preview2\Run"
   !define DESK "${QA_SHELL}\Desktop"
   !define MENU "${QA_SHELL}\Programs\Jino的小岛"
   !define REGKEY "Software\JinoIsland\InstallerQA\Preview2"
 !else
+  !define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
   !define DESK "$DESKTOP"
   !define MENU "$SMPROGRAMS\Jino的小岛"
   !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\JinoIsland"
@@ -47,19 +53,8 @@ VIAddVersionKey /LANG=2052 "CompanyName" "XUAN-JI"
 VIAddVersionKey /LANG=2052 "LegalCopyright" "XUAN-JI 及上游贡献者，详见随附许可"
 !define MUI_ICON "${PAYLOAD_DIR}\assets\jino.ico"
 !define MUI_UNICON "${PAYLOAD_DIR}\assets\jino.ico"
-!define MUI_WELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\wizard.bmp"
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\wizard.bmp"
-!define MUI_WELCOMEPAGE_TITLE "安装Jino的小岛"
-!define MUI_WELCOMEPAGE_TEXT "${DISPLAY_VERSION}$\r$\n$\r$\n在桌面边缘查看会话、消息、音乐和额度。$\r$\n$\r$\n胶囊将安装到当前 Windows 账户，并在桌面和开始菜单创建快捷方式。更新前，请先从托盘退出旧版。"
-!insertmacro MUI_PAGE_WELCOME
-!define MUI_DIRECTORYPAGE_TEXT_TOP "选择胶囊专用的程序文件夹。设置、待办和本地记录单独保存在当前账户的数据目录。"
-!insertmacro MUI_PAGE_DIRECTORY
-!insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_TITLE "Jino的小岛已安装"
-!define MUI_FINISHPAGE_TEXT "从桌面或开始菜单打开胶囊。将鼠标移到胶囊上即可展开。"
-!define MUI_FINISHPAGE_RUN "$INSTDIR\${PRODUCT}.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "现在打开Jino的小岛"
-!insertmacro MUI_PAGE_FINISH
+Page instfiles
 !define MUI_UNCONFIRMPAGE_TEXT_TOP "将移除安装的程序、桌面快捷方式和开始菜单项。个人设置、待办、中转站文件和即梦登录状态将保留。"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -70,7 +65,38 @@ VIAddVersionKey /LANG=2052 "LegalCopyright" "XUAN-JI 及上游贡献者，详见
 
 Function .onInit
   SetShellVarContext current
+  IfSilent worker
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File /oname=JinoSetupUI.exe "${SETUP_UI}"
+  SetRegView 64
+  ReadRegStr $0 HKCU "${RUNKEY}" "JinoIsland"
+  StrCmp $0 "" 0 +3
+  StrCpy $0 0
+  Goto show
+  StrCpy $0 1
+  show:
+  ClearErrors
+  ExecWait '"$PLUGINSDIR\JinoSetupUI.exe" "$EXEPATH" "$INSTDIR\." "$0"' $1
+  IfErrors 0 +3
+  MessageBox MB_ICONSTOP|MB_OK "无法打开安装界面，请确认 Windows 的 .NET Framework 4.x 可用。"
+  StrCpy $1 1
+  SetErrorLevel $1
+  Quit
+  worker:
+  ReadEnvStr $0 "JINO_INSTALL_PROGRESS"
+  StrCmp $0 "" done
+  System::Call 'kernel32::OpenSemaphoreW(i 2, i 0, w r0) p .r1'
+  StrCpy $ProgressHandle $1
+  done:
 FunctionEnd
+
+!macro Advance amount
+  ${If} $ProgressHandle P<> 0
+    System::Call 'kernel32::ReleaseSemaphore(p $ProgressHandle, i ${amount}, p 0)'
+  ${EndIf}
+!macroend
+
 Function un.onInit
   SetShellVarContext current
 FunctionEnd
@@ -182,6 +208,7 @@ FunctionEnd
 !macro InstallFile dir name
   SetOutPath "$INSTDIR${dir}"
   File "${PAYLOAD_DIR}${dir}\${name}"
+  !insertmacro Advance 6
 !macroend
 !macro RemoveFile dir name
   Delete "$INSTDIR${dir}\${name}"
@@ -189,6 +216,7 @@ FunctionEnd
 Section "胶囊"
   !insertmacro CheckDestination
   !insertmacro EnsureClosed
+  !insertmacro Advance 5
   !insertmacro Payload InstallFile
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\${UNEXE}"
@@ -206,6 +234,17 @@ Section "胶囊"
   WriteRegStr HKCU "${REGKEY}" "URLInfoAbout" "https://github.com/XUAN-JI-01/jino-island"
   WriteRegDWORD HKCU "${REGKEY}" "NoModify" 1
   WriteRegDWORD HKCU "${REGKEY}" "NoRepair" 1
+  !insertmacro Advance 6
+  ${If} $ProgressHandle P<> 0
+    SetRegView 64
+    ReadEnvStr $0 "JINO_INSTALL_STARTUP"
+    ${If} $0 == "1"
+      WriteRegStr HKCU "${RUNKEY}" "JinoIsland" '"$INSTDIR\${PRODUCT}.exe"'
+    ${ElseIf} $0 == "0"
+      DeleteRegValue HKCU "${RUNKEY}" "JinoIsland"
+    ${EndIf}
+    SetRegView 32
+  ${EndIf}
   SectionGetSize 0 $1
   WriteRegDWORD HKCU "${REGKEY}" "EstimatedSize" $1
 SectionEnd
@@ -219,6 +258,12 @@ Section "Uninstall"
   RMDir "${MENU}"
   DeleteRegKey HKCU "${REGKEY}"
   programFiles:
+  SetRegView 64
+  ReadRegStr $0 HKCU "${RUNKEY}" "JinoIsland"
+  ${If} $0 == '"$INSTDIR\${PRODUCT}.exe"'
+    DeleteRegValue HKCU "${RUNKEY}" "JinoIsland"
+  ${EndIf}
+  SetRegView 32
   !insertmacro Payload RemoveFile
   Delete "$INSTDIR\${UNEXE}"
   RMDir "$INSTDIR\integrations\doubao"
