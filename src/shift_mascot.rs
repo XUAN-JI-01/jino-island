@@ -1,6 +1,6 @@
 //! Jino's meal and end-of-shift reminders use the same pixel expressions as the resident capsule.
 use crate::app::ShiftOccasion;
-use tiny_skia::{Color, FillRule, Paint, PathBuilder, PixmapMut, Transform};
+use tiny_skia::{Color, FillRule, Paint, PathBuilder, PixmapMut, Rect, Transform};
 
 pub(crate) fn draw(
     pixels: &mut [u8],
@@ -42,21 +42,18 @@ pub(crate) fn draw(
     let closed = !reduced_motion && time.rem_euclid(4.4)>4.22;
     let mut ink=Paint::default();
     if reaction>0.1 {ink.set_color_rgba8(255,if lunch {132} else {215},125,255)} else {ink.set_color_rgba8(246,247,248,255)}
-    for (side,eye) in crate::dabai_face::expression(face).into_iter().enumerate() {
-        let mut path=PathBuilder::new();
-        let x=50.+gaze[0].clamp(-1.,1.)*2.;
-        let y=36.+gaze[1].clamp(-1.,1.)*2.;
-        let lid=if closed {0.16} else {1.};
-        for i in 0..=crate::dabai_face::EYE_STEPS {
-            let [dx,top,_]=eye.section(side,i);
-            if i==0 {path.move_to(x+dx,y+top*lid);} else {path.line_to(x+dx,y+top*lid);}
-        }
-        for i in (0..=crate::dabai_face::EYE_STEPS).rev() {
-            let [dx,_,bottom]=eye.section(side,i);
-            path.line_to(x+dx,y+bottom*lid);
-        }
-        path.close();
-        if let Some(outline)=path.finish(){canvas.fill_path(&outline,&ink,FillRule::Winding,transform,None);}
+    let pose = crate::dabai_face::MatrixPose {
+        from:face, to:face, mix:1., blink:f32::from(u8::from(closed)), press:0., peek:0.,
+        gaze:eframe::egui::vec2(gaze[0],gaze[1])*(2./3.),
+    };
+    let center = eframe::egui::pos2(w as f32/2., h as f32/2.+pulse*scale);
+    ink.anti_alias = false;
+    for side in 0..2 {
+        pose.dots(side, center, scale, 1., |r, _| {
+            if let Some(dot) = Rect::from_xywh(r.left(),r.top(),r.width(),r.height()) {
+                canvas.fill_rect(dot,&ink,Transform::identity(),None);
+            }
+        });
     }
     // tiny-skia paints premultiplied RGBA. The layered-window compositor
     // expects straight colors here and applies output opacity once at upload.

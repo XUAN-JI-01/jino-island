@@ -98,89 +98,121 @@ struct Gesture {
     listening: Option<crate::pet::MusicEyes>,
 }
 
-// The profile of one continuous LED eye. Both renderers use the same silhouette.
-#[derive(Clone, Copy)]
-pub(crate) struct Eye {
-    width: f32,
-    height: f32,
-    arch: f32,
-    tilt: f32,
-    x: f32,
-    y: f32,
-    heart: f32,
+// Each row is a five-bit LED scanline. Unlit cells always show the background.
+type Glyph = [u8; 5];
+const OPEN: Glyph = [0b01100; 5];
+const TALL: Glyph = [0b01110; 5];
+const SHORT: Glyph = [0, 0b01100, 0b01100, 0b01100, 0];
+const DOT: Glyph = [0, 0, 0b01100, 0b01100, 0];
+const SMILE: Glyph = [0, 0b00100, 0b01010, 0b10001, 0];
+const GRIN: Glyph = [0b01110, 0b11011, 0b10001, 0, 0];
+const CLOSED: Glyph = [0, 0, 0b11111, 0, 0];
+const SLEEP: Glyph = [0, 0, 0, 0b10001, 0b01110];
+const HEART: Glyph = [0b01010, 0b11111, 0b11111, 0b01110, 0b00100];
+const SPARK: Glyph = [0b00100, 0b01110, 0b11111, 0b01110, 0b00100];
+const ROUND: Glyph = [0b01110, 0b10001, 0b10001, 0b10001, 0b01110];
+const WINK: Glyph = [0b00010, 0b00100, 0b01000, 0b00100, 0b00010];
+const LOWER: Glyph = [0, 0, 0b01110, 0b01110, 0b01110];
+const SOFT: Glyph = [0, 0b01110, 0b01110, 0b01110, 0];
+const LEVEL: Glyph = [0, 0b11111, 0b01110, 0, 0];
+const SQUINT: Glyph = [0, 0b11000, 0b01110, 0b00111, 0];
+const ANGRY_LID: Glyph = [0b10000, 0b01000, 0b00110, 0b00110, 0];
+const DROOP: Glyph = [0, 0b00001, 0b00110, 0b01100, 0b01100];
+const PEEK: Glyph = [0, 0b01110, 0b01100, 0b01100, 0];
+const GLANCE: Glyph = [0b01100, 0b01100, 0b00110, 0b00110, 0];
+const TEAR: Glyph = [0, 0b01111, 0b00010, 0b00010, 0b00010];
+const DIZZY_EYE: Glyph = [0b11111, 0b10001, 0b10101, 0b10001, 0b11111];
+const ARC: Glyph = [0, 0, 0b01110, 0b10001, 0];
+const LOW_LID: Glyph = [0, 0, 0b11111, 0b00110, 0];
+
+const fn mirror(mut eye: Glyph) -> Glyph {
+    let mut row = 0;
+    while row < 5 {
+        eye[row] = eye[row].reverse_bits() >> 3;
+        row += 1;
+    }
+    eye
 }
 
-impl Eye {
-    const fn new(width:f32, height:f32, arch:f32) -> Self {
-        Self {width,height,arch,tilt:0.,x:0.,y:0.,heart:0.}
-    }
-    const fn lean(mut self, tilt:f32) -> Self { self.tilt=tilt; self }
-    const fn at(mut self, x:f32, y:f32) -> Self { self.x=x; self.y=y; self }
-    const fn heart(mut self) -> Self { self.heart=1.; self }
-
-    // Vertical sections of a rounded lid. Curving its centerline produces both
-    // open eyes and closed smiles without changing the topology during a blink.
-    pub(crate) fn section(self, side:usize, index:usize) -> [f32;3] {
-        let t=index as f32*2./EYE_STEPS as f32-1.;
-        let edge=(1.-t.powi(4)).max(0.).sqrt().sqrt();
-        let center=self.y+self.tilt*t+self.arch*(t*t-0.45);
-        let upper=(1.-self.heart)*(-self.height*0.5*edge)
-            +self.heart*(-self.height*0.43*edge-(t.abs()*std::f32::consts::PI).sin()*self.height*0.32);
-        let lower=(1.-self.heart)*(self.height*0.5*edge)
-            +self.heart*(self.height*0.70*(1.-t.abs())-self.height*0.02*edge);
-        [(if side==0 {-11.4} else {11.4})+self.x+t*self.width*0.5,center+upper,center+lower]
-    }
-}
-pub(crate) const EYE_STEPS:usize=20;
-
-pub(crate) fn expression(face:usize)->[Eye;2] {
-    const OPEN:Eye=Eye::new(9.2,15.,0.);
-    const WIDE:Eye=Eye::new(12.2,16.8,0.);
-    const SMILE:Eye=Eye::new(15.,4.4,4.7);
-    const REST:Eye=Eye::new(13.4,2.8,-0.5);
-    const SOFT:Eye=Eye::new(11.7,8.6,0.5);
-    const HEART:Eye=Eye::new(15.8,11.2,0.).heart();
-    const FOCUS:Eye=Eye::new(12.5,6.3,0.);
-    const WORRY:Eye=Eye::new(11.4,8.8,-1.2);
-    let pair=|eye|[eye,eye];
-    let brows=|eye:Eye,slope|[eye.lean(slope),eye.lean(-slope)];
+fn expression(face: usize) -> [Glyph; 2] {
+    // The first three poses follow the original Jino sheet: two vertical LEDs,
+    // a pair of smiling arches and one open eye beside a wink.
     match face {
-        1=>pair(SMILE), 2=>[SMILE.at(1.,1.),SOFT.lean(-1.5).at(1.,1.)],
-        3=>[OPEN,REST.lean(-1.2)], 4=>pair(HEART), 5=>pair(WIDE.at(0.,-1.8)),
-        6=>brows(FOCUS,4.0), 7=>brows(WORRY.at(0.,2.5),-3.0),
-        8=>brows(WORRY,-2.2), 9=>pair(Eye::new(13.7,18.,0.)),
-        10=>[SOFT.lean(-2.1).at(-2.6,-2.0),OPEN.at(-2.6,-2.8)],
-        11=>[WIDE.at(0.,-2.5),OPEN.at(0.,-1.2)], 12=>brows(FOCUS,1.7),
-        13=>[SMILE.at(0.,-1.),SMILE.at(0.,0.9)], 14=>pair(REST.at(0.,2.)),
-        15=>[REST.lean(2.),HEART], 16=>[SMILE.lean(2.),OPEN.at(1.,0.)],
-        17=>brows(Eye::new(13.,3.8,2.4),3.0), 18=>brows(SOFT.at(0.,2.),-1.6),
-        19=>[FOCUS.lean(1.3),SMILE.lean(-1.)], 20=>[SMILE,HEART],
-        21=>brows(Eye::new(13.,4.3,-2.3).at(0.,1.6),-2.6),
-        22=>pair(Eye::new(16.2,5.5,6.2)), 23=>[SMILE.at(-1.,1.7),SOFT.at(-1.,2.4)],
-        24=>[WIDE,SMILE.at(0.,1.)], 25=>[OPEN.at(1.,-1.),WIDE.at(1.,-2.6)],
-        26=>[SOFT.lean(-1.6),OPEN.at(-1.5,-1.6)], 27=>brows(SOFT.at(0.,2.4),1.8),
-        28=>brows(Eye::new(13.6,5.,0.).at(0.,-0.8),3.0),
-        29=>pair(Eye::new(10.6,13.,1.0).at(0.,-0.8)),
-        30=>[SMILE.lean(2.7).at(-1.,-2.),WORRY.lean(-2.7).at(1.,2.)],
-        31=>[FOCUS.at(0.,2.),REST.at(0.,2.)], 32=>pair(FOCUS.at(-3.,0.)),
-        33=>pair(WIDE), 34=>brows(SMILE.at(0.,-0.7),1.7),
-        35=>[OPEN.at(-2.,-2.),SOFT.lean(-2.).at(-2.,0.)],
-        36=>[OPEN.at(1.,-1.2),WIDE.at(1.,-0.7)],
-        37=>[REST.lean(1.3),SMILE], 38=>pair(Eye::new(16.,3.8,6.0)),
-        39=>[WIDE.at(2.,-1.8),SOFT.at(2.,0.3)], 40=>[REST.at(0.,2.2),SOFT.at(0.,2.)],
-        41=>pair(SMILE.at(0.,1.6)), 42=>[SOFT.at(3.,1.),FOCUS.at(3.,1.)],
-        // Volume: listen in, settle, recoil, then gently close both eyes on mute.
-        43=>[SOFT.at(-1.8,1.2),OPEN.at(-1.8,-1.5)],
-        44=>pair(SOFT.at(0.,-0.6)), 45=>brows(Eye::new(13.7,4.2,3.1),2.3),
-        46=>pair(Eye::new(12.2,2.8,0.).at(0.,0.5)),
-        47=>pair(Eye::new(8.4,18.,0.).at(0.,-1.5)),
-        48=>pair(Eye::new(11.1,7.8,0.).at(0.,1.6)),
-        49=>[OPEN,WIDE.at(0.,-1.)], 50=>[SOFT,FOCUS.at(0.,1.)],
-        51=>pair(SMILE.at(0.,-1.3)), 52=>brows(WORRY.at(0.,1.),-3.7),
-        53=>pair(SOFT.at(0.,1.5)), 54=>[SOFT.at(2.,0.),OPEN.at(2.,-1.)],
-        55=>[SMILE,SOFT.at(0.,0.6)], 56=>[WORRY.lean(-2.),SOFT.at(1.,1.)],
-        57=>[OPEN.at(-2.,1.6),SOFT.at(-2.,2.)],
-        _=>pair(OPEN),
+        1 => [SMILE; 2], 2 => [SMILE, ARC], 3 => [OPEN, WINK],
+        4 => [HEART; 2], 5 => [OPEN, ROUND], 6 => [ANGRY_LID, mirror(ANGRY_LID)],
+        7 => [TEAR, mirror(TEAR)], 8 => [DROOP, mirror(DROOP)], 9 => [ROUND; 2],
+        10 => [mirror(GLANCE), OPEN], 11 => [SPARK, OPEN], 12 => [SQUINT, mirror(SQUINT)],
+        13 => [GRIN, SMILE], 14 => [SLEEP; 2], 15 => [WINK, HEART], 16 => [WINK, OPEN],
+        17 => [mirror(WINK), WINK], 18 => [ARC, SLEEP], 19 => [LEVEL, SMILE],
+        20 => [SMILE, HEART], 21 => [SLEEP, DROOP], 22 => [SPARK; 2], 23 => [ARC, SMILE],
+        24 => [ROUND, SPARK], 25 => [SHORT, ROUND], 26 => [PEEK, OPEN],
+        27 => [LOWER, SOFT], 28 => [ANGRY_LID, mirror(SQUINT)], 29 => [OPEN, SPARK],
+        30 => [DIZZY_EYE; 2], 31 => [LOW_LID, CLOSED], 32 => [GLANCE, GLANCE],
+        33 => [ROUND, TALL], 34 => [GRIN, mirror(WINK)], 35 => [OPEN, PEEK],
+        36 => [SHORT, SPARK], 37 => [CLOSED, SMILE], 38 => [GRIN; 2],
+        39 => [ROUND, SOFT], 40 => [SLEEP, DOT], 41 => [ARC; 2], 42 => [PEEK, DOT],
+        43 => [mirror(PEEK), OPEN], 44 => [SOFT; 2], 45 => [mirror(WINK), mirror(SQUINT)],
+        46 => [CLOSED; 2], 47 => [TALL; 2], 48 => [DOT; 2],
+        49 => [OPEN, TALL], 50 => [SHORT, LOW_LID], 51 => [SMILE, GRIN],
+        52 => [DROOP, SLEEP], 53 => [SHORT; 2], 54 => [SOFT, GLANCE],
+        55 => [SMILE, SOFT], 56 => [DROOP, PEEK], 57 => [LOWER, DOT],
+        _ => [OPEN; 2],
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct MatrixPose {
+    pub from: usize,
+    pub to: usize,
+    pub mix: f32,
+    pub blink: f32,
+    pub press: f32,
+    pub peek: f32,
+    pub gaze: Vec2,
+}
+
+impl MatrixPose {
+    /// Emits device-pixel-aligned squares. Aperture changes redistribute light
+    /// between rows instead of stretching the individual LEDs into rectangles.
+    pub(crate) fn dots(&self, side: usize, center: Pos2, unit: f32, ppp: f32, mut emit: impl FnMut(Rect, f32)) {
+        let pitch = (3.25 * unit * ppp).ceil().max(2.);
+        let gap = (0.16 * pitch).round().clamp(1., pitch - 1.);
+        let size = pitch - gap;
+        let blend = self.mix.clamp(0., 1.);
+        let t = if side == 1 { ((blend - 0.08) / 0.92).clamp(0., 1.) } else { blend };
+        let before = expression(self.from)[side];
+        let after = expression(self.to)[side];
+        let peek = if self.to == 14 { self.peek.clamp(0., 1.) } else { 0. };
+        let press = self.press.clamp(-0.15, 1.);
+        let aperture = (1. - self.blink.clamp(0., 1.)) * (1. - 0.40 * press);
+        let rebound = if self.from == self.to { 0. } else { (blend * std::f32::consts::PI).sin() };
+        let gaze = self.gaze.clamp(Vec2::splat(-1.), Vec2::splat(1.)) * 3.;
+        let x = if side == 0 { -13. } else { 13. };
+        let origin = (center + (gaze + vec2(x, press - 1.4 * rebound)) * unit) * ppp;
+        let left = (origin.x - pitch * 2. - size * 0.5).round();
+        let top = (origin.y - pitch * 2. - size * 0.5).round();
+        let mut lights = [[0.0_f32; 5]; 5];
+        for row in 0..5 {
+            let y = ((row as f32 - 2.) * aperture + 2.).clamp(0., 4.);
+            let lo = y.floor() as usize;
+            let hi = (lo + 1).min(4);
+            for col in 0..5 {
+                let mask = 1 << (4 - col);
+                let lit = |glyph: Glyph| f32::from(u8::from(glyph[row] & mask != 0));
+                let target = lit(after) + (lit(OPEN) - lit(after)) * peek;
+                let strength = lit(before) + (target - lit(before)) * t;
+                lights[lo][col] = lights[lo][col].max(strength * (1. - y.fract()));
+                lights[hi][col] = lights[hi][col].max(strength * y.fract());
+            }
+        }
+        for (row, values) in lights.iter().enumerate() {
+            for (col, &level) in values.iter().enumerate() {
+                if level > 0.001 {
+                    let min = Pos2::new(left + col as f32 * pitch, top + row as f32 * pitch) / ppp;
+                    emit(Rect::from_min_size(min, Vec2::splat(size / ppp)), level);
+                }
+            }
+        }
     }
 }
 
@@ -223,48 +255,12 @@ fn draw(painter: &Painter, rect: Rect, from: usize, to: usize, mix: f32, style: 
         _ if dark => Color32::from_gray(32), _ => Color32::from_gray(246),
     };
     let colored=crate::paint::mix(color(from),color(to),blend);
-    let before=expression(from);
-    let after=expression(to);
-    let open=expression(0);
-    let gaze=gesture.look.clamp(Vec2::splat(-1.),Vec2::splat(1.))*3.;
-    let rebound=if from==to {0.} else {(blend*std::f32::consts::PI).sin()};
-    let blink=(1.-0.88*gesture.blink.clamp(0.,1.))*(1.-0.19*press);
-    let feather=(0.70/painter.ctx().pixels_per_point()).min(u);
-    let uv=eframe::egui::epaint::WHITE_UV;
+    let pose = MatrixPose { from, to, mix: blend, blink: gesture.blink, press, peek: gesture.peek, gaze: gesture.look };
     for side in 0..2 {
-        let mut mesh=Mesh::default();
-        // The second eyelid follows a beat behind the first during a reaction.
-        let delay=if side==1 {0.08} else {0.};
-        let t=((blend-delay)/(1.-delay)).clamp(0.,1.);
-        for i in 0..=EYE_STEPS {
-            let prior=before[side].section(side,i);
-            let next=after[side].section(side,i);
-            let rest=open[side].section(side,i);
-            let mut point=[0.;3];
-            for k in 0..3 {
-                let value=prior[k]+(next[k]-prior[k])*t;
-                let peek=if to==14 {gesture.peek*0.45} else {0.};
-                point[k]=value+(rest[k]-value)*peek;
-            }
-            let middle=(point[1]+point[2])*0.5;
-            let x=center.x+(point[0]*(1.+0.04*press)+gaze.x)*u;
-            let cy=center.y+(middle*blink+gaze.y-1.4*rebound)*u;
-            let half=(point[2]-point[1])*0.5*u*blink;
-            // Extend the feather at each outer edge so both compact and enlarged
-            // silhouettes have a smooth outline without a ring or a backplate.
-            let fringe_x=if i==0 {-feather} else if i==EYE_STEPS {feather} else {0.};
-            for (px,y,color) in [(x+fringe_x,cy-half-feather,Color32::TRANSPARENT),
-                (x,cy-half,colored),(x,cy+half,colored),(x+fringe_x,cy+half+feather,Color32::TRANSPARENT)] {
-                mesh.vertices.push(eframe::egui::epaint::Vertex {pos:Pos2::new(px,y),uv,color});
-            }
-            if i>0 {
-                let base=(i as u32-1)*4;
-                for row in 0..3 {
-                    let a=base+row;
-                    mesh.indices.extend_from_slice(&[a,a+1,a+4,a+1,a+5,a+4]);
-                }
-            }
-        }
+        let mut mesh = Mesh::default();
+        pose.dots(side, center, u, painter.ctx().pixels_per_point(), |rect, level| {
+            mesh.add_colored_rect(rect, colored.gamma_multiply(level));
+        });
         painter.add(Shape::mesh(mesh));
     }
 }

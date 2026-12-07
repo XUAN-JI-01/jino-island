@@ -153,3 +153,33 @@ fn control_cues_keep_distinct_silhouettes_at_resident_size() {
         }
     }
 }
+
+
+#[test]
+fn neutral_eyes_have_two_columns_of_five_separate_square_leds_at_each_dpi() {
+    fn runs(values: impl Iterator<Item=bool>) -> Vec<usize> {
+        let mut lengths=Vec::new();
+        let mut width=0;
+        for on in values.chain(std::iter::once(false)) {
+            if on { width+=1; }
+            else if width>0 { lengths.push(width); width=0; }
+        }
+        lengths
+    }
+    for size in [vec2(39.,24.), vec2(47.,28.), vec2(210.,98.)] {
+        for ppp in [1.,1.25,1.5,2.] {
+            for dark in [false,true] {
+                let img=render(size,ppp,0,0,1.,FaceStyle::Eyes {dark},Gesture::default());
+                let lit=|x,y| img.get_pixel(x,y)[3]>200;
+                let (w,h)=img.dimensions();
+                let (x,y)=(0..h).flat_map(|y|(0..w/2).map(move|x|(x,y)))
+                    .find(|&(x,y)|lit(x,y)).expect("left eye must be visible");
+                let cols=runs((0..w).map(|i|lit(i,y)));
+                let rows=runs((0..h).map(|i|lit(x,i)));
+                assert_eq!(cols.len(),4,"two separate columns in each eye at {size:?} × {ppp}");
+                assert_eq!(rows.len(),5,"five separated rows at {size:?} × {ppp}");
+                assert!(cols.iter().chain(&rows).all(|width|*width==rows[0]));
+            }
+        }
+    }
+}

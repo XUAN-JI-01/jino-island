@@ -108,7 +108,7 @@ fn capsule_desk_v302_notice_eyes_are_painted_inside_the_banner_on_all_docks() {
                 slot.contains_rect(s.shape.visual_bounding_rect()) => Some(mesh),
             _ => None,
         });
-        let bounds:Vec<_>=eyes.filter(|m| m.vertices.len()>32).map(|m|m.calc_bounds()).collect();
+        let bounds:Vec<_>=eyes.filter(|m| m.vertices.len()==5*4 && m.indices.len()==5*6).map(|m|m.calc_bounds()).collect();
         assert!(bounds.iter().any(|r|r.center().x<slot.center().x-2.) &&
                 bounds.iter().any(|r|r.center().x>slot.center().x+2.), "{dock:?}: two eyes in {slot:?}");
         assert_eq!(h.app.pet.dabai_face, 46);
