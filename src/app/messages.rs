@@ -7,6 +7,7 @@ impl App {
         self.toast=Some((message,self.t));
     }
     pub fn say(&mut self,message:impl Into<String>){self.present_toast(message.into(),false);}
+    pub(crate) fn notify_below(&mut self, message: String) { self.present_toast(message, true); }
     pub fn messenger_unavailable(&mut self,message:impl Into<String>){self.present_toast(message.into(),true);}
     pub(crate) fn code_copied(&mut self,_sensitive:&str){self.present_toast(crate::tr!("验证码已复制","Code copied").into(),true);}
 

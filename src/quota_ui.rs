@@ -146,7 +146,7 @@ impl App {
         colors
     }
     pub(crate) fn observe_jimeng_points(&mut self,value:f64) {
-        if let Some(message)=self.quota.rules.observe(&mut self.quota.active_levels,"jimeng","即梦",alerts::Unit::Points,value) {self.say(message);}
+        if let Some(message)=self.quota.rules.observe(&mut self.quota.active_levels,"jimeng","即梦",alerts::Unit::Points,value) {self.notify_below(message);}
     }
     pub(crate) fn draw_points_badge(&self,c:&Card,x:f32,y:f32,account:Option<&Account>,value:Option<f64>) {
         let brand=account.map_or_else(||self.quota.rules.jimeng_color(),|a|accent_colors(&self.quota.config,a)[0]);
@@ -179,7 +179,7 @@ impl App {
             if let Some(row)=self.quota.config.accounts.iter().find(|r|r.enabled && r.id==id) {
                 if !self.quota.stale.contains_key(&id) {
                     let label=row.provider.display_name();
-                    if let Some(message)=self.quota.rules.observe(&mut self.quota.active_levels,&id,label,unit,n) {self.say(message);}
+                    if let Some(message)=self.quota.rules.observe(&mut self.quota.active_levels,&id,label,unit,n) {self.notify_below(message);}
                 }
             }
         }}
