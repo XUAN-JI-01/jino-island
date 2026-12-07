@@ -17,7 +17,7 @@ const SETTINGS: u32 = 6;
 pub(super) fn labels() -> [&'static str; 6] {
     [
         crate::tr!("开机启动", "Launch at startup"),
-        crate::tr!("吉祥物", "Mascot"),
+        crate::tr!("Jino", "Jino"),
         crate::tr!("收至灵动条", "Collapse to strip"),
         crate::tr!("关于Jino的小岛", "About Jino的小岛"),
         crate::tr!("退出", "Quit"),

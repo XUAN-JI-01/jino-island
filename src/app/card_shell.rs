@@ -31,6 +31,16 @@ impl App {
         use crate::capsule_desk::View;
         self.desk_header(root);
         if self.desk.overflow{self.desk_more(root);return false;}
+        let progress = self.desk.view_entered.map_or(1., |start| ((self.t-start)/0.16).clamp(0.,1.) as f32);
+        let entering = progress < 1. && crate::bar_layout::animations_enabled() && root.ui.style().animation_time > 0.;
+        let body = if entering {
+            let remaining = (1.-progress).powi(2);
+            root.shifted(0.,4.*remaining).faded(1.-0.55*remaining)
+        } else {
+            self.desk.view_entered = None;
+            root.clone()
+        };
+        let root = &body;
         match self.desk.view {
             View::Agent=>self.draw_agent(root),
             View::Messages=>self.draw_messages(root,commands),
@@ -46,10 +56,10 @@ impl App {
                 }else{self.pan_between_pages(&page,env,commands)};
                 self.nav(&page);
                 if self.subpage!=Some(self.page)&&self.page==MUSIC_PAGE&&page.live{self.draw_music_volume(&page,commands);}
-                return moving;
+                return moving || entering;
             }
         }
-        false
+        entering
     }
 
     fn settings_gear(&mut self,c:&Card) {

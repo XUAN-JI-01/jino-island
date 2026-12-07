@@ -1,8 +1,7 @@
 //! Small readouts use distinct shapes so colour isn't the only way to identify a resource.
 use super::super::{alpha, mix, Card, Color32, View, CPU_COLOR, GPU, INK, RAM, SURFACE};
 
-pub(super) fn panel(c: &Card, [x, y, w, h]: [f32; 4], hue: Color32) {
-    crate::paint::instrument_panel(c,[x,y,w,h],hue);
+pub(super) fn panel(c: &Card, [x, y, _, h]: [f32; 4], hue: Color32) {
     c.fill(x+5.,y+6.,2.,(h-12.).min(12.),1.,hue);
 }
 
@@ -20,7 +19,6 @@ fn dial(c: &Card, x: f32, y: f32, fill: Option<f32>) {
     let from = 140_f32.to_radians();
     let sweep = 260_f32.to_radians();
     let polar = |angle: f32, radius: f32| (x + angle.cos() * radius, y + angle.sin() * radius);
-    c.circle(x, y, 13.7, mix(SURFACE, CPU_COLOR, 0.045));
     c.arc(
         x,
         y,
@@ -60,7 +58,6 @@ fn matrix(c: &Card, x: f32, y: f32, fraction: f32) {
         c.seg((x + offset, y - 13.8), (x + offset, y - 10.9), 1.0, case);
         c.seg((x + offset, y + 10.9), (x + offset, y + 13.8), 1.0, case);
     }
-    c.fill(x - 10.8, y - 10.8, 21.6, 21.6, 3.0, mix(SURFACE, GPU, 0.04));
     c.stroke(x - 10.8, y - 10.8, 21.6, 21.6, 3.0, 0.9, case);
     let cells = fraction * 25.0;
     for i in 0..25 {

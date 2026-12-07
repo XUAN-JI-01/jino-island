@@ -1835,8 +1835,13 @@ impl App {
                 else if dock!=model::Dock::Top {GlassShape::Docked{rect:rel(r),dock,flare,flare_h,radius}} else {GlassShape::Notch{rect:rel(r),flare,flare_h,radius}};
             let mut shapes=vec![outline(body,flare,flare_h,radius)];
             if let Some(neck) = &strand { shapes.push(GlassShape::Outline(neck.outline(canvas_win.min))); }
-            for r in sources.iter().map(|s|s.bounds).chain(indicators.lights().map(|s|s.bounds)){
-                shapes.push(GlassShape::Round(rel(r),r.width()/2.0));
+            // Inset the native blur mask under the painted edge to avoid a second aliased outline.
+            for source in sources {
+                let r=source.bounds.shrink(1./ui.ctx().pixels_per_point());
+                if r.is_positive() {shapes.push(GlassShape::Round(rel(r),r.width()/2.));}
+            }
+            for r in indicators.lights().map(|s|s.bounds) {
+                shapes.push(GlassShape::Round(rel(r),r.width()/2.));
             }
             if let Some(r)=outside_badge{shapes.push(GlassShape::Round(rel(r),r.width()/2.0));}
             if let Some(r)=notice_details {

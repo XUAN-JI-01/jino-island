@@ -13,11 +13,11 @@ fn capsule_desk_v302_notice_actual_system_input_beats_ai_and_charging() {
     assert_eq!(h.app.face_index(), 10);
 
     for (title, body, expected) in [
-        ("键盘输入语言", "中文", "思考"), ("键盘输入语言", "英语", "眨眼"),
-        ("大写锁定", "已开启", "注意"), ("大写锁定", "已关闭", "眨眼"),
-        ("小键盘锁定", "已开启", "专注"), ("小键盘锁定", "已关闭", "得意"),
-        ("系统音量", "音量 31%", "侧耳倾听"), ("系统音量", "音量 86%", "用力"),
-        ("系统音量", "已静音", "打盹"),
+        ("键盘输入语言", "中文", "切换输入法"), ("键盘输入语言", "英语", "切换输入法"),
+        ("大写锁定", "已开启", "大写开启"), ("大写锁定", "已关闭", "小写输入"),
+        ("小键盘锁定", "已开启", "数字键开启"), ("小键盘锁定", "已关闭", "数字键关闭"),
+        ("系统音量", "音量 31%", "轻声"), ("系统音量", "音量 86%", "大音量"),
+        ("系统音量", "已静音", "静音"),
     ] {
         h.app.alert(title, body, 5, false);
         h.frame(vec![]);
@@ -29,7 +29,7 @@ fn capsule_desk_v302_notice_actual_system_input_beats_ai_and_charging() {
     // the new volume. The eyes and slider should agree on that very frame.
     h.app.volume_ui = Some((42, false));
     h.frame(vec![]);
-    assert_eq!(h.app.pet.dabai_face, 26);
+    assert_eq!(h.app.pet.dabai_face, 44);
     h.t += 3.0;
     for _ in 0..70 { h.frame(vec![]); }
     assert_eq!(h.app.pet.dabai_face, 10, "restore the running AI session");
@@ -52,7 +52,7 @@ fn capsule_desk_v302_notice_queue_preferences_and_music_recovery() {
     assert_eq!(h.app.alerts.len(), 1, "the stale volume change must not reappear after the newer input");
     h.t += 8.5;
     h.frame(vec![]);
-    assert_eq!(h.app.pet.dabai_face, 10);
+    assert_eq!(h.app.pet.dabai_face, 54);
     h.app.settings.input_language_hud = false;
     h.frame(vec![]);
     assert!(h.app.notice.is_none() && h.app.hud_notice.is_none());
@@ -64,9 +64,9 @@ fn capsule_desk_v302_notice_queue_preferences_and_music_recovery() {
     h.app.settings.system_hud = true;
     for (title, body, expected) in [
         ("电源已连接", "当前电量 71%", 29),
-        ("已切换电池供电", "当前电量 70%", 12),
-        ("网络连接", "以太网 · 网络已断开", 8),
-        ("网络连接", "Wi-Fi · 网络已连接", 1),
+        ("已切换电池供电", "当前电量 70%", 53),
+        ("网络连接", "以太网 · 网络已断开", 52),
+        ("网络连接", "Wi-Fi · 网络已连接", 51),
     ] {
         h.app.alert(title, body, 5, false);
         h.frame(vec![]);
@@ -103,11 +103,15 @@ fn capsule_desk_v302_notice_eyes_are_painted_inside_the_banner_on_all_docks() {
         } else { egui::vec2(WIN_W, WIN_H) };
         let panel = h.app.island_rect(Rect::from_min_size(Pos2::ZERO, size), h.app.w.pos, h.app.h.pos);
         let slot = Rect::from_min_size(panel.min, egui::vec2(44., panel.height()));
-        let eyes = h.shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Mesh(m)
-            if m.texture_id == egui::TextureId::default() && m.indices.len() > 64
-            && slot.contains_rect(s.shape.visual_bounding_rect()))).count();
-        assert!(eyes >= 2, "{dock:?} should paint both vector eyes inside the leading slot {slot:?}, found {eyes}");
-        assert_eq!(h.app.pet.dabai_face, 14);
+        let eyes = h.shapes.iter().filter_map(|s| match &s.shape {
+            egui::Shape::Mesh(mesh) if mesh.texture_id==egui::TextureId::default() &&
+                slot.contains_rect(s.shape.visual_bounding_rect()) => Some(mesh),
+            _ => None,
+        });
+        let bounds:Vec<_>=eyes.filter(|m| m.vertices.len()>32).map(|m|m.calc_bounds()).collect();
+        assert!(bounds.iter().any(|r|r.center().x<slot.center().x-2.) &&
+                bounds.iter().any(|r|r.center().x>slot.center().x+2.), "{dock:?}: two eyes in {slot:?}");
+        assert_eq!(h.app.pet.dabai_face, 46);
     }
 }
 

@@ -122,11 +122,13 @@ impl App {
         if self.desk.view == View::Home && !matches!(tab, Tab::Home) {
             self.dabai.home.leave_face(self.t);
         }
+        let previous_view = self.desk.view;
         self.dabai.last_tab=Some(tab.clone());self.desk.reply_selected=None;
         self.desk.overflow=false;self.desk.setup=false;self.desk.selected=None;self.desk.message_focus=None;self.desk.feedback.clear();
         self.dabai.peek=None;
         match tab {Tab::Home=>self.desk.view=View::Home, Tab::Controls=>self.desk.view=View::Controls,Tab::Agent=>self.desk.view=View::Agent,Tab::Messages=>self.desk.view=View::Messages,Tab::Clipboard=>{self.show_page(3);self.shelf_tab=1;},
             Tab::Page(i)=>{self.show_page(*i);if *i==3{self.shelf_tab=0;}}}
+        if self.open && self.desk.view != previous_view { self.desk.view_entered = Some(self.t); }
     }
     pub(crate) fn foreground_tab(executable:&str,title:&str)->Option<Tab> {
         let exe=executable.to_ascii_lowercase();
@@ -232,7 +234,9 @@ impl App {
     /// activities resume as soon as the banner or direct interaction finishes.
     pub(crate) fn activity_face(&self) -> Option<usize> {
         let prefs=&self.settings.dabai;
-        if self.dabai.peek.is_some(){return Some(25);}
+        if let Some((id,_))=self.dabai.peek {
+            return Some(self.desk.inbox.iter().find(|m| m.id==id).map_or(25, |m|m.notification_face()));
+        }
         // Use the alert on screen, including its exit transition. Queued alerts
         // and history entries must not change the face ahead of their banner.
         if let Some(face) = self.notice.as_ref().or(self.hud_notice.as_ref())

@@ -1435,6 +1435,7 @@ struct H {
     region:Rect,
     hit:Rect,
     top_bar_notice:Option<Rect>,
+    source_hits:Vec<Rect>,
     animating:bool,
     interactive_transition:bool,
     shapes:Vec<egui::epaint::ClippedShape>,
@@ -1467,7 +1468,7 @@ impl H {
         std::env::set_var("DAOZAI_DATA_DIR", &dir);
         let ctx = egui::Context::default();
         let app = App::new(&ctx, Options { fetch_lyrics: false, pet_idle: 1e9 });
-        Self { ctx, app, t: 0.0, cursor: None,cmds:vec![],region:Rect::NOTHING,hit:Rect::NOTHING,top_bar_notice:None,animating:false,interactive_transition:false,shapes:Vec::new(),preview_textures:None, bt:Vec::new(),receivers:Vec::new(),media:Default::default(),power:(None,false),network:None,system_idle:None,screen_locked:false,fullscreen:false,browser_at_top:None,file_drop_zone:None,hovered_files:vec![],dropped_files:vec![] }
+        Self { ctx, app, t: 0.0, cursor: None,cmds:vec![],region:Rect::NOTHING,hit:Rect::NOTHING,top_bar_notice:None,source_hits:Vec::new(),animating:false,interactive_transition:false,shapes:Vec::new(),preview_textures:None, bt:Vec::new(),receivers:Vec::new(),media:Default::default(),power:(None,false),network:None,system_idle:None,screen_locked:false,fullscreen:false,browser_at_top:None,file_drop_zone:None,hovered_files:vec![],dropped_files:vec![] }
     }
     fn frame(&mut self, events: Vec<egui::Event>) {
         self.t += 1.0 / 60.0;
@@ -1502,6 +1503,7 @@ impl H {
         let cmds=&mut self.cmds;
         let region=&mut self.region;
         let hit=&mut self.hit;
+        let source_hits=&mut self.source_hits;
         let top_bar_notice=&mut self.top_bar_notice;
         let animating=&mut self.animating;
         let interactive_transition=&mut self.interactive_transition;
@@ -1510,7 +1512,7 @@ impl H {
         let output = self.ctx.run(raw, |ctx| {
             egui::CentralPanel::default().frame(egui::Frame::new()).show(ctx, |ui| {
                 let win = Rect::from_min_size(ui.max_rect().min,Vec2::new(WIN_W,WIN_H));
-                let frame=app.frame(ui, win, &env);*region=frame.region;*hit=frame.hit;*top_bar_notice=frame.top_bar_notice;*animating=frame.animating;*interactive_transition=frame.interactive_transition;*file_drop_zone=frame.file_drop_zone;cmds.extend(frame.cmds);
+                let frame=app.frame(ui, win, &env);*region=frame.region;*hit=frame.hit;*source_hits=frame.source_hits;*top_bar_notice=frame.top_bar_notice;*animating=frame.animating;*interactive_transition=frame.interactive_transition;*file_drop_zone=frame.file_drop_zone;cmds.extend(frame.cmds);
             });
         });
         if let Some(pending)=&mut self.preview_textures{pending.append(output.textures_delta);}
@@ -10201,37 +10203,42 @@ fn messenger_notifications_keep_separate_badges_until_the_client_is_viewed(){
     h.app.settings.wechat_notifications=false;h.frame(vec![]);assert!(h.app.pending_messengers.is_empty());
 }
 
+fn unread_source_fixture(dock:crate::model::Dock) -> H {
+    let mut h=H::new();
+    h.app.settings.dock=dock;
+    h.app.settings.notifications=true;
+    h.app.settings.wechat_notifications=true;
+    h.app.desk.add("微信","测试联系人","提醒",crate::capsule_desk::Target::Windows {
+        client:Some(crate::messenger::Messenger::Wechat),unread:None,app_id:String::new(),chat:String::new(),
+    },false);
+    h.app.desk.pending=None;
+    h
+}
+
+fn unread_frame(h:&mut H, cursor:Option<Pos2>) -> Vec<Rect> {
+    if h.app.settings.dock.is_side(){return side_frame(h,cursor).source_hits;}
+    h.cursor=cursor;
+    h.frame(vec![]);
+    h.source_hits.clone()
+}
+
 #[test]
 fn unread_capsule_center_stays_put_as_the_island_springs_open() {
-    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     for dock in crate::model::Dock::ALL {
-        let mut h=H::new();
-        h.app.settings.dock=dock;
-        h.app.settings.wechat_notifications=true;
-        h.app.receive_wechat_reminder();
-        h.app.alerts.clear();
-        h.app.notice=None;
-        let win=Rect::from_min_size(Pos2::ZERO,Vec2::new(WIN_W,WIN_H));
-        h.cursor=Some(match dock {
-            crate::model::Dock::Bottom=>win.center_bottom()-Vec2::new(0.0,12.0),
-            crate::model::Dock::Top=>win.center_top()+Vec2::new(0.0,12.0),
-            crate::model::Dock::Left=>win.left_center()+Vec2::new(8.0,0.0),
-            crate::model::Dock::Right=>win.right_center()-Vec2::new(8.0,0.0),
-        });
-        let id=egui::Id::new(("card",true,"微信"));
-        let mut centers=Vec::new();
-        for _ in 0..90 {
-            h.frame(vec![]);
-            if let Some(button)=h.ctx.read_response(id) {
-                if h.app.open && button.rect.width()>crate::app::UNREAD_W-0.1 {
-                    centers.push(button.rect.center());
-                }
-            }
-        }
-        assert!(centers.len()>30,"{dock:?} 应采集到完整展开后的按钮");
-        let end=*centers.last().unwrap();
-        let drift=centers.iter().map(|p|p.distance(end)).fold(0.0_f32,f32::max);
-        assert!(drift<0.1,"{dock:?} 未读图标展开后又移动了 {drift:.2} 个逻辑像素");
+        let mut h=unread_source_fixture(dock);
+        for _ in 0..90 {unread_frame(&mut h,None);}
+        let size=if dock.is_side(){Vec2::new(crate::side_dock::SIDE_W,crate::side_dock::SIDE_H)}else{Vec2::new(WIN_W,WIN_H)};
+        let win=Rect::from_min_size(Pos2::ZERO,size);
+        let panel=h.app.island_rect(win,h.app.w.pos,h.app.h.pos);
+        let resident=unread_frame(&mut h,None)[0];
+        assert!(resident.width() < panel.width().min(panel.height()) && resident.width()<=26.1);
+        h.app.show_page(1);
+        let point=Some(h.app.island_rect(win,crate::app::PW,h.app.expanded_height()).center());
+        for _ in 0..145 {unread_frame(&mut h,point);}
+        let rect=unread_frame(&mut h,point)[0];
+        assert!((rect.width()-28.).abs()<0.1);
+        for _ in 0..30 {assert!(unread_frame(&mut h,point)[0].center().distance(rect.center())<0.1);}
     }
 }
 
@@ -10299,33 +10306,26 @@ fn messenger_accounts_get_number_tags_and_clear_one_by_one(){
 
 #[test]
 fn unread_capsule_stays_full_size_when_crossing_the_gap() {
-    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     for dock in crate::model::Dock::ALL {
-        let mut h=H::new();
-        h.app.settings.dock=dock;
-        h.app.settings.wechat_notifications=true;
-        h.app.receive_wechat_reminder();
-        let win=Rect::from_min_size(Pos2::ZERO,Vec2::new(WIN_W,WIN_H));
-        let panel=h.app.island_rect(win,crate::app::PW,h.app.expanded_height());
+        let mut h=unread_source_fixture(dock);
+        let size=if dock.is_side(){Vec2::new(crate::side_dock::SIDE_W,crate::side_dock::SIDE_H)}else{Vec2::new(WIN_W,WIN_H)};
+        let win=Rect::from_min_size(Pos2::ZERO,size);
         h.app.show_page(1);
-        h.hover(panel.center(),5.0);
-        let badge=|h:&H|h.ctx.read_response(egui::Id::new(("card",true,"微信"))).unwrap().rect;
-        let initial=badge(&h);
-        let y=initial.center().y;
-        let left=initial.center().x<panel.center().x;
-        let (edge,near)=if left {(panel.left(),initial.right())}else{(panel.right(),initial.left())};
-        let gap=Pos2::new(edge+(near-edge)*0.80,y);
-        assert!(!h.hit.contains(gap) && !initial.contains(gap),"间隙不属于可点击区域");
-        h.hover(gap,0.8);
-        assert!(h.app.open,"{dock:?} 停在通往未读图标的间隙时误收起");
-        if dock==crate::model::Dock::Top {
-            h.hover(Pos2::new(initial.center().x,panel.top()+1.0),0.4);
-            assert!(h.app.open,"沿屏幕顶边移到图标上方应保持展开");
+        let panel=h.app.island_rect(win,crate::app::PW,h.app.expanded_height());
+        for _ in 0..150 {unread_frame(&mut h,Some(panel.center()));}
+        let initial=unread_frame(&mut h,Some(panel.center()))[0];
+        let edge=panel.clamp(initial.center());
+        let gap=edge.lerp(initial.clamp(edge),0.6);
+        assert!(!panel.contains(gap) && !initial.contains(gap));
+        for p in [gap,initial.center()] {
+            for _ in 0..65 {unread_frame(&mut h,Some(p));}
+            assert!(h.app.open,"{dock:?} closed over the unread source or its gap");
+            let badge=unread_frame(&mut h,Some(p))[0];
+            assert!(badge.center().distance(initial.center())<0.2 && (badge.width()-initial.width()).abs()<0.1);
         }
-        h.hover(initial.center(),0.2);
-        assert_eq!(badge(&h),initial,"鼠标移到图标时应保持原有位置和尺寸");
-        h.hover(Pos2::new(gap.x,initial.bottom()+12.0),1.0);
-        assert!(!h.app.open,"离开胶囊高度范围后应恢复收起");
+        for _ in 0..150 {unread_frame(&mut h,None);}
+        assert!(!h.app.open);
     }
 }
 

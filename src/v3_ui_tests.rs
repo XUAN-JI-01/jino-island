@@ -32,13 +32,17 @@ fn capsule_desk_gestures_reach_every_live_portrait_without_taking_its_clicks() {
         }
         assert_eq!(h.app.dabai.gestures.reaction_face(h.t),Some(crate::dabai_face::DIZZY),"{id:?}");
         assert!(!h.app.dragging_position());
-        for _ in 0..4 { h.click(center); }
+        // A resident click opens Home. Subsequent clicks belong to the Home
+        // portrait at its new location once the card finishes expanding.
+        let tap_at=if surface==Surface::Resident {
+            h.click(center);
+            assert!(h.app.open && h.app.desk.view==View::Home);
+            h.app.forced_open_until=h.t+5.;
+            for _ in 0..70 {h.frame(Vec::new());}
+            h.ctx.read_response(egui::Id::new(("card-drag",true,"home-dabai"))).unwrap().rect.center()
+        } else {center};
+        for _ in 0..4 { h.click(tap_at); }
         assert_eq!(h.app.dabai.gestures.reaction_face(h.t),Some(crate::dabai_face::ANGRY),"{id:?}");
-        if surface==Surface::Resident {
-            assert!(!h.app.open);
-            h.app.show_page(1);h.app.choose_tab(&crate::dabai::Tab::Home);
-            assert_eq!(h.app.face_index(),crate::dabai_face::ANGRY);
-        }
     }
 }
 
@@ -209,7 +213,7 @@ fn capsule_desk_v3_expression_gallery_reflows_its_actual_artwork() {
     let mut counts=Vec::new();
     for width in [320.,640.,960.] {
         let draw=|h:&mut H|h.ctx.run(egui::RawInput{
-            screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(width,1000.))),
+            screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(width,1800.))),
             ..Default::default()
         },|ctx|{egui::CentralPanel::default().show(ctx,|ui|h.app.expression_gallery(ui));});
         let _=draw(&mut h);

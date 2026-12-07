@@ -108,7 +108,7 @@ pub(crate) fn paired_tap(ctx: &eframe::egui::Context, widget: eframe::egui::Id) 
 }
 
 // Expression indices are shared with the gallery and the resident capsule.
-const GREETINGS: [usize; 10] = [1, 2, 3, 4, 10, 18, 19, 32, 33, 34];
+const GREETINGS: [usize; 14] = [1, 2, 3, 4, 10, 18, 19, 32, 33, 34, 35, 37, 39, 42];
 const GREETING_COOLDOWN: f64 = 1.4;
 
 #[derive(Default)]

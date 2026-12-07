@@ -313,7 +313,7 @@ impl App {
             }
             let vertical = self.settings.dock.is_side();
             if vertical {
-                settings_hint(ui,crate::tr!("左右停靠时竖向排列；吉祥物和岛上歌词在顶部或底部停靠时显示。","Side docking uses a vertical layout. Dock at the top or bottom for the mascot and lyrics."));
+                settings_hint(ui,crate::tr!("左右停靠时竖向排列；Jino和岛上歌词在顶部或底部停靠时显示。","Side docking uses a vertical layout. Dock at the top or bottom for Jino and lyrics."));
             }
             offset_editor(ui, &mut self.settings.island_offset, vertical);
             ui.separator();

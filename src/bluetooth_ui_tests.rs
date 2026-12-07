@@ -126,7 +126,7 @@ fn capsule_desk_v302_notice_wireless_events_reach_the_native_face() {
         assert_eq!(alert.bluetooth, Some((DeviceKind::Headphones, expected)));
         assert_eq!(h.app.pet.dabai_face, face);
     };
-    check(&mut h, WirelessEvent::Connected, 26);
+    check(&mut h, WirelessEvent::Connected, 55);
     h.bt[0].reading.as_mut().unwrap().charging = Some(true);
     check(&mut h, WirelessEvent::Charging, 29);
     set_level(&mut h.bt[0], 100);
@@ -135,7 +135,7 @@ fn capsule_desk_v302_notice_wireless_events_reach_the_native_face() {
     set_level(&mut h.bt[0], 8);
     check(&mut h, WirelessEvent::CriticalBattery, 7);
     h.bt[0].connected = false;
-    check(&mut h, WirelessEvent::Disconnected, 21);
+    check(&mut h, WirelessEvent::Disconnected, 56);
 }
 
 #[test]

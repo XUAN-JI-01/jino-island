@@ -39,7 +39,6 @@ fn meter(c: &Card, amount: f32, color: Color32) {
     }
 }
 fn dial(c:&Card,amount:f32,track:Color32,ink:Color32) {
-    crate::paint::instrument_panel(c,[247.,38.,90.,76.],ink);
     crate::paint::instrument_arc(c,(292.,78.),31.,4.5,132_f32.to_radians(),276_f32.to_radians(),amount,24,track,ink);
 }
 fn waiting_title(c: &Card, message: &str, color: Color32) {

@@ -1,6 +1,6 @@
 //! Jino's meal and end-of-shift reminders use the same pixel expressions as the resident capsule.
 use crate::app::ShiftOccasion;
-use tiny_skia::{Color, FillRule, Paint, PathBuilder, PixmapMut, Rect, Transform};
+use tiny_skia::{Color, FillRule, Paint, PathBuilder, PixmapMut, Transform};
 
 pub(crate) fn draw(
     pixels: &mut [u8],
@@ -42,17 +42,21 @@ pub(crate) fn draw(
     let closed = !reduced_motion && time.rem_euclid(4.4)>4.22;
     let mut ink=Paint::default();
     if reaction>0.1 {ink.set_color_rgba8(255,if lunch {132} else {215},125,255)} else {ink.set_color_rgba8(246,247,248,255)}
-    for (side,glyph) in crate::dabai_face::eye_pair(face).into_iter().enumerate(){
-        let bits=crate::dabai_face::LED[if closed {2} else {glyph}];
-        for (row,mask) in bits.into_iter().enumerate(){
-            for col in 0..5 {
-                if mask & (1<<(4-col))==0 {continue}
-                let eye_x=if side==0 {29.} else {56.};
-                let x=eye_x+col as f32*3.+gaze[0].clamp(-1.,1.)*2.;
-                let y=29.+row as f32*3.+gaze[1].clamp(-1.,1.)*2.;
-                if let Some(square)=Rect::from_xywh(x,y,2.6,2.6){canvas.fill_rect(square,&ink,transform,None);}
-            }
+    for (side,eye) in crate::dabai_face::expression(face).into_iter().enumerate() {
+        let mut path=PathBuilder::new();
+        let x=50.+gaze[0].clamp(-1.,1.)*2.;
+        let y=36.+gaze[1].clamp(-1.,1.)*2.;
+        let lid=if closed {0.16} else {1.};
+        for i in 0..=crate::dabai_face::EYE_STEPS {
+            let [dx,top,_]=eye.section(side,i);
+            if i==0 {path.move_to(x+dx,y+top*lid);} else {path.line_to(x+dx,y+top*lid);}
         }
+        for i in (0..=crate::dabai_face::EYE_STEPS).rev() {
+            let [dx,_,bottom]=eye.section(side,i);
+            path.line_to(x+dx,y+bottom*lid);
+        }
+        path.close();
+        if let Some(outline)=path.finish(){canvas.fill_path(&outline,&ink,FillRule::Winding,transform,None);}
     }
     // tiny-skia paints premultiplied RGBA. The layered-window compositor
     // expects straight colors here and applies output opacity once at upload.

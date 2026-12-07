@@ -368,7 +368,7 @@ impl Shell {
                 Event::OpenCalendar=>self.app.open_calendar(None),
                 Event::TogglePet => {
                     self.app.set_pet(!self.app.settings.pet);
-                    self.app.say(if self.app.settings.pet { daozai::tr!("吉祥物已打开", "Mascot enabled") } else { daozai::tr!("吉祥物已关闭", "Mascot disabled") });
+                    self.app.say(if self.app.settings.pet { daozai::tr!("Jino 已打开", "Jino enabled") } else { daozai::tr!("Jino 已关闭", "Jino disabled") });
                 }
                 Event::ToggleMinimal => {
                     self.app.set_minimal(!self.app.settings.minimal);

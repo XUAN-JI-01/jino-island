@@ -68,6 +68,12 @@ fn jino_pixel_expressions_keep_the_faceplate_and_respond_to_input() {
     let mut gallery=std::collections::HashSet::new();
     for face in 0..NAMES.len() {
         let img=render_face(face,Gesture::default());
+        if let Some(out)=std::env::var_os("CAPSULE_DESK_SHOTS") {
+            let small=render(vec2(47.,28.),1.,face,face,1.,FaceStyle::Eyes {dark:false},Gesture::default());
+            small.save(std::path::Path::new(&out).join(format!("jino-small-{face}.png"))).unwrap();
+            render(vec2(100.,49.),1.,face,face,1.,FaceStyle::Eyes {dark:false},Gesture::default())
+                .save(std::path::Path::new(&out).join(format!("jino-home-eyes-{face}.png"))).unwrap();
+        }
         assert!(gallery.insert(img.as_raw().clone()),"duplicate {}",NAMES[face]);
         if let Some(out)=std::env::var_os("CAPSULE_DESK_SHOTS") {
             img.save(std::path::Path::new(&out).join(format!("jino-face-{face}.png"))).unwrap();
@@ -125,3 +131,25 @@ fn idle_blinks_survive_late_frames_and_long_uptimes() {
     }
 }
 
+
+#[test]
+fn tap_animates_through_distinct_intermediate_eye_poses() {
+    let pose = |mix, press| render(vec2(200.,108.),1.,0,20,mix,FaceStyle::Eyes { dark:false },
+        Gesture { press, ..Default::default() });
+    let frames: std::collections::HashSet<_> = [0.,0.25,0.50,0.75,1.].into_iter()
+        .map(|t| pose(t,0.).into_raw()).collect();
+    assert_eq!(frames.len(),5);
+    assert_ne!(pose(0.5,0.),pose(0.5,1.));
+}
+
+#[test]
+fn control_cues_keep_distinct_silhouettes_at_resident_size() {
+    for dark in [false,true] {
+        let mut silhouettes = std::collections::HashSet::new();
+        for face in [0,5,6,7,8,10,12,14,25,28,29,40].into_iter().chain(43..NAMES.len()) {
+            let frame=render(vec2(39.,24.),1.,face,face,1.,FaceStyle::Eyes{dark},Gesture::default());
+            let silhouette:Vec<_>=frame.pixels().map(|p|p[3]>100).collect();
+            assert!(silhouettes.insert(silhouette),"ambiguous resident glyph: {}",NAMES[face]);
+        }
+    }
+}

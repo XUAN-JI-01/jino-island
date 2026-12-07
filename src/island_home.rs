@@ -144,7 +144,7 @@ impl App {
             button.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::Button,c.live,&app.label));
             let (hover,press)=c.hover_t(&button);
             let plate=c.scaled(x,177.,1.+hover*0.035-press*0.055);
-            plate.fill(x-15.,153.,30.,30.,8.,Color32::from_white_alpha((15.+hover*16.) as u8));
+            plate.fill(x-15.,153.,30.,30.,8.,Color32::from_white_alpha((hover*31.) as u8));
             if !self.system_file_icon(&plate,&app.target,x,168.,22.) {
                 shortcut_fallback(&plate,&app.target,x,168.);
             }

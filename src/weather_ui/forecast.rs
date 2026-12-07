@@ -9,7 +9,6 @@ fn statistic(c: &Card, index: usize, kind: Measure, value: Option<String>) {
     let x = 212. + (index % 2) as f32 * 88.;
     let y = 38. + (index / 2) as f32 * 39.;
     let (cx, cy) = (x + 14., y + 17.);
-    crate::paint::instrument_panel(c,[x,y,84.,34.],match kind {Measure::Feels=>WARN,Measure::Humidity=>RAIN,Measure::Wind=>theme::CYAN});
     let name = match kind {
         Measure::Feels => {
             c.stroke(cx - 2., cy - 7., 4., 10., 2., 1.2, WARN);

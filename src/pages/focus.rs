@@ -13,7 +13,6 @@ fn countdown_dial(c: &Card, time: f64, progress: f32, active: f32, rest: bool, r
     };
     let (x, y) = CENTER;
     let coverage=progress.clamp(0.,1.);
-    paint::instrument_panel(c,[39.,35.,80.,78.],high);
     paint::instrument_arc(c,(x,y),R,4.,-TAU/4.,TAU,coverage,32,track,high);
     if rest {
         let spin = if running && crate::bar_layout::animations_enabled() {

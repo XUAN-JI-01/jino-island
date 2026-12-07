@@ -15,6 +15,9 @@ pub(crate) struct Message {
     pub quiet:bool, pub mentioned:bool, pub process_start:Option<u64>, pub toast:Option<(u32,i64)>,
 }
 impl Message {
+    pub(crate) fn notification_face(&self) -> usize {
+        if matches!(self.target, Target::Mail(..)) { 57 } else { 25 }
+    }
     pub(crate) fn source_key(&self)->&str {
         match &self.target {
             Target::Mail(..)=>"mail:internal",
@@ -44,6 +47,7 @@ pub(crate) struct Approval {pub id:u64,pub delivery:Delivery}
 pub(crate) struct Desk {
     pub replies:VecDeque<AgentReply>,pub reply_queue:VecDeque<u64>,pub reply_selected:Option<u64>,
     pub view:View, pub inbox:VecDeque<Message>, pub sessions:VecDeque<Session>, pub approvals:Vec<Approval>,
+    pub view_entered:Option<f64>,
     pub selected:Option<u64>, pub source:Option<String>, pub approval:Option<u64>,
     pub composer: Option<crate::island_reply::Composer>,
     pub sending: Option<mpsc::Receiver<crate::island_reply::Receipt>>,

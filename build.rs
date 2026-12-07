@@ -34,7 +34,7 @@ fn main() {
     let minor = env!("CARGO_PKG_VERSION_MINOR");
     let patch = env!("CARGO_PKG_VERSION_PATCH");
     let number = if patch == "0" { format!("{major}.{minor}") } else { format!("{major}.{minor}.{patch}") };
-    let display = format!("V{number} 抢先体验版");
+    let display = format!("V{number} 正式版");
     println!("cargo:rustc-env=CAPSULE_DISPLAY_VERSION={display}");
     println!("cargo:rerun-if-changed=Cargo.toml");
     println!("cargo:rerun-if-changed=app.rc");

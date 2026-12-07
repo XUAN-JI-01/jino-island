@@ -712,14 +712,6 @@ pub fn clipboard_glyph(c: &Card, x: f32, y: f32, size: f32, ink: Color32, shade:
 mod trail;
 pub use trail::chase;
 
-/// A recessed instrument face shared by Jino's compact cards.
-pub(crate) fn instrument_panel(c:&Card, bounds:[f32;4], accent:Color32) {
-    let [x,y,w,h]=bounds;
-    let base=Color32::from_gray(23);
-    c.fill(x,y,w,h,6.,mix(base,accent,0.035));
-    c.stroke(x+0.5,y+0.5,w-1.,h-1.,5.5,0.8,mix(base,accent,0.23));
-}
-
 /// Separate ticks keep a progress gauge legible at the resident card's scale.
 pub(crate) fn instrument_arc(c:&Card,center:(f32,f32),radius:f32,width:f32,
     start:f32,sweep:f32,progress:f32,steps:u32,track:Color32,ink:Color32) {

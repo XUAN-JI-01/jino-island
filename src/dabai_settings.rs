@@ -4,23 +4,23 @@ mod privacy;
 
 const EXPRESSION_SCENES: [(&str, &str); crate::dabai_face::NAMES.len()] = [
     ("没有活动时，Jino安静地看着桌面。", "At rest between activities."),
-    ("唤醒Jino，或在网络恢复连接时遇见它。", "Wake Jino, or reconnect to the network."),
+    ("唤醒Jino。", "Wake Jino."),
     ("靠近它，或轻点和它打招呼。", "Approach or tap gently to say hello."),
-    ("轻点打招呼，或关闭大写锁定。", "Tap gently, or turn Caps Lock off."),
+    ("轻点 Jino 打招呼。", "Tap Jino gently."),
     ("把鼠标移近，Jino偶尔会这样欢迎你。", "One of its greetings as you approach."),
     ("AI 请求审批时，它会提醒你看一眼。", "An AI action needs your approval."),
     ("短时间内连续戳几下，它会皱起眼睛。", "Poke several times in quick succession."),
     ("无线设备电量告急时，它会着急。", "A wireless device is critically low on battery."),
-    ("断网或电量偏低时，它会担心。", "The network drops or the battery runs low."),
+    ("电量偏低时，它会担心。", "The battery runs low."),
     ("勾掉一条待办，它会为你高兴。", "Check off a task."),
     ("AI 正在处理主对话中的任务。", "An AI session is working."),
     ("一个新的 AI 任务开始准备。", "A new AI session gets ready."),
     ("开始一段番茄专注，它会陪你工作。", "Start a focus session."),
-    ("播放音乐，它会戴上耳机。", "Play music."),
-    ("安静一阵后它会打盹，静音时也会安静下来。", "It dozes after a quiet spell or when muted."),
+    ("播放音乐，它会随音乐眯起眼睛。", "Play music."),
+    ("安静一阵后，它会闭眼打盹。", "It dozes after a quiet spell."),
     ("偶尔轻点问好，它会回你一个飞吻。", "One of its replies to a gentle tap."),
     ("轻点打招呼时，偶尔会得到这个调皮的回应。", "Sometimes a gentle tap gets a playful reply."),
-    ("按住主页的Jino，或把音量调高。", "Hold the portrait on Home or turn the volume up."),
+    ("按住主页的Jino。", "Hold the portrait on Home."),
     ("靠近Jino时，偶尔会看到它害羞。", "Sometimes it gets shy when you approach."),
     ("确认已经起身，Jino会为你得意一下。", "Confirm that you stood up."),
     ("双击Jino，或完成今日饮水目标。", "Double-click Jino or reach your daily water goal."),
@@ -29,15 +29,38 @@ const EXPRESSION_SCENES: [(&str, &str); crate::dabai_face::NAMES.len()] = [
     ("记下一次喝水时，Jino会送出小饼干。", "Log a drink."),
     ("文件成功放进中转站时，它会送上礼物。", "A file arrives in the shelf."),
     ("它发现了新的未读消息。", "A new unread message arrives."),
-    ("AI 等你回话，或调整到日常音量。", "An AI session awaits input, or you adjust listening volume."),
+    ("AI 等你回话。", "An AI session awaits input."),
     ("把文件拖向中转站，它会准备接住。", "Drag a file over the shelf."),
     ("番茄钟进入最后一分钟，或日程、待办到点。", "The final focus minute, a calendar alert or a due task."),
     ("接通电源或收到无线设备充电提示。", "Connect power or start charging a wireless device."),
     ("在它眼前快速往返晃动鼠标。", "Shake the pointer back and forth near its eyes."),
     ("让它安静待一会儿，再靠近看看。", "Leave it alone for a while."),
     ("靠近时，像素眼会扫描来访者。", "A scanning greeting as you approach."),
-    ("亮起满格的像素星星，向你打招呼。", "Both eyes light up to greet you."),
+    ("睁圆两只眼睛，向你打招呼。", "Both eyes light up to greet you."),
     ("把鼠标移近，Jino 偶尔会和你碰拳。", "An occasional fist-bump greeting."),
+    ("侧耳等你靠近。", "Listens as you approach."),
+    ("轻点时有了新主意。", "An idea after a tap."),
+    ("靠近或轻点时眨眼致意。", "Winks on approach or a tap."),
+    ("被轻点时笑弯了眼。", "Smiles after a tap."),
+    ("好奇地打量靠近的指针。", "Studies an approaching pointer."),
+    ("安静一阵后打个哈欠，再打盹。", "Yawns shortly before a nap."),
+    ("轻点时闭起笑眼回应。", "Acknowledges a tap."),
+    ("偶尔偷瞄靠近的指针。", "Glances at an approaching pointer."),
+    ("调低音量时，它侧过眼睛，像在细听。", "It leans closer to hear a quiet sound."),
+    ("中等音量时，两只眼睛放松。", "Its eyes relax at a comfortable volume."),
+    ("声音很大时，双眼一起眯紧。", "Both eyes squeeze at a loud sound."),
+    ("静音时，双眼轻轻合上。", "Both eyes gently close on mute."),
+    ("打开大写锁定时，双眼向上睁大。", "The eyes rise when Caps Lock is on."),
+    ("切回小写，双眼落下并放松。", "The eyes settle when Caps Lock is off."),
+    ("打开数字键时，它抬眼回应。", "Its eyes lift for the number pad."),
+    ("关闭数字键时，视线放低。", "Its gaze lowers when the number pad is off."),
+    ("网络恢复，两只眼睛笑起来。", "It smiles when the network reconnects."),
+    ("网络中断，眉眼露出担心。", "Its eyes droop when disconnected."),
+    ("拔掉电源时，眼睛放松下来。", "Its eyes relax on battery power."),
+    ("切换输入语言时，视线转向一侧。", "It looks aside when the input language changes."),
+    ("新设备连接，它眯起眼睛打招呼。", "It greets a newly connected device."),
+    ("蓝牙设备断开时，它露出疑惑。", "It looks puzzled when a device disconnects."),
+    ("来邮件时，它低头看向通知。", "It looks down to read incoming mail."),
 ];
 
 impl App {
@@ -158,7 +181,7 @@ impl App {
             let (columns,cell)=expression_columns(width,crate::dabai_face::NAMES.len());
             let gap=6.0;
             let art_width=(cell-8.0).clamp(1.0,65.0);
-            let height=(art_width*40.0/67.0+10.0).max(34.0);
+            let height=(art_width*40.0/67.0+25.0).max(49.0);
             let preview_id = ui.make_persistent_id("dabai-gallery-preview");
             let preview = ui.data(|data| data.get_temp::<(usize, f64)>(preview_id));
             let now = ui.input(|i| i.time);
@@ -180,7 +203,7 @@ impl App {
                         ui.painter().rect_filled(rect,5.,visuals.weak_bg_fill);
                         if response.has_focus(){ui.painter().rect_stroke(rect,5.,ui.visuals().selection.stroke,egui::StrokeKind::Inside);}
                     }
-                    let art = egui::Rect::from_center_size(rect.center(), egui::vec2(art_width, art_width*40.0/67.0));
+                    let art = egui::Rect::from_center_size(rect.center()-egui::vec2(0.,7.5), egui::vec2(art_width, art_width*40.0/67.0));
                     if ui.is_rect_visible(art) {
                         let blink = preview.filter(|(id, _)| *id == i && animate)
                             .map(|(_, start)| ((now - start) / 0.18) as f32)
@@ -192,6 +215,8 @@ impl App {
                         crate::dabai_face::preview(&painter, art, i, !ui.visuals().dark_mode,
                             blink.map_or(0.0, |phase| (phase * std::f32::consts::PI).sin()), response.hover_pos());
                     }
+                    ui.painter().text(rect.center_bottom()-egui::vec2(0.,3.),egui::Align2::CENTER_BOTTOM,*name,
+                        egui::FontId::proportional(11.),ui.visuals().text_color());
                     response.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::Button,true,*name));
                     if response.clicked() {
                         self.react_face(i);

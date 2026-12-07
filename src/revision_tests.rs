@@ -53,7 +53,7 @@ fn capsule_desk_release_source_circles_and_privacy_grip() {
                 assert!(geometry.source_hits.is_empty());
             }else{
                 let source=geometry.source_hits[0];
-                close(source.width(),if card{32.0}else{30.0});
+                close(source.width(),if card{28.0}else{(panel.height()-4.).min(26.)});
                 close(source.left()-panel.right(),if card{6.0}else{12.0});
                 if card {close(source.top()-panel.top(),4.0);} else {close(source.center().y,panel.center().y);}
                 for pair in geometry.source_hits.windows(2){

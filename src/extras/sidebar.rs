@@ -106,13 +106,8 @@ impl App {
                 crate::settings_theme::paint_sidebar(ui);
                 ui.add_space(2.);
                 let all = settings_groups();
-                let enabled = all
-                    .iter()
-                    .filter(|(_, begin, end, _)| self.settings_group_visible(*begin, *end))
-                    .count();
-                let line = (ui.available_height() - 106.) / enabled.max(1) as f32;
-                let height = (line - 6.).clamp(20., 36.);
-                let gap = (line - 3. - height).clamp(0., 3.);
+                let height = 36.;
+                let gap = 3.;
                 let above_footer =
                     (ui.available_height() - height - gap - ui.spacing().item_spacing.y - 17.)
                         .max(0.);

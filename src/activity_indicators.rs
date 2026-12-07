@@ -150,7 +150,7 @@ fn source_group(
     if n == 0 || form == Form::Strip || amount < 0.045 {
         return Vec::new();
     }
-    let (diameter, gap) = if form == Form::Card { (32.0, 6.0) } else { (30.0, 12.0) };
+    let (diameter, gap) = if form == Form::Card { (28.0, 6.0) } else { ((panel.width().min(panel.height()) - 4.).clamp(2., 26.), 12.) };
     let radius = diameter * 0.5;
     let centers = screen.shrink(radius);
     if centers.width() < 0.0 || centers.height() < 0.0 {
@@ -269,9 +269,9 @@ impl App {
             button.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
             let hovering = button.hover_pos().is_some_and(|p| contains(r, p));
             let fill = if light { Color32::from_rgba_unmultiplied(247,248,250,244) } else { Color32::from_rgba_unmultiplied(25,28,32,243) };
-            let rim = if light { Color32::from_black_alpha(96) } else { Color32::from_white_alpha(if hovering { 145 } else { 95 }) };
-            ui.painter().circle(mid, (radius - 0.4).max(0.0), fill, Stroke::new(0.8, rim));
-            if hovering { ui.painter().circle_filled(mid, (radius-1.0).max(0.0), Color32::from_white_alpha(14)); }
+            // A single antialiased silhouette avoids a bright one-pixel ring around the icon.
+            ui.painter().circle_filled(mid, radius, fill);
+            if hovering { ui.painter().circle_filled(mid, (radius-1.).max(0.), if light { Color32::from_black_alpha(10) } else {Color32::from_white_alpha(12)}); }
             let card = Card::new(ui, mid, r).scaled(0.0, 0.0, r.width()/30.0);
             let ink = if light { Color32::from_gray(43) } else { Color32::from_gray(237) };
             if circle.overflow {

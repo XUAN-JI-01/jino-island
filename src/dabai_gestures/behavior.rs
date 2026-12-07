@@ -232,6 +232,8 @@ impl Behavior {
         let quiet = now - self.attention?;
         if quiet >= NAP_AFTER {
             Some(14)
+        } else if quiet >= NAP_AFTER - 10. {
+            Some(40)
         } else if quiet >= BORED_AFTER {
             Some(crate::dabai_face::BORED)
         } else {
@@ -283,7 +285,7 @@ impl Behavior {
         } else if asleep {
             1
         } else {
-            let smiles = [3, 2, 1, 16, 15, 19];
+            let smiles = [3, 37, 36, 16, 38, 41, 19];
             let face = smiles[self.greetings % smiles.len()];
             self.greetings = self.greetings.wrapping_add(1);
             face

@@ -22,8 +22,13 @@ pub(crate) fn icon(c:&Card,key:&str,x:f32,y:f32,size:f32,color:Color32){
 }
 fn icon_button(c:&Card,key:&str,label:&str,id:impl std::hash::Hash,x:f32,active:bool,tint:Color32)->bool{
     let b=c.hit(x,4.0,23.0,23.0,id).on_hover_text(label).on_hover_cursor(egui::CursorIcon::PointingHand);
-    if active||b.hovered(){c.fill(x,4.0,23.0,23.0,7.0,Color32::from_white_alpha(if active{32}else{18}));}
-    icon(c,key,x+4.0,8.0,15.0,if active{tint}else{theme::WHITE});
+    let motion=crate::bar_layout::animations_enabled() && c.ui.style().animation_time>0.;
+    let duration=if motion {0.14} else {0.};
+    let highlight=c.ui.ctx().animate_bool_with_time(b.id.with("highlight"),active||b.hovered(),duration);
+    let press=c.ui.ctx().animate_bool_with_time(b.id.with("press"),b.is_pointer_button_down_on(),duration*0.5);
+    let icon_card=c.scaled(x+11.5,15.5,1.-0.10*press);
+    if highlight>0.001 {icon_card.fill(x,4.,23.,23.,7.,Color32::from_white_alpha(((if active {32.}else{18.})*highlight) as u8));}
+    icon(&icon_card,key,x+4.,8.,15.,if active{tint}else{theme::WHITE});
     c.live&&b.clicked()
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -225,7 +230,7 @@ impl App {
         let icon_x=if with_pet{63.0}else{26.0};
         if with_pet {
             let palette=self.island_palette();
-            self.pet.dabai_face=25;
+            self.pet.dabai_face=msg.notification_face();
             self.pet.draw(&c.shifted(0.0,mid-15.0).scaled(26.0,15.0,0.82),26.0,self.t,palette);
         }
         match &msg.target {

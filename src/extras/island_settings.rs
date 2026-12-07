@@ -458,7 +458,7 @@ impl App {
             0 => {
                 let s = &self.settings;
                 let entries = [
-                    (crate::tr!("吉祥物", "Mascot"), s.pet),
+                    (crate::tr!("Jino", "Jino"), s.pet),
                     (crate::tr!("灵动条", "Strip"), s.minimal),
                     (crate::tr!("系统提示", "System Alerts"), s.system_hud),
                     (
