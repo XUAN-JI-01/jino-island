@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::dabai_gestures as gestures;
 mod dashboard;
 mod tile_layout;
+mod tile_content;
 
 #[derive(Clone,Debug,Eq,PartialEq,Serialize,Deserialize)]
 pub(crate) struct Shortcut { pub label:String, pub target:PathBuf }
@@ -123,7 +124,11 @@ impl App {
 
     pub(crate) fn draw_home(&mut self,c:&Card,env:&crate::app::Env,cmds:&mut Vec<Cmd>){
         let mid=209.5;
-        self.home_dashboard(c,env,cmds);
+        let has_pager=self.home_dashboard(c,env,cmds);
+        let width=self.expanded_width();
+        let left=mid-width/2.+24.;
+        let line_end=2.*mid-left-if has_pager {59.} else {0.};
+        c.seg((left,141.),(line_end,141.),0.8,Color32::from_white_alpha(60));
         let shortcuts=c.shifted(0.,-6.);
         let c=&shortcuts;
         let count=self.settings.dabai.home_apps.len();

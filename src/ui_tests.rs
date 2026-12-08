@@ -9799,6 +9799,96 @@ fn home_actions_work_in_place_and_resizing_never_runs_an_action() {
 }
 
 #[test]
+fn home_regions_follow_custom_sizes_and_use_the_free_row() {
+    use crate::app::{FOCUS_PAGE, MUSIC_PAGE, WEATHER_PAGE};
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.settings.visible_pages.fill(true);
+    h.app.settings.dabai.home_widgets=vec![WEATHER_PAGE,FOCUS_PAGE,MUSIC_PAGE];
+    h.app.settings.dabai.home_tile_sizes.clear();
+    h.app.show_page(8); h.app.choose_tab(&crate::dabai::Tab::Home); h.app.forced_open_until=100.;
+    h.hover(H::local(207.,35.),1.);
+    let rect=|h:&H,key:usize|h.ctx.read_response(egui::Id::new(("card",true,("home-widget",key)))).unwrap().rect;
+    let small=rect(&h,WEATHER_PAGE);
+    let second=rect(&h,FOCUS_PAGE);
+    let tall=rect(&h,MUSIC_PAGE);
+    assert!(tall.height()>small.height()*2.);
+    assert!((second.bottom()-tall.bottom()).abs()<0.6);
+    assert!(small.right()<tall.left() && small.bottom()<second.top());
+    // The outline is present at rest even when the pointer is in the toolbar.
+    for outer in [small,second,tall] {
+        assert!(h.shapes.iter().any(|shape| matches!(&shape.shape,egui::Shape::Rect(r)
+            if r.stroke.width>0. && r.rect.center().distance(outer.center())<1. && (r.rect.width()+1.-outer.width()).abs()<1.5)));
+    }
+    assert!(h.app.settings.dabai.home_tile_sizes.is_empty());
+    h.app.settings.dabai.home_tile_sizes.insert(MUSIC_PAGE,[82,36]);
+    h.hover(H::local(207.,35.),0.6);
+    let manual=rect(&h,MUSIC_PAGE);
+    assert!((manual.height()-36.).abs()<0.6 && (manual.width()-82.).abs()<0.6);
+}
+
+#[test]
+fn every_home_module_uses_its_own_tile_and_opens_the_matching_view() {
+    use crate::dabai::Tab;
+    use crate::capsule_desk::View;
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.settings.visible_pages.fill(true);
+    h.app.settings.notifications=true;
+    h.app.settings.clipboard_history=true;
+    h.app.settings.dabai.agent=true;
+    h.app.settings.dabai.controls_enabled=true;
+    for id in (0usize..12).chain(20..24) {
+        h.app.settings.dabai.home_widgets=vec![id];
+        h.app.show_page(8); h.app.choose_tab(&Tab::Home); h.app.forced_open_until=100.;
+        h.hover(H::local(207.,35.),0.8);
+        let widget=h.ctx.read_response(egui::Id::new(("card",true,("home-widget",id)))).expect("visible card");
+        h.click(widget.interact_rect.center());
+        match id {
+            20=>assert_eq!(h.app.desk.view,View::Agent),
+            21=>assert_eq!(h.app.desk.view,View::Messages),
+            22=>assert_eq!(h.app.desk.view,View::Controls),
+            23=>{assert_eq!(h.app.page(),3);assert_eq!(h.app.shelf_tab,1);}
+            page=>{assert_eq!(h.app.page(),page);assert_eq!(h.app.desk.view,View::Original);}
+        }
+    }
+}
+
+#[test]
+#[ignore="Render the three visible Home regions and dashboard sizes"]
+fn adaptive_home_screenshots() {
+    use crate::{dabai::Tab, model::Skin};
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let dir=std::path::PathBuf::from(std::env::var_os("CAPSULE_DESK_SHOTS").unwrap());
+    for (name,skin,light,widgets) in [
+        ("home-frosted",Skin::GlassDark,false,vec![8,1,0]),
+        ("home-classic",Skin::Classic,false,vec![8,4,1,2,0,9,3]),
+        ("home-light",Skin::Classic,true,vec![8,1,0]),
+        ("home-liquid",Skin::Liquid,false,vec![8,1,0]),
+        ("home-compact",Skin::GlassDark,false,vec![8,1,0]),
+        ("home-work",Skin::GlassDark,false,vec![11,7,6,10,20,21,22]),
+    ] {
+        let mut h=H::new();
+        h.app.settings.visible_pages.fill(true);
+        h.app.settings.skin=skin;
+        h.app.settings.settings_theme=if light {crate::settings_theme::SettingsTheme::Light} else {crate::settings_theme::SettingsTheme::Dark};
+        h.app.settings.dabai.home_widgets=widgets;
+        h.app.settings.dabai.home_tile_sizes.clear();
+        if name=="home-compact" {
+            h.app.settings.dabai.home_tile_sizes.insert(0,[88,37]);
+            h.app.settings.dabai.home_tile_sizes.insert(1,[94,45]);
+        }
+        h.app.weather.snapshot=Some(crate::weather::Snapshot{place:"潼南".into(),temp:3.,day:true,code:3,..Default::default()});
+        h.app.todos.items.push(crate::model::TodoItem::new("整理会议笔记"));
+        h.media=crate::smtc::NowPlaying{title:"我还在树下等一个人".into(),artist:"演示曲目".into(),duration:213.,position:128.,playing:true,..Default::default()};
+        h.app.pomo.remaining=60.;
+        h.app.show_page(8); h.app.choose_tab(&Tab::Home); h.app.forced_open_until=100.;
+        let mut raster=feature_raster();
+        shoot_feature(&mut h,&mut raster,&dir,name,90,None,"2026-12-08");
+    }
+}
+
+#[test]
 fn home_resize_snaps_to_the_neighbour_and_releases_when_dragged_past_it() {
     let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let mut h=H::new();

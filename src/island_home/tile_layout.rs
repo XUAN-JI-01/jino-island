@@ -88,9 +88,9 @@ fn limit(id: usize, size: egui::Vec2) -> egui::Vec2 {
 impl App {
     pub(crate) fn home_tile_layout(&self, available: f32) -> Layout {
         let prefs = &self.settings.dabai;
-        let mut tiles = Vec::<Tile>::with_capacity(7);
+        let mut tiles = Vec::<Tile>::with_capacity(prefs.home_widgets.len().min(super::dashboard::WIDGETS.len()));
         for &id in &prefs.home_widgets {
-            if super::dashboard::WIDGETS.contains(&id) && self.module_on(id) && !tiles.iter().any(|tile| tile.id == id) {
+            if super::dashboard::WIDGETS.contains(&id) && self.widget_enabled(id) && !tiles.iter().any(|tile| tile.id == id) {
                 tiles.push(Tile { id, x: 0., y: 0., size: egui::Vec2::ZERO, page: 0 });
             }
         }
@@ -121,6 +121,16 @@ impl App {
                 col_width = col_width.max(size.x);
                 y += size.y + ROW_GAP;
                 index += 1;
+            }
+            // A saved tile is always authoritative. Other tiles use the full
+            // column width, and a lone tile may use the otherwise empty row.
+            for tile in &mut tiles[start..index] {
+                if !prefs.home_tile_sizes.contains_key(&tile.id) {
+                    tile.size.x = col_width;
+                    if index == start + 1 {
+                        tile.size.y = HEIGHT;
+                    }
+                }
             }
             if x > 0. && x + col_width > room + 0.01 {
                 x = 0.;

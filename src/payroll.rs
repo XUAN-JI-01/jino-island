@@ -381,8 +381,8 @@ impl App {
         let p = &self.settings.dabai.payroll;
         let visible = self.module_on(PAYROLL_PAGE)
             && self.open
-            && self.page() == PAYROLL_PAGE
-            && self.desk.view == crate::capsule_desk::View::Original;
+            && ((self.page() == PAYROLL_PAGE && self.desk.view == crate::capsule_desk::View::Original)
+                || (self.desk.view == crate::capsule_desk::View::Home && self.settings.dabai.home_widgets.contains(&PAYROLL_PAGE)));
         let pinned = self.payroll_pinned() && !self.open;
         if !self.module_on(PAYROLL_PAGE) || !(visible || pinned || p.remind && p.monthly > 0.0) {
             return;
@@ -407,6 +407,14 @@ impl App {
             }
         }
     }
+    pub(crate) fn payroll_home_readout(&self) -> (String,String) {
+        let state = &self.payroll.value;
+        if !state.summary.is_empty() || state.phase.is_empty() {
+            return (crate::tr!("待设置","Set up payroll").into(),String::new());
+        }
+        (format!("¥{:.2}",state.earned_at(Local::now().timestamp())),state.state_name().to_owned())
+    }
+
     fn payroll_pin_readout(&self) -> (&'static str, String) {
         let display = self.settings.dabai.payroll.display;
         let text = self.payroll.value.pin_text(display, Local::now().timestamp());

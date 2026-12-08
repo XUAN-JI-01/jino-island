@@ -1,33 +1,33 @@
 use super::*;
-use crate::app::{Env, FOCUS_PAGE, MUSIC_PAGE, PERFORMANCE_PAGE, SHELF_PAGE, TODO_PAGE, WATER_PAGE, WEATHER_PAGE};
+use crate::app::{Env, BLUETOOTH_PAGE, CALENDAR_PAGE, FOCUS_PAGE, MAIL_PAGE, MUSIC_PAGE, PAYROLL_PAGE, PERFORMANCE_PAGE, QUOTA_PAGE, SHELF_PAGE, TODO_PAGE, WATER_PAGE, WEATHER_PAGE};
 use crate::dabai::Tab;
 
-pub(super) const WIDGETS:[usize;7]=[WEATHER_PAGE,TODO_PAGE,FOCUS_PAGE,MUSIC_PAGE,WATER_PAGE,PERFORMANCE_PAGE,SHELF_PAGE];
+// Original page IDs are part of the on-disk settings. Desk-only views have separate IDs.
+pub(super) const AGENT:usize=20;
+pub(super) const MESSAGES:usize=21;
+pub(super) const CONTROLS:usize=22;
+pub(super) const CLIPBOARD:usize=23;
+pub(super) const WIDGETS:[usize;16]=[
+    WEATHER_PAGE,TODO_PAGE,FOCUS_PAGE,MUSIC_PAGE,WATER_PAGE,PERFORMANCE_PAGE,SHELF_PAGE,
+    QUOTA_PAGE,PAYROLL_PAGE,CALENDAR_PAGE,BLUETOOTH_PAGE,MAIL_PAGE,AGENT,MESSAGES,CONTROLS,CLIPBOARD,
+];
+
+pub(super) fn widget_tab(id:usize)->Tab {
+    match id { AGENT=>Tab::Agent, MESSAGES=>Tab::Messages, CONTROLS=>Tab::Controls, CLIPBOARD=>Tab::Clipboard, page=>Tab::Page(page) }
+}
 impl App {
-    fn home_readout(&self,page:usize)->String {
-        match page {
-            WEATHER_PAGE => self.weather.snapshot.as_ref().map_or_else(||crate::tr!("等待天气更新","Awaiting weather").into(),
-                |r|format!("{:.0}°  {} · {}",r.temp,r.description(),r.place)),
-            TODO_PAGE => {
-                let mut due=self.todos.items.iter().filter(|t|t.scheduled_on(&self.today) && !t.done_for(&self.today));
-                due.next().map_or_else(||crate::tr!("今天的待办已清空","All caught up").into(),|item| {
-                    let n=1+due.count(); format!("{n} · {}",item.text)
-                })
-            }
-            FOCUS_PAGE => {
-                let seconds=self.pomo.remaining.ceil().max(0.) as u32;
-                let stage=if self.pomo.running {self.pomo.phase.label()} else if self.pomo.remaining < self.phase_secs(self.pomo.phase) {crate::tr!("已暂停","Paused")} else {crate::tr!("待开始","Ready")};
-                format!("{:02}:{:02}  {stage}",seconds/60,seconds%60)
-            }
-            MUSIC_PAGE => if self.media.title.trim().is_empty(){crate::tr!("暂无歌曲","No track").into()}else{self.media.title.clone()},
-            WATER_PAGE => format!("{:.0}% · {} ml", self.water.percent(),self.water.drunk_ml),
-            PERFORMANCE_PAGE => self.performance.latest.cpu.map_or_else(||crate::tr!("等待读数","Awaiting sample").into(),|v|format!("CPU  {v:.0}%")),
-            SHELF_PAGE => crate::tr!("{} 个文件","{} files";self.shelf.items.len()),
-            _=>String::new()
+    pub(super) fn widget_enabled(&self,id:usize)->bool {
+        match widget_tab(id) {
+            Tab::Agent=>self.settings.dabai.agent,
+            Tab::Messages=>self.settings.notifications,
+            Tab::Controls=>self.settings.dabai.controls_enabled,
+            Tab::Clipboard=>self.module_on(SHELF_PAGE) && self.settings.clipboard_history,
+            Tab::Page(page)=>self.module_on(page),
+            Tab::Home=>false,
         }
     }
 
-    pub(super) fn home_dashboard(&mut self,c:&Card,env:&Env,cmds:&mut Vec<Cmd>) {
+    pub(super) fn home_dashboard(&mut self,c:&Card,env:&Env,cmds:&mut Vec<Cmd>) -> bool {
         let width = self.expanded_width();
         let layout = self.home_tile_layout(width);
         let left = (419. - width) * 0.5 + 20.;
@@ -37,6 +37,8 @@ impl App {
             layout.tiles.iter().find(|tile| tile.id == resize.id).map(|tile| tile.page)
         }).unwrap_or(self.dabai.home.widgets_page).min(page_count - 1);
         self.dabai.home.widgets_page = current;
+        let clock_bounds=egui::Rect::from_min_size(egui::pos2(left,37.),layout.clock);
+        tile_content::boundary(c,clock_bounds,self.tab_color(&Tab::Home),0.);
         let eye_height = face_h - 35.;
         let scale = (eye_height / 104.).min(face_w / 220.).min(0.60);
         let portrait = c.clipped(left, 37., face_w, eye_height)
@@ -51,41 +53,20 @@ impl App {
         for entry in layout.tiles.iter().filter(|tile| tile.page == current) {
             let page = entry.id;
             let (x,y,w,h) = (left+entry.x,37.+entry.y,entry.size.x,entry.size.y);
-            let tab=Tab::Page(page);
+            let tab=widget_tab(page);
             let title=self.tab_name(&tab);
-            let value=self.home_readout(page);
             let hit=c.hit(x,y,w,h,("home-widget",page)).on_hover_cursor(egui::CursorIcon::PointingHand);
             hit.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::Button,c.live,title));
             let (over,push)=c.hover_t(&hit);
-            let tile=c.scaled(x+w*0.5,y+h*0.5,1.-push*0.025);
-            if over>0.001 {tile.fill(x,y,w,h,10.,crate::paint::alpha(self.tab_color(&tab),over*0.085));}
-            let large = h >= 68.;
-            let count = if page == MUSIC_PAGE && (large || w >= 120.) { if large && w >= 100. {3} else {2} } else {1};
-            let top = if large {y+4.} else {y+(h-32.)*0.5};
-            let actions_x = if large {x+5.} else {x+w-4.-count as f32*20.};
-            let actions_y = if large {y+h-26.} else {y+1.};
-            let name_width = if large {w-38.} else {(actions_x-x-30.).max(1.)};
-            crate::desk_ui::icon(&tile,self.tab_icon(&tab),x+10.,top+1.,13.,self.tab_color(&tab));
-            tile.text(x+29.,top+12.,&tile.fit(title,10.,W::Regular,name_width),10.,W::Regular,theme::GRAY,H::Left);
-            let fitted=tile.fit(&value,12.,W::Semibold,w-18.);
-            tile.text(x+9.,top+29.,&fitted,12.,W::Semibold,theme::WHITE,H::Left);
-            if h >= 43. {
-                let fraction = match page {
-                    FOCUS_PAGE => Some(1. - self.pomo.remaining / self.phase_secs(self.pomo.phase).max(1.)),
-                    WATER_PAGE => Some(self.water.percent() as f32 / 100.),
-                    MUSIC_PAGE if self.media.has_timeline() && self.media.duration > 0. => Some((self.media.position / self.media.duration) as f32),
-                    TODO_PAGE => { let (done,total) = self.todos.progress(&env.today); (total > 0).then(|| done as f32 / total as f32) }
-                    PERFORMANCE_PAGE => self.performance.latest.cpu.map(|cpu| cpu as f32 / 100.),
-                    _ => None,
-                };
-                if let Some(fraction) = fraction {
-                    let width = w - 27.;
-                    tile.fill(x+9., y+h-5., width, 2., 1., theme::TRACK);
-                    if fraction > 0. { tile.fill(x+9., y+h-5., width*fraction.min(1.), 2., 1., self.tab_color(&tab)); }
-                }
-            }
-            if fitted!=value {hit.clone().on_hover_text(&value);}
-            self.home_tile_controls(&tile,page,actions_x,actions_y,count,env,cmds);
+            let tile=c.scaled(x+w*0.5,y+h*0.5,1.-push*0.018).clipped(x,y,w,h);
+            let bounds=egui::Rect::from_min_size(egui::pos2(x,y),entry.size);
+            let tint=self.tab_color(&tab);
+            tile_content::boundary(&tile,bounds,tint,over);
+            let placement=tile_content::Placement::new(page,bounds);
+            let content=self.home_readout(page,env);
+            let clipped=content.draw(&tile,&placement,title,self.tab_icon(&tab),tint);
+            if clipped { hit.clone().on_hover_text(content.description()); }
+            self.home_tile_controls(&tile,page,placement.actions.x,placement.actions.y,placement.buttons,env,cmds);
             self.resize_home_tile(c, page, left, 37., &layout, current);
             if hit.clicked(){self.choose_tab(&tab);}
         }
@@ -96,10 +77,12 @@ impl App {
             if r.clicked(){self.open_home_shortcut_settings();}
         }
         if page_count>1 {
-            let pager=c.hit(335.,132.,63.,16.,"home-widget-next");
-            c.text(390.,144.,&format!("{} / {}  ›",current+1,page_count),10.,W::Regular,theme::GRAY,H::Right);
+            let right=left+width-40.;
+            let pager=c.hit(right-56.,133.,56.,15.,"home-widget-next");
+            c.text(right-4.,144.,&format!("{} / {}  ›",current+1,page_count),10.,W::Regular,theme::GRAY,H::Right);
             if pager.clicked(){self.dabai.home.widgets_page=(current+1)%page_count;}
         }
+        page_count>1
     }
 
     fn home_tile_controls(&mut self, c:&Card, page:usize, x:f32, y:f32, count:usize, env:&Env, cmds:&mut Vec<Cmd>) {
@@ -120,6 +103,7 @@ impl App {
                 WATER_PAGE => (crate::tr!("喝一口","Log a drink"),true),
                 SHELF_PAGE => (crate::tr!("添加文件","Add files"),true),
                 PERFORMANCE_PAGE => (crate::tr!("打开任务管理器","Open Task Manager"),true),
+                CONTROLS => (crate::tr!("切换静音","Toggle mute"),env.volume.is_some()),
                 _ => continue,
             };
             let enabled = enabled && (page != MUSIC_PAGE || !self.media.title.is_empty());
@@ -137,6 +121,7 @@ impl App {
                 WEATHER_PAGE => paint::reset(&c.scaled(cx,cy,0.75),cx,cy,0.,ink),
                 TODO_PAGE => paint::check(c,cx,cy,8.,1.,1.5,ink),
                 PERFORMANCE_PAGE => crate::desk_ui::icon(c,"arrow-up-right",cx-6.,cy-6.,12.,ink),
+                CONTROLS => crate::paint::speaker(&c.scaled(cx,cy,0.72),cx,cy,env.volume.is_some_and(|(_,muted)| muted),ink),
                 _ => { c.seg((cx-4.,cy),(cx+4.,cy),1.5,ink); c.seg((cx,cy-4.),(cx,cy+4.),1.5,ink); }
             }
             if enabled && hit.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -145,6 +130,7 @@ impl App {
                         if prev || next { self.music_restart_at = Some(self.t); self.music_seek_ui = None; }
                         cmds.push(Cmd::Media(if prev {Transport::Prev} else if next {Transport::Next} else {Transport::Toggle}));
                     }
+                    CONTROLS => cmds.push(Cmd::ToggleMute),
                     FOCUS_PAGE => self.toggle_focus_timer(),
                     TODO_PAGE => { if let Some(index)=next_task {self.toggle_task(index,&env.today);} }
                     WATER_PAGE => self.drink_water(),
@@ -171,7 +157,7 @@ impl App {
                 changed=true;
             }
             for id in options {
-                let title=self.tab_name(&Tab::Page(id)).to_owned();
+                let title=self.tab_name(&widget_tab(id)).to_owned();
                 let selected=&mut self.settings.dabai.home_widgets;
                 let at=selected.iter().position(|p|*p==id);
                 ui.push_id(("home-widget-option",id),|ui|ui.horizontal(|ui|{

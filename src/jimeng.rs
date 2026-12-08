@@ -14,12 +14,20 @@ pub(crate) const BRAND:Color32=Color32::from_rgb(62,195,205);
 pub(crate) const LEFT:f32 = 44.0;
 pub(crate) const RIGHT:f32 = crate::app::PW - LEFT;
 pub(crate) const FOOTER_Y:f32 = 145.0;
-pub(crate) fn details_grid(c:&Card,lines:&[(String,String)],color:Color32){
-    for (i,(key,value)) in lines.iter().take(3).enumerate(){
-        let y=75.0+22.0*i as f32;
-        c.circle(233.0,y,2.1,color);
-        c.centered_text(241.0,y,&c.fit(key,10.5,W::Regular,65.0),10.5,W::Regular,theme::GRAY,H::Left);
-        c.centered_text(RIGHT,y,&c.fit(value,11.0,W::Semibold,82.0),11.0,W::Semibold,theme::WHITE,H::Right);
+pub(crate) fn details_grid(c: &Card, lines: &[(String,String)], color: Color32) {
+    draw_details(c, lines, color, 230.);
+}
+
+fn draw_details(c: &Card, lines: &[(String,String)], color: Color32, left: f32) {
+    let space = RIGHT - left - 9.;
+    let keys = lines.iter().take(3).map(|(key,_)| c.text_w(key,10.5,W::Regular)).fold(0., f32::max);
+    let values = lines.iter().take(3).map(|(_,value)| c.text_w(value,11.,W::Semibold)).fold(0., f32::max);
+    let value_room = values.clamp((space-keys-8.).max(33.).min(space-36.), space-36.);
+    for (i,(key,value)) in lines.iter().take(3).enumerate() {
+        let y=75.+22.*i as f32;
+        c.circle(left,y,2.,color);
+        c.centered_text(left+8.,y,&c.fit(key,10.5,W::Regular,space-value_room-6.),10.5,W::Regular,theme::GRAY,H::Left);
+        c.centered_text(RIGHT,y,&c.fit(value,11.,W::Semibold,value_room),11.,W::Semibold,theme::WHITE,H::Right);
     }
 }
 pub(crate) fn footer(c:&Card,id:&str,text:&str,tip:&str,tint:Color32){
@@ -64,13 +72,20 @@ pub(crate) fn amount(n:f64)->String{
     if !fraction.is_empty(){out.push('.');out.push_str(fraction);}out
 }
 pub(crate) fn summary(c:&Card,label:&str,value:&str,status:&str,lines:&[(String,String)],color:Color32){
-    details_grid(c,lines,color);
-    c.centered_text(LEFT,75.0,label,10.5,W::Regular,theme::GRAY,H::Left);
-    let size=if value.chars().count()>10{18.0}else{27.0};
-    c.centered_text(LEFT,101.0,&c.fit(value,size,W::Semibold,167.0),size,W::Semibold,color,H::Left);
-    if !status.is_empty(){
-        c.centered_text(LEFT,125.0,&c.fit(status,10.0,W::Regular,167.0),10.0,W::Regular,theme::GRAY,H::Left);
-        c.hit(LEFT,117.0,167.0,16.0,"quota-credit-status").on_hover_text(status);
+    let ideal = c.text_w(value,27.,W::Semibold).max(c.text_w(label,10.5,W::Regular));
+    let available = if lines.is_empty() {RIGHT-LEFT} else {ideal.clamp(128.,183.)};
+    let mut size=27.;
+    while size>16. && c.text_w(value,size,W::Semibold)>available {size-=1.;}
+    if !lines.is_empty() {
+        let split=LEFT+available+12.;
+        c.seg((split,70.),(split,124.),0.75,Color32::from_white_alpha(55));
+        draw_details(c,lines,color,split+13.);
+    }
+    c.centered_text(LEFT,75.,&c.fit(label,10.5,W::Regular,available),10.5,W::Regular,theme::GRAY,H::Left);
+    c.centered_text(LEFT,101.,&c.fit(value,size,W::Semibold,available),size,W::Semibold,color,H::Left);
+    if !status.is_empty() {
+        c.centered_text(LEFT,125.,&c.fit(status,10.,W::Regular,available),10.,W::Regular,theme::GRAY,H::Left);
+        c.hit(LEFT,117.,available,16.,"quota-credit-status").on_hover_text(status);
     }
 }
 impl App {

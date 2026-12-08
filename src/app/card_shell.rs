@@ -1,7 +1,7 @@
 use super::*;
 
 impl App {
-    pub(super) fn shows_hold_open(&self)->bool {
+    pub(crate) fn shows_hold_open(&self)->bool {
         self.hold_open || (self.page==SHELF_PAGE && self.task_dialog.is_none() && self.calendar.draft.is_none())
     }
     pub(crate) fn header_music_shift(&self)->f32 {

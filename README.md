@@ -1,24 +1,26 @@
 # Jino的小岛
 
-**V1.1.2 正式版 · Windows 10 / 11 x64 · 作者 XUAN-JI**
+**V1.1.3 正式版 · Windows 10 / 11 x64 · 作者 XUAN-JI**
 
 Jino 是住在桌面边缘的像素伙伴，两只眼睛由独立的方形 LED 点组成。平时收成一条灵动条，悬停后依次展开灵动胶囊与灵动卡片。可以在这里扫一眼歌词、消息、AI 会话和余额，也可以启动专注计时或桌面上的常用软件。
 
-[下载 Windows EXE](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.1.2/Jino-Island-v1.1.2-windows-x64-Setup.exe) · [便携 ZIP 与完整发布说明](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.1.2) · [让 AI 帮我安装](docs/AI-INSTALL.md)
+[下载 Windows EXE](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.1.3/Jino-Island-v1.1.3-windows-x64-Setup.exe) · [便携 ZIP 与完整发布说明](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.1.3) · [让 AI 帮我安装](docs/AI-INSTALL.md)
 
-## 首页可以直接操作
+## 首页的板块与操作
 
 在首页播放或暂停音乐、开始或暂停专注、勾选下一项待办，也可以喝一口水、刷新天气或添加文件。点板块正文进详情，拖右下角调整大小。边缘接近同页邻卡会吸附并显示辅助线，拖远后继续自由调整。
 
-![V1.1.2 首页与板块控制，演示数据](docs/images/v1.1.2/home.png)
+![首页自动排列，天气、专注和音乐有各自的边界，演示数据](docs/images/v1.1.3/home.png)
 
-[查看完整功能、分场景截图和四种安装方式](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.1.2)
+[查看完整功能、分场景截图和四种安装方式](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.1.3)
+
+普通摘要自动上下排列，单独成列的摘要可以占两行。紧凑卡保留主值和操作，高卡展开状态、艺人或较长标题。设置支持十六种板块，已手动设置的尺寸会保留。
 
 ## 可自定义的首页
 
 悬停 Jino 或灵动条空白处进入概览。天气、待办、专注和音乐默认显示，可在「设置 → 主页 → 首页板块与排序」调整。拖动每张模块卡片或 Jino 时钟的右下角可以调节宽高，松手保存。内容向左右排布，空间不足时分页。天气支持逐小时和七日切换，无线设备可设置本机别名。午餐和下班各有六种全屏提醒，喝水和久坐各有三种可选全屏样式。
 
-![首页拖动时的对齐线](docs/images/v1.1.2/snap.png)
+![首页拖动时的对齐线](docs/images/v1.1.3/snap.png)
 
 ## 平时可以怎样用
 
@@ -32,7 +34,7 @@ Jino 是住在桌面边缘的像素伙伴，两只眼睛由独立的方形 LED �
 | 临时收文件或找复制记录 | 拖入中转站记住文件原位置，点击即可打开。中转站和剪贴板都可用操作行右端的图钉保持展开。 |
 | 查看桌面设备 | 自定义无线设备的本机显示名，查看支持上报的电量。系统控制可调音量、亮度及无线开关，功能随硬件与权限而异。 |
 
-Jino 有 68 种方形点阵表情。音量、大小写、消息和专注有对应的眼神，轻点、双击和长按也有回应。闲置时根据当前活动与互动反馈在本机挑选表情，收成灵动条后仍会眨眼和左右注视。[V1.1.2 特色功能与界面图集](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.1.2)
+Jino 有 68 种方形点阵表情。音量、大小写、消息和专注有对应的眼神，轻点、双击和长按也有回应。闲置时根据当前活动与互动反馈在本机挑选表情，收成灵动条后仍会眨眼和左右注视。[V1.1.3 特色功能与界面图集](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.1.3)
 
 ## 怎么使用
 

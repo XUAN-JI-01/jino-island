@@ -283,11 +283,17 @@ impl App {
     pub(crate) fn desk_header(&mut self,c:&Card){
         use crate::dabai::Tab;
         let tabs=self.toolbar(false);
-        let slots=if !self.settings.show_page_shortcuts{0}else if tabs.len()<=14{tabs.len()}else{12};
+        let extra=(self.expanded_width()-crate::app::PW)*0.5;
+        let left=18.-extra;
+        let settings_x=380.+extra;
+        let end=if self.desk.view==View::Original && self.shows_hold_open() {349.} else {settings_x-15.};
+        let room=end-left;
+        let capacity=(room/24.).floor().max(1.) as usize;
+        let slots=if !self.settings.show_page_shortcuts {0} else if tabs.len()>capacity {capacity-1} else {tabs.len()};
+        let visible=slots+usize::from(tabs.len()>slots);
+        let pitch=(room/visible.max(1) as f32).min(32.);
         for (i,tab) in tabs.iter().take(slots).enumerate(){
-            let visible=tabs.len().min(slots)+usize::from(tabs.len()>slots);
-            let pitch=(342.0/visible.max(1) as f32).min(32.0);
-            let x=18.0+i as f32*pitch;
+            let x=left+i as f32*pitch;
             let active=match tab{Tab::Home=>self.desk.view==View::Home, Tab::Controls=>self.desk.view==View::Controls,Tab::Agent=>self.desk.view==View::Agent,Tab::Messages=>self.desk.view==View::Messages || self.desk.view==View::Original && self.page()==5,
                 Tab::Clipboard=>self.desk.view==View::Original&&self.page()==3&&self.shelf_tab==1,
                 Tab::Page(p)=>self.desk.view==View::Original&&self.page()==*p&&(*p!=3||self.shelf_tab==0)};
@@ -297,15 +303,15 @@ impl App {
             }
             if matches!(tab,Tab::Agent)&&!self.desk.approvals.is_empty(){c.circle(x+19.0,8.0,2.2,AMBER);}
         }
-        if tabs.len()>slots&&icon_button(c,"ellipsis","更多功能","desk-more",18.0+slots as f32*(342.0/(slots+1) as f32).min(32.0),self.desk.overflow,ACCENT){self.desk.overflow=!self.desk.overflow;}
-        if self.desk.view!=View::Original && icon_button(c,"settings","设置","desk-settings",380.0,false,theme::GRAY){
+        if tabs.len()>slots&&icon_button(c,"ellipsis","更多功能","desk-more",left+slots as f32*pitch,self.desk.overflow,ACCENT){self.desk.overflow=!self.desk.overflow;}
+        if self.desk.view!=View::Original && icon_button(c,"settings","设置","desk-settings",settings_x,false,theme::GRAY){
             match self.desk.view {
                 View::Home=>self.open_home_shortcut_settings(),
                 View::Controls=>self.pending.push(Cmd::Open("ms-settings:".into())),
                 _=>{self.settings_tab=if self.desk.view==View::Messages{6}else{19};self.open_settings();}
             }
         }
-        c.seg((365.0,7.0),(365.0,22.0),0.7,Color32::from_white_alpha(29));
+        c.seg((settings_x-15.,7.),(settings_x-15.,22.),0.7,Color32::from_white_alpha(29));
 
     }
     pub(crate) fn desk_more(&mut self,c:&Card){
