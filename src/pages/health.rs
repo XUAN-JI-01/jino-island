@@ -139,6 +139,10 @@ impl App {
     }
     pub(crate) fn page_water(&mut self, c: &Card, header: &Card, env: &Env) {
         let position = self.sit_view_t.pos.clamp(0., 1.);
+        let accent = mix(theme::BLUE, theme::SIT_GREEN, position);
+        c.section([32.,31.,170.,61.],accent,true);
+        c.section([32.,96.,170.,31.],accent,false);
+        c.section([210.,31.,175.,96.],accent,false);
         self.health_tabs(header, 15., position);
         let sit = self.sit_mode;
         let active = if sit {
@@ -149,7 +153,6 @@ impl App {
         let toggle = c
             .hit(160., 35., 38., 22., "w-remind")
             .on_hover_text(toggle_message(sit, active).0);
-        let accent = mix(theme::BLUE, theme::SIT_GREEN, position);
         let knob = lerp(self.remind_t.pos, self.sit_t.pos, position);
         let travel = knob.clamp(0., 1.);
         let center = 172. + 14. * knob;
@@ -218,7 +221,6 @@ impl App {
         if button.clicked() {
             self.open_settings_category(1);
         }
-        c.fill(208., 36., 1., 86., 0.5, Color32::from_rgb(30, 30, 33));
         if position < 0.99 {
             let layer = c.faded(1. - position);
             self.water_reading(&if sit { layer.ghost() } else { layer }, env);

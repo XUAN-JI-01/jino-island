@@ -105,7 +105,9 @@ impl App {
             action = Some(View::Overview);
         }
         let pane = c.faded(fade);
-        pane.seg((151., 92.), (151., BODY_BOTTOM), 0.8, GRID);
+        pane.section([32.,90.,116.,BODY_BOTTOM-89.],view_color(view),true);
+        pane.section([154.,90.,232.,VIZ_Y+VIZ_H+12.-90.],view_color(view),false);
+        pane.section([154.,VIZ_Y+VIZ_H+17.,232.,BODY_BOTTOM-VIZ_Y-VIZ_H-16.],view_color(view),false);
         match view {
             View::Overview | View::Cpu | View::Gpu => self.processor_detail(&pane, view, time),
             View::Memory => self.memory_detail(&pane, time),

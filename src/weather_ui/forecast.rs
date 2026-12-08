@@ -98,6 +98,9 @@ fn extremes(c:&Card, report:&weather::Snapshot) {
 pub(super) fn paint_forecast(c:&Card, report:&weather::Snapshot, time:f32, hover:f32, press:f32,
                             now:i64, has_hours:bool, show_week:bool) {
     let condition=weather::kind(report.code,report.day);
+    c.section([29.,30.,176.,47.],tint(condition),true);
+    c.section([29.,80.,358.,21.],theme::CYAN,false);
+    c.section([24.,106.,371.,58.],theme::CYAN,false);
     c.glow(64.,53.,26.,paint::alpha(tint(condition),0.19));
     icon_at(c,64.,53.,40.,condition,Some(time));
     let temp=temp_text(report.temp);
@@ -109,7 +112,7 @@ pub(super) fn paint_forecast(c:&Card, report:&weather::Snapshot, time:f32, hover
     statistic(c,1,Measure::Humidity,report.humidity.map(|v|format!("{v}%")));
     statistic(c,2,Measure::Wind,report.wind.map(|v|format!("{v:.0} km/h")));
     sun_tile(c,report,hover,press);
-    c.seg((28.,103.),(391.,103.),0.8,Color32::from_white_alpha(30));
+
     let hourly=has_hours && !show_week;
     let title=if hourly {crate::tr!("未来几小时","Next few hours")}else{crate::tr!("七日预报","7-day forecast")};
     c.text(32.,114.,title,10.,W::Semibold,theme::WHITE,H::Left);

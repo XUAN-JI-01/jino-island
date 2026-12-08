@@ -306,19 +306,21 @@ impl Player {
                 crate::tr!("下班了", "Time to clock out"),
                 crate::tr!(
                     "点Jino击掌 · 点击空白处或按 Esc 退出",
-                    "High-five Dabai · Click outside or press Esc to close"
+                    "High-five Jino · Click outside or press Esc to close"
                 ),
                 crate::tr!("击掌！明天见", "High five! See you tomorrow"),
                 rgb(247, 230, 206),
                 rgb(212, 214, 223),
             ),
+            ShiftOccasion::FocusComplete => (crate::tr!("专注完成，休息一下","Focus complete. Take a break."), crate::tr!("轻点 Jino 庆祝 · Esc 退出","Tap Jino to celebrate · Esc to close"), crate::tr!("这一段完成了","One session complete"), rgb(255,244,218),rgb(241,218,185)),
+            ShiftOccasion::BreakComplete => (crate::tr!("休息结束，准备专注","Break complete. Ready to focus?"), crate::tr!("轻点 Jino 打招呼 · Esc 退出","Tap Jino to say hello · Esc to close"), crate::tr!("准备好了","Ready"),rgb(221,250,239),rgb(186,228,212)),
             ShiftOccasion::Water => (crate::tr!("喝口水吧","Time for water"), crate::tr!("轻点 Jino 碰杯 · Esc 退出","Tap Jino to toast · Esc to close"), crate::tr!("干杯！","Cheers!"), rgb(229,250,251),rgb(182,226,231)),
             ShiftOccasion::Stand => (crate::tr!("起身活动一下","Time to stretch"), crate::tr!("轻点 Jino 打个招呼 · Esc 退出","Tap Jino to say hello · Esc to close"), crate::tr!("慢慢伸个懒腰","Take a good stretch"),rgb(255,245,215),rgb(244,223,190)),
             ShiftOccasion::Lunch => (
                 crate::tr!("午餐时间", "Time for lunch"),
                 crate::tr!(
                     "点Jino一起开饭 · 点击空白处或按 Esc 退出",
-                    "Join Dabai for lunch · Click outside or press Esc to close"
+                    "Join Jino for lunch · Click outside or press Esc to close"
                 ),
                 crate::tr!("趁热吃吧", "Enjoy it while it’s warm"),
                 rgb(66, 45, 33),
@@ -713,6 +715,31 @@ mod tests {
     use super::*;
     use windows::Win32::System::Threading::{GetCurrentProcess, GetGuiResources, GR_GDIOBJECTS};
 
+    #[test]
+    #[ignore = "Export the two complete native focus reminder frames for visual review"]
+    fn focus_reminder_visual_review() {
+        let dir = std::path::PathBuf::from(std::env::var_os("DABAI_SCENE_REVIEW_DIR").unwrap());
+        let (width, height) = (960, 540);
+        for (scene, name) in [(ShiftOccasion::FocusComplete, "focus-complete"), (ShiftOccasion::BreakComplete, "break-complete")] {
+            let mut player = Player::new(width, height, scene, true).unwrap();
+            unsafe {
+                let dc = CreateCompatibleDC(None);
+                assert!(!dc.is_invalid());
+                let mut bits = std::ptr::null_mut();
+                let bitmap = CreateDIBSection(dc, &bitmap_info(width,height), DIB_RGB_COLORS, &mut bits, None, 0).unwrap();
+                let old = SelectObject(dc, bitmap);
+                player.paint(dc);
+                let _ = windows::Win32::Graphics::Gdi::GdiFlush();
+                let pixels = std::slice::from_raw_parts(bits.cast::<u8>(), (width * height * 4) as usize);
+                let rgb: Vec<_> = pixels.chunks_exact(4).flat_map(|px| [px[2], px[1], px[0]]).collect();
+                SelectObject(dc, old);
+                let _ = DeleteObject(bitmap);
+                let _ = DeleteDC(dc);
+                image::save_buffer(dir.join(format!("{name}.png")), &rgb, width as u32, height as u32, image::ColorType::Rgb8).unwrap();
+            }
+        }
+    }
+
     fn finish_posted_close(hwnd: HWND) {
         unsafe {
             let mut msg = MSG::default();
@@ -722,7 +749,7 @@ mod tests {
     }
     #[test]
     fn transparent_actor_pixels_dismiss_and_the_body_accepts_repeated_clicks() {
-        for scene in [ShiftOccasion::Lunch, ShiftOccasion::OffWork] {
+        for scene in [ShiftOccasion::Lunch, ShiftOccasion::OffWork, ShiftOccasion::FocusComplete, ShiftOccasion::BreakComplete] {
             let mut p = Player::new(640, 360, scene, false).unwrap();
             let center = p.place;
             let x = center.x + center.w / 2;
@@ -749,11 +776,7 @@ mod tests {
                 let mut player = Player::new(
                     320,
                     240,
-                    if index % 2 == 0 {
-                        ShiftOccasion::Lunch
-                    } else {
-                        ShiftOccasion::OffWork
-                    },
+                    [ShiftOccasion::Lunch, ShiftOccasion::OffWork, ShiftOccasion::FocusComplete, ShiftOccasion::BreakComplete][index % 4],
                     true,
                 )
                 .unwrap();

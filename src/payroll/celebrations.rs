@@ -214,7 +214,7 @@ impl App {
         let style = scenes.choose(occasion, preview.then_some(&mut self.payroll.preview_styles));
         let wages = (occasion == ShiftOccasion::OffWork && scenes.show_wages && self.settings.dabai.payroll.monthly > 0.)
             .then(|| std::sync::Arc::new(super::SceneWages(self.settings.dabai.payroll.clone())));
-        if !preview { self.settings.save(); }
+        if !preview && !matches!(occasion, ShiftOccasion::FocusComplete | ShiftOccasion::BreakComplete) { self.settings.save(); }
         self.pending.push(Cmd::ShowShiftScene {
             options: crate::app::SceneOptions { style, wages },
             occasion,

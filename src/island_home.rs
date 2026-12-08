@@ -126,7 +126,8 @@ impl App {
         self.home_dashboard(c,env);
         let shortcuts=c.shifted(0.,-6.);
         let c=&shortcuts;
-        c.seg((30.,145.),(389.,145.),0.65,Color32::from_white_alpha(26));
+        let width = self.expanded_width();
+        c.section([(419.-width)/2.+20.,148.,width-40.,51.],theme::CYAN,false);
         let count=self.settings.dabai.home_apps.len();
         if count==0{
             let add=c.hit(mid-58.,158.,116.,36.,"home-empty");

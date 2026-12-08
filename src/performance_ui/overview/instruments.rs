@@ -1,7 +1,8 @@
 //! Small readouts use distinct shapes so colour isn't the only way to identify a resource.
 use super::super::{alpha, mix, Card, Color32, View, CPU_COLOR, GPU, INK, RAM, SURFACE};
 
-pub(super) fn panel(c: &Card, [x, y, _, h]: [f32; 4], hue: Color32) {
+pub(super) fn panel(c: &Card, [x, y, w, h]: [f32; 4], hue: Color32) {
+    c.section([x,y,w,h],hue,true);
     c.fill(x+5.,y+6.,2.,(h-12.).min(12.),1.,hue);
 }
 

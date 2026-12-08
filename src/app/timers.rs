@@ -18,7 +18,7 @@ impl App {
         }
     }
 
-    fn tick_focus(&mut self, elapsed: f32) {
+    fn tick_focus(&mut self, elapsed: f32, env: &Env, ctx: &egui::Context) {
         if !self.pomo.running { return; }
         if !self.module_on(FOCUS_PAGE) { self.pomo.running = false; return; }
         self.pomo.remaining -= elapsed;
@@ -31,6 +31,13 @@ impl App {
                 (Phase::Rest, crate::tr!("该休息了", "Time for a break"))
             }
         };
+        if self.settings.dabai.scenes.focus_fullscreen && !env.screen_locked && !env.fullscreen_hidden {
+            let occasion = match self.pomo.phase {
+                Phase::Focus => ShiftOccasion::FocusComplete,
+                Phase::Rest => ShiftOccasion::BreakComplete,
+            };
+            self.queue_shift_scene(ctx, occasion, false);
+        }
         self.pomo.phase = next;
         self.pomo.running = false;
         self.pomo.reset_remaining(self.phase_secs(next));
@@ -69,7 +76,7 @@ impl App {
             self.water_ring.snap(self.water.percent() * 0.01);
             self.last_drink = None;
         }
-        self.tick_focus(elapsed);
+        self.tick_focus(elapsed, env, ctx);
         let fraction = (self.pomo.remaining / self.phase_secs(self.pomo.phase)).clamp(0., 1.);
         drive(&mut self.ring_shown, fraction, dt);
         self.reset_spin.step(dt);

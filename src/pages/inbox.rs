@@ -95,7 +95,9 @@ impl App {
         }
     }
     pub(crate) fn page_mail(&mut self, c: &Card, _env: &Env, commands: &mut Vec<Cmd>) {
+        c.section([33.,32.,352.,92.],theme::CYAN,true);
         if self.mail.accounts.is_empty() {
+            crate::desk_ui::icon(c,"mail",331.,46.,30.,paint::alpha(theme::CYAN,0.7));
             self.mail_setup_prompt(c);
             return;
         }

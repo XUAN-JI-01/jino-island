@@ -15,7 +15,7 @@ pub(crate) const LEFT:f32 = 44.0;
 pub(crate) const RIGHT:f32 = 373.0;
 pub(crate) const FOOTER_Y:f32 = 150.0;
 pub(crate) fn details_grid(c:&Card,lines:&[(String,String)],color:Color32){
-    c.seg((219.0,65.0),(219.0,134.0),0.8,Color32::from_white_alpha(43));
+    c.section([222.,59.,160.,83.],color,false);
     for (i,(key,value)) in lines.iter().take(3).enumerate(){
         let y=75.0+22.0*i as f32;
         c.circle(233.0,y,2.1,color);
@@ -65,6 +65,7 @@ pub(crate) fn amount(n:f64)->String{
     if !fraction.is_empty(){out.push('.');out.push_str(fraction);}out
 }
 pub(crate) fn summary(c:&Card,label:&str,value:&str,status:&str,lines:&[(String,String)],color:Color32){
+    c.section([35.,59.,181.,83.],color,true);
     details_grid(c,lines,color);
     c.centered_text(LEFT,75.0,label,10.5,W::Regular,theme::GRAY,H::Left);
     let size=if value.chars().count()>10{18.0}else{27.0};

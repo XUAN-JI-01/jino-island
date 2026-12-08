@@ -62,6 +62,7 @@ impl App {
         self.wireless_enter_at.get_or_insert(self.t);
         let count = self.wireless_devices.len();
         if count == 0 {
+            c.section([34.,35.,351.,119.],theme::CYAN,true);
             crate::extras::device_icon(c, DeviceKind::Other, PW / 2. - 18., 51., 36.);
             let heading = if env.bt_ready {
                 crate::tr!("还没有连接的设备", "No connected devices")
@@ -136,6 +137,7 @@ impl App {
             if over {
                 hit.on_hover_text(details_tip(d, meter.linked, self.settings.dabai.wireless_name(&d.id, &d.name)));
             }
+            c.section([left,top-1.,cell,(tile.name.0-top+12.).max(30.)],theme::CYAN,over);
             let card = c.faded(if d.connected { 1. } else { 0.4 });
             meter.ring(
                 &card,
@@ -196,6 +198,8 @@ impl App {
         }
     }
     fn wireless_detail(&self, c: &Card, index: usize, allow_back: bool) -> DetailAction {
+        c.section([34.,36.,143.,129.],theme::CYAN,true);
+        c.section([183.,36.,203.,129.],theme::CYAN,false);
         let d = &self.wireless_devices[index];
         let mut exit = false;
         if allow_back {

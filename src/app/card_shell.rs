@@ -18,9 +18,14 @@ impl App {
         // distinguish navigation from content without stealing pointer events.
         c.fill(4.,2.,width-8.,height,15.,Color32::from_rgba_unmultiplied(66,57,48,if glass {24} else {131}));
         c.stroke(4.,2.,width-8.,height,15.,0.75,Color32::from_rgba_unmultiplied(213,198,174,if glass {33}else{60}));
-        c.fill(10.,32.,width-20.,height-36.,12.,Color32::from_rgba_unmultiplied(12,12,14,if glass {26}else{222}));
-        c.stroke(10.,32.,width-20.,height-36.,12.,0.6,Color32::from_rgba_unmultiplied(214,196,172,23));
-        c.seg((34.,30.),(width-34.,30.),0.65,paint::alpha(color,0.16));
+        c.fill(10.,32.,width-20.,height-36.,12.,Color32::from_rgba_unmultiplied(15,14,14,if glass {20}else{208}));
+        // The shoulder and short centre slot belong to the expanded card's seam.
+        let mid = width / 2.;
+        let edge = Color32::from_rgba_unmultiplied(213,198,174,if glass {42} else {60});
+        c.path(&[(20.,32.),(mid-28.,32.),(mid-24.,34.5),(mid-21.,35.),(mid-16.,35.)],0.7,edge);
+        c.path(&[(mid+16.,35.),(mid+21.,35.),(mid+24.,34.5),(mid+28.,32.),(width-20.,32.)],0.7,edge);
+        c.fill(mid-14.,30.5,28.,5.,2.5,Color32::from_black_alpha(if glass {88} else {210}));
+        c.seg((mid-7.,35.5),(mid+7.,35.5),0.65,paint::alpha(color,0.28));
     }
 
     pub(super) fn shows_hold_open(&self)->bool {

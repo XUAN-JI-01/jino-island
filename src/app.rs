@@ -206,7 +206,7 @@ pub(crate) const UNREAD_SLOT: f32 = 36.0;
 pub enum NotificationSound { Silent, System, Health }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShiftOccasion { Lunch, OffWork, Water, Stand }
+pub enum ShiftOccasion { Lunch, OffWork, Water, Stand, FocusComplete, BreakComplete }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SceneOptions {
@@ -2318,10 +2318,10 @@ impl App {
             BLUETOOTH_PAGE => (crate::tr!("无线", "Wireless "), crate::tr!("设备", "Devices"), theme::CYAN),
             _ => (crate::tr!("Jino的小岛", "Jino的小岛 "), crate::tr!("设置", "Settings"), theme::WHITE),
         };
-        let wa = c.text(15.0, base, a, size::TITLE, W::Bold, theme::WHITE, H::Left);
-        if !b.is_empty() {
-            c.text(15.0 + wa + 1.5, base, b, size::TITLE, W::Bold, col, H::Left);
-        }
+        let key = self.tab_icon(&crate::dabai::Tab::Page(page));
+        crate::desk_ui::icon(c, key, 14., 12., 13., col);
+        let title = c.fit(&format!("{a}{b}"), 12., W::Semibold, 76.);
+        c.text(32., base, &title, 12., W::Semibold, theme::WHITE, H::Left);
     }
 
 

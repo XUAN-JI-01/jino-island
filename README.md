@@ -1,12 +1,20 @@
 # Jino的小岛
 
-**V1.1 正式版 · Windows 10 / 11 x64 · 作者 XUAN-JI**
+**V1.1.1 正式版 · Windows 10 / 11 x64 · 作者 XUAN-JI**
 
 Jino 是住在桌面边缘的像素伙伴，两只眼睛由独立的方形 LED 点组成。平时收成一条灵动条，悬停后依次展开灵动胶囊与灵动卡片。可以在这里扫一眼歌词、消息、AI 会话和余额，也可以启动专注计时或桌面上的常用软件。
 
-[下载 Windows EXE](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.1.0/Jino-Island-v1.1-windows-x64-Setup.exe) · [便携 ZIP 与完整发布说明](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.1.0)
+[下载 Windows EXE](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.1.1/Jino-Island-v1.1.1-windows-x64-Setup.exe) · [便携 ZIP 与完整发布说明](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.1.1)
 
-## V1.1 新版首页
+## V1.1.1 卡片与专注提醒
+
+专注卡把倒计时放进进度环，音乐卡把曲目和播放状态放在封面旁，待办卡把完成量与下一项并排呈现。消息列表直接显示来源、时间和已读状态。工资金额使用统一的数字基线，小数点与千分位在逐位进位时保持原位。
+
+「设置 → 专注」可以开启全屏结束提醒，也可以分别预览专注完成和休息结束的两种画面。完整变化与安装方法见 [V1.1.1 发布说明](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.1.1)。
+
+![同一组演示数据的卡片改版前后对照](docs/images/v1.1.1-cards.png)
+
+## 可自定义的首页
 
 悬停 Jino 或灵动条空白处进入概览。天气、待办、专注和音乐默认显示，可在「设置 → 主页 → 首页板块与排序」调整。拖动每张模块卡片或 Jino 时钟的右下角可以调节宽高，松手保存。内容向左右排布，空间不足时分页。天气支持逐小时和七日切换，无线设备可设置本机别名。午餐和下班各有六种全屏提醒，喝水和久坐各有三种可选全屏样式。
 

@@ -27,7 +27,7 @@ impl App {
         }
     }
     fn forecast_credit(&self, c: &Card, cmds: &mut Vec<Cmd>) {
-        let footer = WEATHER_H - 10.;
+        let footer = WEATHER_H - 7.;
         let source = self.weather_source.displayed;
         let name = if self.uses_qweather() {
             "QWeather"
@@ -251,12 +251,13 @@ impl App {
     }
     pub(crate) fn page_weather(&mut self, c: &Card, header: &Card, env: &Env, cmds: &mut Vec<Cmd>) {
         self.forecast_refresh_control(header);
-        self.forecast_credit(c, cmds);
         if self.weather.snapshot.is_some() {
             self.forecast_layers(c, env);
         } else {
+            c.section([30.,34.,359.,119.],theme::CYAN,true);
             self.weather_empty(c);
         }
+        self.forecast_credit(c, cmds);
         self.place_menu(c);
     }
 }

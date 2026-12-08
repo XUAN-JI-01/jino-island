@@ -75,9 +75,11 @@ impl Card<'_> {
             let format = &galley.job.sections[glyph.section_index as usize].format;
             let baseline = origin + glyph.pos.to_vec2();
             let rolling = glyph.chr.is_ascii_digit() && prior != Some(glyph.chr);
-            let upper = origin.y + galley.mesh_bounds.top().min(row.rect.top());
-            let lower = origin.y + galley.mesh_bounds.bottom().max(row.rect.bottom());
-            let height = (lower - upper).max(1.);
+            let bounds = self.painter.clip_rect();
+            let upper = (origin.y + galley.mesh_bounds.top().min(row.rect.top())).max(bounds.top());
+            let lower = (origin.y + galley.mesh_bounds.bottom().max(row.rect.bottom())).min(bounds.bottom());
+            if lower <= upper { continue; }
+            let height = lower - upper;
             let clip = Rect::from_min_max(egui::pos2(self.painter.clip_rect().left(), upper),
                                           egui::pos2(self.painter.clip_rect().right(), lower));
             let painter = self.painter.with_clip_rect(clip);

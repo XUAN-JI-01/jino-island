@@ -62,12 +62,6 @@ impl App {
     pub(super) fn month_grid_panel(&mut self, c: &Card, today: NaiveDate) {
         let active = self.calendar.view.day;
         let month = self.calendar.view.month;
-        c.seg(
-            (178., 40.),
-            (178., 202.),
-            0.7,
-            Color32::from_white_alpha(36),
-        );
         let label = active
             .format(crate::tr!("%-m月%-d日", "%b %-d"))
             .to_string();

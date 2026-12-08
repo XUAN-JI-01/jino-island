@@ -241,6 +241,12 @@ impl App {
         let order = self.todos.display_order(&env.today);
         let count = order.len();
         let (done, total) = self.todos.progress(&env.today);
+        c.section([32.,31.,157.,62.],theme::GREEN,true);
+        c.section([34.,96.,156.,29.],theme::GREEN,false);
+        if total > 0 {
+            c.fill(42.,83.,131.,3.,1.5,theme::TRACK);
+            if done > 0 { c.fill(42.,83.,131.*done as f32/total as f32,3.,1.5,theme::GREEN); }
+        }
         let counter = c.scaled(60., 50., 1. + 0.25 * self.todo_pop.pos.abs().min(0.4));
         let width = counter.text(
             42.,
@@ -259,15 +265,21 @@ impl App {
             42. + width,
             61.,
             &format!("/{total}"),
-            size::HERO,
-            W::Bold,
-            theme::WHITE,
+            17.,
+            W::Regular,
+            theme::GRAY,
             H::Left,
         );
+        let upcoming = order.iter().map(|&i| &self.todos.items[i])
+            .find(|item| item.scheduled_on(&env.today) && !item.done_for(&env.today));
+        let caption = upcoming.map_or_else(|| {
+            if total == 0 { crate::tr!("今天没有待办", "Nothing due today").to_owned() }
+            else { crate::tr!("今日清单已完成", "All done today").to_owned() }
+        }, |item| crate::tr!("下一项 · {}", "Next · {}";item.text));
         c.text(
             42.,
-            78.,
-            crate::tr!("已完成", "Done"),
+            77.,
+            &c.fit(&caption, size::SMALL, W::Regular, 135.),
             size::SMALL,
             W::Regular,
             theme::GRAY,
@@ -309,7 +321,7 @@ impl App {
         if glass {
             paint::glass_chip(c, 196., 31., 181., 93., 12., 0.05);
         } else {
-            c.fill(196., 31., 181., 93., 12., theme::CARD);
+            c.section([196.,31.,181.,93.],theme::GREEN,false);
         }
         let mut action = None;
         if count == 0 && !draft {

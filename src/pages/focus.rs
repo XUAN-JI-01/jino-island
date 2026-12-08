@@ -1,34 +1,16 @@
 use super::*;
-fn countdown_dial(c: &Card, time: f64, progress: f32, active: f32, rest: bool, running: bool) {
-    const CENTER: (f32, f32) = (79., 74.);
-    const R: f32 = 32.;
-    let (high, _low, track) = if rest {
-        (
-            theme::SOFT_GREEN,
-            mix(theme::SOFT_GREEN, Color32::BLACK, 0.2),
-            mix(theme::CARD, theme::SOFT_GREEN, 0.18),
-        )
-    } else {
-        (theme::RED_TOP, theme::RED, Color32::from_rgb(58, 22, 26))
-    };
-    let (x, y) = CENTER;
-    let coverage=progress.clamp(0.,1.);
-    paint::instrument_arc(c,(x,y),R,4.,-TAU/4.,TAU,coverage,32,track,high);
-    if rest {
-        let spin = if running && crate::bar_layout::animations_enabled() {
-            time as f32
-        } else {
-            0.
-        };
-        crate::focus_bar::tea(&c.scaled(x, y, 2.2), x, y, coverage, spin);
-    } else {
-        let spin = if running {
-            (time as f32 * 1.2) % TAU
-        } else {
-            0.
-        };
-        paint::stopwatch(c, x, y + 0.5, 15.5, spin * active, theme::WHITE);
+fn countdown_dial(c: &Card, remaining: f32, total: f32, ink: Color32) {
+    let (x,y,r) = (88.,79.,36.);
+    let start = TAU * 0.365;
+    let sweep = TAU * 0.77;
+    let elapsed = (1. - remaining / total.max(1.)).clamp(0.,1.);
+    c.arc(x,y,r,start,start+sweep,4.,mix(theme::TRACK,ink,0.20));
+    if elapsed > 0. {
+        c.arc(x,y,r,start,start+sweep*elapsed,6.5,paint::alpha(ink,0.13));
+        c.arc(x,y,r,start,start+sweep*elapsed,3.8,ink);
     }
+    c.centered_text(x,y-1.,&mmss(f64::from(remaining.ceil())),20.,W::Bold,theme::WHITE,H::Center);
+    c.centered_text(x,y+17.,crate::tr!("剩余","Left"),9.,W::Regular,theme::GRAY,H::Center);
 }
 impl App {
     pub(crate) fn page_focus(&mut self, c: &Card, header: &Card, _env: &Env) {
@@ -51,36 +33,24 @@ impl App {
         let active =
             c.ui.ctx()
                 .animate_bool_with_time(egui::Id::new("pomo-run"), self.pomo.running, 0.3);
-        countdown_dial(
-            c,
-            self.t,
-            self.ring_shown.pos,
-            active,
-            rest,
-            self.pomo.running,
-        );
-        c.text(
-            264.,
-            61.,
-            &mmss(f64::from(self.pomo.remaining.ceil())),
-            size::HERO + 1.,
-            W::Bold,
-            if rest {
-                theme::SOFT_GREEN
-            } else {
-                theme::WHITE
-            },
-            H::Center,
-        );
-        c.text(
-            264.,
-            79.,
-            self.pomo.phase.label(),
-            size::SMALL,
-            W::Regular,
-            theme::GRAY,
-            H::Center,
-        );
+        let ink = if rest { theme::SOFT_GREEN } else { theme::RED_TOP };
+        let total = self.phase_secs(self.pomo.phase);
+        c.section([31.,31.,114.,96.], ink, true);
+        c.section([151.,31.,231.,57.], ink, false);
+        c.section([142.,90.,245.,34.], ink, false);
+        countdown_dial(c,self.pomo.remaining,total,ink);
+        let status = if self.pomo.running { crate::tr!("计时中","Running") }
+            else if self.pomo.remaining < total { crate::tr!("已暂停","Paused") }
+            else { crate::tr!("待开始","Ready") };
+        let elapsed = (total - self.pomo.remaining).max(0.);
+        c.text(162.,48.,self.pomo.phase.label(),13.,W::Semibold,theme::WHITE,H::Left);
+        c.text(162.,66.,&crate::tr!("已用 {} / {} 分钟","{} / {} min elapsed";(elapsed/60.).floor() as u32,(total/60.).round() as u32),10.,W::Regular,theme::GRAY,H::Left);
+        let status_width = c.text_w(status,9.,W::Semibold)+13.;
+        c.fill(308.-status_width,37.,status_width,14.,7.,paint::alpha(ink,0.15));
+        c.centered_text(308.-status_width/2.,44.,status,9.,W::Semibold,ink,H::Center);
+        c.fill(162.,75.,204.,3.,1.5,theme::TRACK);
+        let fraction = (elapsed/total.max(1.)).clamp(0.,1.);
+        if fraction>0. { c.fill(162.,75.,204.*fraction,3.,1.5,ink); }
         let reset = c.hit(317., 38., 24., 24., "f-reset");
         let (hover, press) = c.hover_t(&reset);
         let dial = c.scaled(329., 50., 1. - 0.1 * press);

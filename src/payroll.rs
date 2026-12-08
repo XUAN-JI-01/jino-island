@@ -110,13 +110,17 @@ struct Summary {
 }
 fn money_cells(c:&Card, key:&str, mut right:f32, cy:f32, text:&str, size:f32) {
     let digit=crate::paint::numeric_width(c.ui.ctx(),"0",size,W::Semibold);
+    let reference = c.galley("0123456789", size, W::Semibold, theme::WHITE);
+    let height = reference.mesh_bounds.height() / c.s + 1. / (c.s * c.ui.ctx().pixels_per_point());
     for (place,ch) in text.bytes().rev().enumerate() {
         let buf=[ch];
         let label=std::str::from_utf8(&buf).unwrap_or("");
         let step=if ch.is_ascii_digit(){digit}else{c.text_w(label,size,W::Semibold)};
         let center=right-step/2.;
-        if ch.is_ascii_digit() {c.rolling((key,place)).centered_text(center,cy,label,size,W::Semibold,theme::WHITE,H::Center);}
-        else {c.centered_text(center,cy,label,size,W::Semibold,theme::WHITE,H::Center);}
+        let cell = if ch.is_ascii_digit() {
+            c.clipped(right-step-1., cy-height*0.5, step+2., height).rolling((key, place))
+        } else { c.clone() };
+        cell.tabular_text(center, cy, label, size, W::Semibold, theme::WHITE, H::Center);
         right-=step;
     }
 }
@@ -329,12 +333,12 @@ impl AmountRoll {
             let old=self.previous.as_bytes().len().checked_sub(self.current.len()-i).and_then(|index|self.previous.as_bytes().get(index)).map(|b|*b as char);
             let center=x+step/2.0;
             if digit {c.fill(x+0.5,cy-size*0.61,step-1.0,size*1.22,4.0,Color32::from_white_alpha(12));}
-            if !digit {c.text(center,cy+size*0.33,&ch.to_string(),size,W::Semibold,ink,H::Center);x+=step;continue;}
+            if !digit {c.tabular_text(center,cy,&ch.to_string(),size,W::Semibold,ink,H::Center);x+=step;continue;}
             if let Some(old)=old.filter(|old|*old!=ch && old.is_ascii_digit() && digit && progress<1.0) {
                 let clipped=c.clipped(x-0.5,cy-size*0.54,step+1.0,size*1.08);
-                clipped.faded(1.0-progress).centered_text(center,cy-size*progress,&old.to_string(),size,W::Semibold,ink,H::Center);
-                clipped.faded(progress).centered_text(center,cy+size*(1.0-progress),&ch.to_string(),size,W::Semibold,ink,H::Center);
-            } else {c.centered_text(center,cy,&ch.to_string(),size,W::Semibold,ink,H::Center);}
+                clipped.faded(1.0-progress).tabular_text(center,cy-size*progress,&old.to_string(),size,W::Semibold,ink,H::Center);
+                clipped.faded(progress).tabular_text(center,cy+size*(1.0-progress),&ch.to_string(),size,W::Semibold,ink,H::Center);
+            } else {c.tabular_text(center,cy,&ch.to_string(),size,W::Semibold,ink,H::Center);}
             x+=step;
         }
         if progress<1.0 {c.ui.ctx().request_repaint_after(Duration::from_millis(16));}
@@ -459,6 +463,9 @@ impl App {
     pub(crate) fn payroll_page(&mut self, c: &Card) {
         let s = &self.payroll.value;
         if !s.summary.is_empty() || s.phase.is_empty() {
+            c.section([33.,35.,351.,61.],ACCENT,true);
+            c.section([33.,102.,351.,38.],ACCENT,false);
+            crate::desk_ui::icon(c,"coins",333.,49.,27.,crate::paint::alpha(ACCENT,0.75));
             c.centered_text(
                 44.0,
                 61.0,
@@ -505,6 +512,10 @@ impl App {
             }
             return;
         }
+        c.section([33.,35.,351.,58.],ACCENT,true);
+        c.section([33.,98.,351.,27.],ACCENT,false);
+        c.section([33.,128.,170.,33.],ACCENT,false);
+        c.section([209.,128.,175.,33.],ACCENT,false);
         let now = Local::now().timestamp();
         let rolling=self.payroll.roll.update(money(s.earned_at(now)),self.t,crate::bar_layout::animations_enabled());
         c.centered_text(44.0,48.0,"今日已赚",11.0,W::Regular,theme::GRAY,H::Left);
@@ -871,6 +882,83 @@ mod tests {
         };
         let decimal=centers("9.99");
         for value in ["10.00","999.99","1,000.00","12,345.67"] {assert!((centers(value)-decimal).abs()<0.01);}
+    }
+
+    #[test]
+    fn salary_digits_and_punctuation_share_a_baseline_in_each_cell() {
+        for scale in [1., 1.25, 1.5, 2.] {
+            let ctx = egui::Context::default();
+            theme::load_fonts(&ctx);
+            ctx.set_pixels_per_point(scale);
+            for value in ["105.35", "105.36", "999.99", "1,000.00"] {
+                let out = ctx.run(Default::default(), |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let card = Card::new(ui, egui::Pos2::ZERO, ui.clip_rect());
+                        money_cells(&card, value, 180., 32., value, 14.);
+                    });
+                });
+                let labels: Vec<_> = out.shapes.iter().filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(t) => Some(t),
+                    _ => None,
+                }).collect();
+                let baseline = |t: &egui::epaint::TextShape| t.pos.y + t.galley.rows[0].glyphs[0].pos.y;
+                let digit = labels.iter().find(|t| t.galley.text().as_bytes()[0].is_ascii_digit()).unwrap();
+                for t in &labels {
+                    assert!((baseline(t)-baseline(digit)).abs()<0.12, "{value} @ {scale}x");
+                }
+                let point = labels.iter().find(|t| t.galley.text()==".").unwrap();
+                assert!(point.visual_bounding_rect().center().y > digit.visual_bounding_rect().center().y + 2.);
+            }
+        }
+    }
+
+    #[test]
+    fn salary_cent_carry_keeps_the_decimal_and_the_other_digits_still() {
+        use egui::{Pos2, Rect, Vec2};
+        let ctx = egui::Context::default();
+        theme::load_fonts(&ctx);
+        let mut raster = crate::preview_raster::Raster::new(720, 160);
+        let mut last_anchors = Vec::new();
+        for (frame,(time,amount)) in [(0., "105.35"),(1., "105.35"),(1.01, "105.36"),(1.08, "105.36"),(1.5, "105.36")].into_iter().enumerate() {
+            let raw = egui::RawInput {
+                time: Some(time), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(180.,40.))),
+                viewports: std::iter::once((egui::ViewportId::ROOT,egui::ViewportInfo { native_pixels_per_point:Some(4.), ..Default::default() })).collect(),
+                ..Default::default()
+            };
+            let out = ctx.run(raw, |ctx| {
+                egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
+                    let c = Card::new(ui, Pos2::ZERO, ui.clip_rect());
+                    money_cells(&c, "earnings", 120., 20., amount, 14.);
+                });
+            });
+            let anchors: Vec<_> = out.shapes.iter().filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(t) => {
+                    let glyph = t.galley.text();
+                    let rect = t.visual_bounding_rect();
+                    // The hundredths cell is the rightmost one and is the only moving cell.
+                    (rect.center().x < 111.).then(|| (glyph.to_owned(), rect))
+                }
+                _ => None,
+            }).collect();
+            if frame == 2 || frame == 3 {
+                let rolling_cells: Vec<_> = out.shapes.iter().filter(|shape| matches!(&shape.shape,
+                    egui::Shape::Text(t) if t.visual_bounding_rect().center().x >= 111.)).collect();
+                assert_eq!(rolling_cells.len(), 2);
+                assert!(rolling_cells.iter().all(|shape| shape.clip_rect.height() < 13.));
+            }
+            if frame == 0 { last_anchors = anchors.clone(); }
+            assert_eq!(anchors,last_anchors);
+            assert!(anchors.iter().any(|(s,_)|s=="."));
+            if let Some(dir) = std::env::var_os("JINO_SALARY_PREVIEW_DIR") {
+                raster.update_textures(&out.textures_delta);
+                raster.buf.fill([0.084,0.091,0.11,1.]);
+                raster.draw(&ctx.tessellate(out.shapes,out.pixels_per_point),out.pixels_per_point);
+                let mut rgba = Vec::new();
+                raster.to_rgba8(&mut rgba);
+                image::save_buffer(std::path::Path::new(&dir).join(format!("salary-{frame}.png")), &rgba, 720,160,image::ColorType::Rgba8).unwrap();
+                raster.free_textures(&out.textures_delta);
+            }
+        }
     }
 
     #[test]

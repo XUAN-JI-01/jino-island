@@ -73,7 +73,7 @@ fn inbox_toolbar(ui: &mut egui::Ui, id: &str, can_read: bool, can_clear: bool, l
 }
 
 fn region(c:&Card,id:impl std::hash::Hash,top:f32,bottom:f32)->egui::Ui{
-    let rect=c.rect(20.0,top,379.0,(bottom-top).max(1.0));
+    let rect=c.rect(28.0,top,363.0,(bottom-top).max(1.0));
     let mut ui=egui::Ui::new(c.ui.ctx().clone(),egui::Id::new(id),egui::UiBuilder::new().max_rect(rect).layer_id(c.painter.layer_id()).style(c.ui.style().clone()));
     ui.set_clip_rect(rect.intersect(c.painter.clip_rect()));ui.set_opacity(c.painter.opacity());
     if !c.live {ui.disable();}
@@ -309,7 +309,8 @@ impl App {
 
     }
     pub(crate) fn desk_more(&mut self,c:&Card){
-        let mut ui=region(c,"desk-all",38.0,190.0);ui.label(heading("全部功能"));ui.add_space(4.0);
+        c.section([18.,38.,383.,139.],ACCENT,false);
+        let mut ui=region(c,"desk-all",43.0,180.0);ui.label(heading("全部功能"));ui.add_space(4.0);
         ScrollArea::vertical().id_salt("desk-feature-grid").show(&mut ui,|ui|{ui.horizontal_wrapped(|ui|{for tab in self.toolbar(false){
             let (name,bytes)=crate::desk_icons::svg(self.tab_icon(&tab));
             let icon=egui::Image::from_bytes(format!("bytes://desk-grid/{name}.svg"),bytes).fit_to_exact_size(egui::vec2(14.0,14.0)).tint(self.tab_color(&tab));
@@ -368,6 +369,13 @@ impl App {
         let height=self.desk.height();
         if self.desk.connections.is_none(){self.desk.detect_connections();}
         let connections=self.desk.connections.clone().unwrap_or_default();
+        let reading = self.desk.setup || self.desk.composer.is_some() || self.desk.reply_selected.is_some();
+        if reading {
+            c.section([18.,37.,383.,height-49.],ACCENT,true);
+        } else {
+            c.section([18.,36.,383.,50.],ACCENT,true);
+            c.section([18.,91.,383.,height-104.],ACCENT,false);
+        }
         if self.desk.setup{
             let mut ui=region(c,"desk-setup",38.0,height-10.0);
             ui.horizontal(|ui|{
@@ -405,7 +413,7 @@ impl App {
             });
             return;
         }
-        let mut ui=region(c,"desk-agent",38.0,height-8.0);
+        let mut ui=region(c,"desk-agent",41.0,height-11.0);
         if self.desk.approvals.is_empty(){
             if let Some(composer)=self.desk.composer.as_mut() {
                 let agent=composer.agent;
@@ -529,8 +537,7 @@ impl App {
             if !self.desk.approvals.is_empty() {return;}
             let detected:Vec<_>=connections.iter().filter(|(a,s)|s.connectable()&&self.settings.dabai.enabled(*a)).map(|(a,_)|a.name()).collect();
             let configured=connections.iter().any(|(a,s)|*s==Connection::Configured&&self.settings.dabai.enabled(*a));
-            ui.separator();
-            ui.add_space(5.0);
+            ui.add_space((c.pos(0.,98.).y-ui.next_widget_position().y).max(3.));
             if !detected.is_empty(){
                 ui.label(heading("连接你的 AI 工具"));
                 wrap(&mut ui,&format!("已检测到 {}",detected.join("、")),11.5,theme::GRAY);
@@ -602,7 +609,13 @@ impl App {
     }
     pub(crate) fn draw_messages(&mut self,c:&Card,cmds:&mut Vec<Cmd>){
         let h=self.desk.height();
-        let mut ui=region(c,"desk-inbox",36.0,h-8.0);
+        if self.desk.selected.is_some() {
+            c.section([18.,37.,383.,h-49.],ACCENT,true);
+        } else {
+            c.section([18.,37.,383.,29.],ACCENT,false);
+            c.section([18.,71.,383.,h-83.],ACCENT,true);
+        }
+        let mut ui=region(c,"desk-inbox",40.0,h-11.0);
         if let Some(msg)=self.desk.inbox.iter().find(|m|Some(m.id)==self.desk.selected).cloned(){
             let mut open=false;
             ui.horizontal(|ui|{
@@ -682,7 +695,7 @@ impl App {
         let has_rows=self.desk.inbox.iter().any(matches);
         if filter.as_deref()==Some("邮件") && chip(&mut ui,"打开收件箱",false).clicked(){self.show_page(5);}
         if !has_rows{
-            ui.add_space(5.);
+            ui.add_space(9.);
             ui.label(heading(if let Some(name)=&filter{format!("{name}暂无新消息")}else{"尚无新消息".into()}));
             if chip(&mut ui,"通知设置",false).clicked(){self.settings_tab=6;self.open_settings();}
             return;
@@ -691,15 +704,22 @@ impl App {
         let mut launch=None;
         ScrollArea::vertical().id_salt("desk-inbox-list").show(&mut ui,|ui|{
             for m in self.desk.inbox.iter().filter(|m|matches(m)){
-                let card=egui::Frame::new().fill(Color32::from_white_alpha(14)).corner_radius(8.0).inner_margin(egui::Margin::symmetric(9,5)).show(ui,|ui|{
+                let card=egui::Frame::new().inner_margin(egui::Margin::symmetric(4,5)).show(ui,|ui|{
                     ui.set_min_width((ui.available_width()-2.0).max(10.0));
-                    ui.horizontal(|ui|{crate::message_source::glyph(ui,message_source(m),&m.source,17.);
-                        ui.add(egui::Label::new(heading("收到一条新消息")).truncate());
+                    ui.horizontal(|ui|{
+                        crate::message_source::glyph(ui,message_source(m),&m.source,23.);
+                        let width = (ui.available_width()-96.).clamp(30.,175.);
+                        ui.allocate_ui_with_layout(egui::vec2(width,29.), egui::Layout::top_down(egui::Align::Min), |ui| {
+                            ui.spacing_mut().item_spacing.y = 0.;
+                            ui.add(egui::Label::new(heading(&m.source)).truncate());
+                            ui.label(small(if m.unread { "未读" } else { "已读" }, if m.unread { ACCENT } else { theme::DIM }));
+                        });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
                             if chip(ui,"详情",false).on_hover_text("查看这条提醒").clicked(){clicked=Some(m.id);}
                             ui.label(small(&m.time,theme::DIM));
                         });});
                 });
+                ui.painter().hline(card.response.rect.x_range(), card.response.rect.bottom(), egui::Stroke::new(0.5, theme::DIM.gamma_multiply(0.35)));
                 let mut body=card.response.rect;body.set_right(body.right()-42.0);
                 if ui.interact(body,ui.id().with(("message",m.id)),egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked(){launch=Some(m.clone());}
             }

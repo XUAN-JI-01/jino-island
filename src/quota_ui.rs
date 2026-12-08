@@ -312,6 +312,8 @@ impl App {
             .map_or(crate::jimeng::BRAND,|a|accent_colors(&self.quota.config,a)[0])
     }
     pub(crate) fn page_quota(&mut self,c:&Card,header:&Card){
+        let accent = self.quota_page_tint();
+        c.section([32.,147.,355.,23.],accent,false);
         let page_link = (!self.dabai.jimeng.selected).then(|| self.quota.config.selected_index())
             .flatten().and_then(|i| self.quota.config.accounts[i].official_usage_page());
         if page_link.is_none() {
@@ -391,6 +393,7 @@ impl App {
             return;
         }
         if a.provider==Provider::Codex{
+            c.section([34.,61.,183.,81.],colors[0],true);
             let windows=snapshot.map(Snapshot::rings).unwrap_or_default();
             let inks=colors;
             codex_rings(c,76.0,100.0,64.0,&windows,inks);
@@ -433,7 +436,8 @@ impl App {
             }
             return;
         }
-        c.seg((264.0,66.0),(264.0,148.0),0.7,Color32::from_white_alpha(40));
+        c.section([32.,61.,223.,82.],colors[0],true);
+        c.section([262.,61.,120.,82.],colors[1],false);
         if a.provider.api_key() || a.provider == Provider::Antigravity {
             let antigravity=a.provider==Provider::Antigravity;
             let label=match snapshot.map(|s|s.plan.as_str()).filter(|s|!s.is_empty()){Some(plan)=>format!("{} · {plan}",a.provider.display_name()),None=>a.provider.display_name().into()};

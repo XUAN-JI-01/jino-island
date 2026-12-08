@@ -206,6 +206,20 @@ impl App {
                 );
             })
         });
+        use crate::app::ShiftOccasion;
+        let mut preview = None;
+        let before = self.settings.dabai.scenes.focus_fullscreen;
+        ui.add_enabled_ui(enabled, |ui| settings_card(ui, |ui| {
+            setting_row(ui, crate::tr!("计时结束时全屏提醒","Full-screen timer reminders"),
+                crate::tr!("专注完成后提示休息，休息结束后提示返回。","Shown when a focus or break interval finishes."),
+                &mut self.settings.dabai.scenes.focus_fullscreen);
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(crate::tr!("预览专注完成","Preview focus completion")).clicked() { preview = Some(ShiftOccasion::FocusComplete); }
+                if ui.button(crate::tr!("预览休息结束","Preview break completion")).clicked() { preview = Some(ShiftOccasion::BreakComplete); }
+            });
+        }));
+        if before != self.settings.dabai.scenes.focus_fullscreen { self.settings.save(); }
+        if let Some(kind) = preview { self.queue_shift_scene(ui.ctx(), kind, true); }
     }
     pub(super) fn health_preferences(&mut self, ui: &mut Ui) {
         let enabled = self.settings_feature_header(

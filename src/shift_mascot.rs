@@ -40,6 +40,8 @@ pub(crate) fn draw(
     let face = match (scene,reaction>0.1) {
         (ShiftOccasion::Lunch,true)=>4, (ShiftOccasion::Lunch,false)=>60,
         (ShiftOccasion::OffWork,true)=>22, (ShiftOccasion::OffWork,false)=>61,
+        (ShiftOccasion::FocusComplete,true)=>22, (ShiftOccasion::FocusComplete,false)=>66,
+        (ShiftOccasion::BreakComplete,true)=>1, (ShiftOccasion::BreakComplete,false)=>62,
         (ShiftOccasion::Water,true)=>66, (ShiftOccasion::Water,false)=>58,
         (ShiftOccasion::Stand,true)=>1, (ShiftOccasion::Stand,false)=>59,
     };

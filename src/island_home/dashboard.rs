@@ -37,7 +37,7 @@ impl App {
             layout.tiles.iter().find(|tile| tile.id == id).map(|tile| tile.page)
         }).unwrap_or(self.dabai.home.widgets_page).min(page_count - 1);
         self.dabai.home.widgets_page = current;
-        c.fill(left, 37., face_w, face_h, 10., theme::CARD);
+        c.section([left,37.,face_w,face_h],self.tab_color(&Tab::Home),true);
         let eye_height = face_h - 35.;
         let scale = (eye_height / 104.).min(face_w / 220.).min(0.60);
         let portrait = c.clipped(left, 37., face_w, eye_height)
@@ -59,13 +59,27 @@ impl App {
             hit.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::Button,c.live,title));
             let (over,push)=c.hover_t(&hit);
             let tile=c.scaled(x+w*0.5,y+h*0.5,1.-push*0.025);
-            tile.fill(x,y,w,h,10.,theme::CARD);
+            tile.section([x,y,w,h],self.tab_color(&tab),over>0.4);
             if over>0.001 {tile.fill(x,y,w,h,10.,crate::paint::alpha(self.tab_color(&tab),over*0.085));}
             let top=y+(h-32.)*0.5;
             crate::desk_ui::icon(&tile,self.tab_icon(&tab),x+10.,top+1.,13.,self.tab_color(&tab));
             tile.text(x+29.,top+12.,title,10.,W::Regular,theme::GRAY,H::Left);
             let fitted=tile.fit(&value,12.,W::Semibold,w-18.);
             tile.text(x+9.,top+29.,&fitted,12.,W::Semibold,theme::WHITE,H::Left);
+            if h >= 43. {
+                let fraction = match page {
+                    WATER_PAGE => Some(self.water.percent() as f32 / 100.),
+                    MUSIC_PAGE if self.media.has_timeline() && self.media.duration > 0. => Some((self.media.position / self.media.duration) as f32),
+                    TODO_PAGE => { let (done,total) = self.todos.progress(&env.today); (total > 0).then(|| done as f32 / total as f32) }
+                    PERFORMANCE_PAGE => self.performance.latest.cpu.map(|cpu| cpu as f32 / 100.),
+                    _ => None,
+                };
+                if let Some(fraction) = fraction {
+                    let width = w - 27.;
+                    tile.fill(x+9., y+h-5., width, 2., 1., theme::TRACK);
+                    if fraction > 0. { tile.fill(x+9., y+h-5., width*fraction.min(1.), 2., 1., self.tab_color(&tab)); }
+                }
+            }
             if fitted!=value {hit.clone().on_hover_text(&value);}
             self.resize_home_tile(c, page, x, y, entry.size);
             if hit.clicked(){self.choose_tab(&tab);}

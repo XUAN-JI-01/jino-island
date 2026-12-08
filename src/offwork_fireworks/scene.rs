@@ -225,6 +225,8 @@ impl Backdrop {
         if reaction > 0.01 {
             let center = self.frame.point(0.56, 0.43);
             let color = match self.scene {
+                ShiftOccasion::FocusComplete => [252,199,122],
+                ShiftOccasion::BreakComplete => [133,227,192],
                 ShiftOccasion::Water => [122,222,232],
                 ShiftOccasion::Stand => [255,201,124],
                 ShiftOccasion::Lunch => [151, 96, 56],
@@ -260,6 +262,8 @@ fn prepare(canvas: &mut Surface, scene: ShiftOccasion, style:u8) {
     let h = canvas.h as f32;
     let (top, bottom) = match scene {
         ShiftOccasion::OffWork => ([11, 17, 35], [29, 37, 58]),
+        ShiftOccasion::FocusComplete => ([41,30,34], [86,55,35]),
+        ShiftOccasion::BreakComplete => ([18,40,42], [35,78,70]),
         ShiftOccasion::Water => ([13,43,62], [32,94,112]),
         ShiftOccasion::Stand => ([47,38,67], [117,74,74]),
         ShiftOccasion::Lunch => [
@@ -304,6 +308,10 @@ fn prepare(canvas: &mut Surface, scene: ShiftOccasion, style:u8) {
                 [3, 8, 19],
                 0.86,
             );
+        }
+        ShiftOccasion::FocusComplete | ShiftOccasion::BreakComplete => {
+            let glow = if scene == ShiftOccasion::FocusComplete { [175,111,64] } else { [62,149,122] };
+            canvas.glow(canvas.point(0.48,0.65),w*0.65,h*0.74,glow,0.55);
         }
         ShiftOccasion::Water | ShiftOccasion::Stand => {
             let ink = if scene==ShiftOccasion::Water { [38,137,150] } else { [181,104,82] };
@@ -410,6 +418,25 @@ fn motifs(c: &mut Surface, kind: ShiftOccasion, style:u8, t:f32) {
                 c.glow(p,h*0.066,h*0.044,[254,243,210],1.);
                 c.ring(p,h*0.065,0.65,2.2,ink,0.88);
                 c.ring(pt(0.,0.055),h*0.085,0.16,1.6,ink,0.5);
+            }
+            (ShiftOccasion::FocusComplete,_) => {
+                // A finished clock with a check at its centre.
+                let ink = [252,200,135];
+                c.ring(p,h*0.082,1.,2.,ink,0.8);
+                for i in 0..12 {
+                    let a = i as f32 * TAU / 12.;
+                    c.stroke(pt(0.070*a.cos(),0.070*a.sin()),pt(0.077*a.cos(),0.077*a.sin()),1.5,ink,0.72);
+                }
+                c.stroke(pt(-0.035,0.),pt(-0.009,0.025),2.8,ink,0.96);
+                c.stroke(pt(-0.009,0.025),pt(0.045,-0.032),2.8,ink,0.96);
+            }
+            (ShiftOccasion::BreakComplete,_) => {
+                let ink = [153,233,205];
+                let breath = 0.083 + 0.007*phase.sin();
+                c.ring(p,h*breath,1.,1.8,ink,0.6);
+                c.stroke(pt(-0.019,-0.033),pt(0.033,0.),2.8,ink,0.93);
+                c.stroke(pt(0.033,0.),pt(-0.019,0.033),2.8,ink,0.93);
+                c.stroke(pt(-0.019,0.033),pt(-0.019,-0.033),2.8,ink,0.93);
             }
             (ShiftOccasion::Water,0) => for n in 0..4 {
                 let a=(phase*0.25+n as f32/4.).fract();
@@ -558,7 +585,7 @@ mod tests {
     #[test]
     fn all_reminder_styles_render_distinct_frames() {
         use std::{collections::HashSet,hash::{DefaultHasher,Hasher,Hash}};
-        for (kind,count) in [(ShiftOccasion::OffWork,6),(ShiftOccasion::Lunch,6),(ShiftOccasion::Water,3),(ShiftOccasion::Stand,3)] {
+        for (kind,count) in [(ShiftOccasion::OffWork,6),(ShiftOccasion::Lunch,6),(ShiftOccasion::Water,3),(ShiftOccasion::Stand,3),(ShiftOccasion::FocusComplete,1),(ShiftOccasion::BreakComplete,1)] {
             let mut seen=HashSet::new();
             for style in 0..count {
                 let mut art=Backdrop::styled(480,270,kind,style).unwrap();

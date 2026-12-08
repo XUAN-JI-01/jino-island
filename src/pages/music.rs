@@ -23,6 +23,14 @@ impl App {
     pub(crate) fn page_music(&mut self, c: &Card, _env: &Env, commands: &mut Vec<Cmd>) {
         let track = !self.media.title.is_empty();
         let lyrics = track && self.show_lyrics && !self.music_lyrics_limited();
+        let accent = Color32::from_rgb(232,122,162);
+        if lyrics {
+            c.section([30.,31.,197.,76.],accent,true);
+            c.section([233.,31.,155.,76.],accent,false);
+        } else {
+            c.section([30.,31.,358.,51.],accent,true);
+        }
+        c.section([30.,if lyrics {109.} else {84.},358.,if lyrics {24.} else {49.}],accent,false);
         self.track_header(c, track, lyrics);
         if lyrics {
             self.lyric_column(c);
@@ -38,7 +46,7 @@ impl App {
         }
     }
     fn track_header(&self, c: &Card, has: bool, lyrics: bool) {
-        let (y, side) = if lyrics { (23., 44.) } else { (13., 62.) };
+        let (y, side) = if lyrics { (36., 39.) } else { (36., 40.) };
         if let Some((art, texture)) = &self.music_artwork {
             let [w, h] = art.size;
             let square = w.min(h) as f32;
@@ -64,28 +72,39 @@ impl App {
                 Color32::from_white_alpha(235),
             );
         } else {
-            c.fill(44., 13., 62., 62., 13., Color32::from_rgb(25, 25, 27));
-            paint::note(c, 75., 44., 26., Color32::from_rgb(110, 110, 114));
+            paint::note(c, 65., 56., 23., Color32::from_rgb(227, 128, 166));
         }
         if !has {
             c.text(
-                121.,
-                47.,
+                96.,
+                54.,
                 crate::tr!("暂无音乐", "No music playing"),
-                14.,
+                17.,
                 W::Bold,
                 theme::WHITE,
                 H::Left,
             );
+            c.text(96., 73., crate::tr!("在音乐播放器中播放一首歌", "Play a song in your music app"), size::SMALL, W::Regular, theme::GRAY, H::Left);
             return;
+        }
+        if !lyrics {
+            let tint = Color32::from_rgb(228, 129, 164);
+            c.circle(98., 40., 1.7, tint);
+            let state = if self.media.playing { crate::tr!("正在播放", "Playing") } else { crate::tr!("已暂停", "Paused") };
+            c.text(104., 43., state, size::TINY, W::Semibold, tint, H::Left);
+            if self.media.duration > 0. && self.media.has_timeline() {
+                let percent = (self.media.position / self.media.duration).clamp(0., 1.) * 100.;
+                c.text(374., 57., &format!("{percent:.0}%"), 19., W::Semibold, tint, H::Right);
+                c.text(374., 73., crate::tr!("已播放", "Played"), size::TINY, W::Regular, theme::GRAY, H::Right);
+            }
         }
         if self.glassy() {
             c.stroke(44., y, side, side, 10., 1.2, Color32::from_white_alpha(70));
         }
         let (x, room, title, artist, font) = if lyrics {
-            (99., 123., 41., 57., 12.)
+            (93., 128., 53., 69., 12.)
         } else {
-            (121., 220., 53., 67., 14.)
+            (96., if self.media.has_timeline() { 215. } else { 269. }, 61., 76., 15.)
         };
         for (s, baseline, sz, weight, ink) in [
             (&self.media.title, title, font, W::Bold, theme::WHITE),
@@ -511,7 +530,6 @@ impl App {
         }
     }
     fn lyric_column(&mut self, c: &Card) {
-        c.seg((233., 32.), (233., 98.), 1., Color32::from_gray(35));
         let face = c.clipped(243., 28., 136., 74.);
         let Some(lyrics) = self.ly.lyrics.as_ref() else {
             let status = if self.ly.loading {

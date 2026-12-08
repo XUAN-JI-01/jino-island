@@ -2414,6 +2414,34 @@ fn focus_strip_fill_tracks_elapsed_time_pause_and_reset() {
 }
 
 #[test]
+fn focus_fullscreen_follows_phase_completion_and_preserves_previous_preferences() {
+    use crate::app::{Cmd,Phase,ShiftOccasion};
+    let _g = ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h = H::new();
+    assert!(!h.app.settings.dabai.scenes.focus_fullscreen);
+    let original = serde_json::json!({"selected":[2,3,1,2],"next":[1,2,2,0],"health_fullscreen":[true,false],"show_wages":false});
+    h.app.settings.dabai.scenes = serde_json::from_value(original.clone()).unwrap();
+    for (phase, enabled, expected) in [(Phase::Focus,false,None),(Phase::Focus,true,Some(ShiftOccasion::FocusComplete)),
+        (Phase::Rest,true,Some(ShiftOccasion::BreakComplete))] {
+        h.app.settings.dabai.scenes.focus_fullscreen = enabled;
+        h.app.pomo.phase = phase;
+        h.app.pomo.remaining = 0.001;
+        h.app.pomo.running = true;
+        h.cmds.clear();
+        for _ in 0..15 { h.frame(vec![]); }
+        let shown = h.cmds.iter().filter_map(|cmd| match cmd {
+            Cmd::ShowShiftScene{occasion,..} => Some(*occasion),
+            _ => None,
+        }).collect::<Vec<_>>();
+        assert_eq!(shown,expected.into_iter().collect::<Vec<_>>());
+        assert!(!h.app.pomo.running);
+        assert!(h.app.pomo.phase != phase);
+    }
+    let saved=serde_json::to_value(&h.app.settings.dabai.scenes).unwrap();
+    for key in ["selected","next","health_fullscreen","show_wages"] { assert_eq!(original[key],saved[key]); }
+}
+
+#[test]
 fn minimal_mode_keeps_focus_running_and_returns_after_notifications(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());let mut h=H::new();
     h.app.settings.minimal=true;h.app.pomo.running=true;h.app.pomo.remaining=120.0;
