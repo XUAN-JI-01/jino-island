@@ -214,17 +214,15 @@ fn qweather_source_card_shows_account_free_quota_separately_from_local_usage(){
 }
 
 #[test]
-fn qweather_data_credit_opens_the_provider_site_in_forecast_and_solar_views(){
+fn qweather_forecast_credit_opens_the_provider_site(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
-    for solar in [false,true]{
-        let mut h=H::new();h.app.settings.pet=false;qweather_data_fixture(&mut h);
-        h.app.show_page(8);h.app.weather.solar_open=solar;h.hover(H::local(300.0,60.0),1.0);
-        assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text()=="QWeather")));
-        assert!(h.app.weather.snapshot.as_ref().is_some_and(|s|s.days.len()==7),"检查署名时必须实际显示和风数据");
-        assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text().starts_with("预报 "))),"预报需标明自己的更新时间");
-        let point=h.ctx.read_response(egui::Id::new(("card",true,"weather-source"))).unwrap().rect.center();
-        h.click(point);assert!(h.cmds.contains(&crate::app::Cmd::OpenUrl("https://www.qweather.com/".into())));assert_eq!(h.app.page(),8);
-    }
+    let mut h=H::new();h.app.settings.pet=false;qweather_data_fixture(&mut h);
+    h.app.show_page(8);h.hover(H::local(300.0,60.0),1.0);
+    assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text()=="QWeather")));
+    assert!(h.app.weather.snapshot.as_ref().is_some_and(|s|s.days.len()==7),"检查署名时必须实际显示和风数据");
+    assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text().starts_with("预报 "))),"预报需标明自己的更新时间");
+    let point=h.ctx.read_response(egui::Id::new(("card",true,"weather-source"))).unwrap().rect.center();
+    h.click(point);assert!(h.cmds.contains(&crate::app::Cmd::OpenUrl("https://www.qweather.com/".into())));assert_eq!(h.app.page(),8);
 }
 
 #[test]

@@ -88,50 +88,10 @@ fn live_overview_at_desktop_scale() {
 
 #[test]
 fn overview_reads_all_five_metrics_without_a_sensor_connection() {
-    use std::time::{Duration, Instant};
     let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut host = H::new();
     host.app.performance.view = Some(View::Overview);
-    let now = Instant::now();
-    let gb = 1024_u64.pow(3);
-    for i in 0..60_u32 {
-        let wave = |phase: f32| ((i as f32 * 0.31 + phase).sin() + 1.0) * 0.5;
-        let mut reading = Reading {
-            cpu: Some(43.0 + wave(0.1) * 36.0),
-            gpu: Some(2.0 + wave(1.7) * 5.0),
-            cpu_mhz: Some(4240.0),
-            memory: Some((
-                ((20.1 + wave(0.3) as f64 * 0.3) * gb as f64) as u64,
-                32 * gb,
-            )),
-            video_memory: Some((6 * gb, 8 * gb)),
-            gpu_name: "GeForce RTX 4060".into(),
-            cores: (0..16).map(|core| wave(core as f32) * 95.0).collect(),
-            disk: [
-                Some(20_000.0 + 44_000.0 * wave(1.0)),
-                Some(200_000.0 + 706_000.0 * wave(2.0)),
-            ],
-            network: [
-                Some(14_000.0 + 18_000.0 * wave(2.6)),
-                Some(20_000.0 + 52_000.0 * wave(3.0)),
-            ],
-            disk_active: Some(1.0),
-            link_speed: Some(1_000_000_000),
-            ..Default::default()
-        };
-        if i == 59 {
-            reading.cpu = Some(76.0);
-            reading.gpu = Some(3.0);
-            reading.memory = Some((20_900 * 1024 * 1024, 32 * gb));
-            reading.disk = [Some(44_700.0), Some(706_000.0)];
-            reading.network = [Some(17_900.0), Some(52_300.0)];
-            host.app.performance.latest = reading.clone();
-        }
-        host.app
-            .performance
-            .history
-            .push_back((now - Duration::from_secs((59 - i).into()), reading));
-    }
+    fill_performance_review(&mut host);
     let bounds = Rect::from_min_size(Pos2::ZERO, egui::vec2(418.0, 275.0));
     let mut raster = crate::preview_raster::Raster::new(836, 550);
     let review = std::env::var_os("DABAI_PERFORMANCE_REVIEW_DIR").map(std::path::PathBuf::from);
@@ -188,5 +148,97 @@ fn overview_reads_all_five_metrics_without_a_sensor_connection() {
             }
         }
         raster.free_textures(&output.textures_delta);
+    }
+}
+
+fn fill_performance_review(host: &mut H) {
+    use std::time::{Duration, Instant};
+    let now = Instant::now();
+    let gb = 1024_u64.pow(3);
+    for i in 0..60_u32 {
+        let wave = |phase: f32| ((i as f32 * 0.31 + phase).sin() + 1.0) * 0.5;
+        let mut reading = Reading {
+            cpu: Some(43.0 + wave(0.1) * 36.0),
+            gpu: Some(2.0 + wave(1.7) * 5.0),
+            cpu_mhz: Some(4240.0),
+            memory: Some((
+                ((20.1 + wave(0.3) as f64 * 0.3) * gb as f64) as u64,
+                32 * gb,
+            )),
+            video_memory: Some((6 * gb, 8 * gb)),
+            gpu_name: "GeForce RTX 4060".into(),
+            memory_cache: Some(8*gb),
+            memory_kernel: Some(gb),
+            cpu_kernel: Some(10.),
+            gpu_engines: vec![("3D", 4.), ("Copy", 1.), ("Video encode", 0.)],
+            shared_memory: Some((gb/2, 16*gb)),
+            by_memory: vec![crate::performance::Process{name:"演示编辑器".into(),memory:gb/2,..Default::default()}],
+            by_cpu: vec![crate::performance::Process{name:"演示编辑器".into(),cpu:7.2,..Default::default()}],
+            cores: (0..16).map(|core| wave(core as f32) * 95.0).collect(),
+            disk: [
+                Some(20_000.0 + 44_000.0 * wave(1.0)),
+                Some(200_000.0 + 706_000.0 * wave(2.0)),
+            ],
+            network: [
+                Some(14_000.0 + 18_000.0 * wave(2.6)),
+                Some(20_000.0 + 52_000.0 * wave(3.0)),
+            ],
+            disk_active: Some(1.0),
+            link_speed: Some(1_000_000_000),
+            ..Default::default()
+        };
+        if i == 59 {
+            reading.cpu = Some(76.0);
+            reading.gpu = Some(3.0);
+            reading.memory = Some((20_900 * 1024 * 1024, 32 * gb));
+            reading.disk = [Some(44_700.0), Some(706_000.0)];
+            reading.network = [Some(17_900.0), Some(52_300.0)];
+            host.app.performance.latest = reading.clone();
+        }
+        host.app
+            .performance
+            .history
+            .push_back((now - Duration::from_secs((59 - i).into()), reading));
+    }
+}
+
+#[test]
+#[ignore = "Render the expanded cards using isolated demonstration data"]
+fn expanded_readings_gallery() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::path::PathBuf::from(std::env::var_os("CAPSULE_DESK_SHOTS").unwrap());
+    let mut raster=feature_raster();
+    for (name,page,view) in [
+        ("performance",crate::app::PERFORMANCE_PAGE,View::Overview),
+        ("cpu",crate::app::PERFORMANCE_PAGE,View::Cpu), ("gpu",crate::app::PERFORMANCE_PAGE,View::Gpu),
+        ("memory",crate::app::PERFORMANCE_PAGE,View::Memory), ("water",2,View::Overview), ("movement",2,View::Overview),
+        ("codex",6,View::Overview)
+    ] {
+        let mut h=H::new();
+        h.app.settings.visible_pages.fill(true);
+        h.app.settings.skin=crate::model::Skin::Classic;
+        h.app.settings.settings_theme=crate::settings_theme::SettingsTheme::Dark;
+        if page==crate::app::PERFORMANCE_PAGE {
+            fill_performance_review(&mut h);
+            h.app.performance.view=Some(view);
+        } else if page==2 {
+            h.app.today = "2026-11-04".into();
+            h.app.water.start_day = h.app.today.clone();
+            h.app.water.hours[7]=250;
+            h.app.water.hours[9]=350;
+            h.app.water.drunk_ml=600;
+            h.app.water.goal_ml=2000;
+            h.app.sit_mode=name=="movement";
+            h.app.settings.sit_remind=false;
+        } else {
+            h.quota_accounts(1);
+            h.app.quota_event(crate::quota::Event{id:"preview-0".into(),result:Ok(crate::quota::Snapshot{
+                windows:vec![crate::quota::Window{label:"本周".into(),remaining:44.,seconds:Some(604800),reset:None,amount:None}],
+                plan:"Plus".into(),at:chrono::Utc::now().timestamp(),..Default::default()
+            })});
+        }
+        h.app.show_page(page);
+        h.app.forced_open_until=100.;
+        shoot_feature(&mut h,&mut raster,&dir,name,80,None,"2026-11-04");
     }
 }

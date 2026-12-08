@@ -40,14 +40,14 @@ fn statistic(c: &Card, index: usize, kind: Measure, value: Option<String>) {
     c.text(x+19.,128.,&c.fit(value.as_deref().unwrap_or("—"),11.,W::Semibold,59.),11.,W::Semibold,theme::WHITE,H::Left);
 }
 
-fn sun_tile(c:&Card, report:&weather::Snapshot, hover:f32, press:f32) {
-    let c=c.shifted(0.,-28.).scaled(333.,119.,1.-0.04*press);
-    let ink=paint::mix(theme::GRAY,SUN,hover);
-    let rise=crate::tr!("日出 {}","Sunrise {}";report.sunrise.as_deref().unwrap_or("--:--"));
-    let set=crate::tr!("日落 {}","Sunset {}";report.sunset.as_deref().unwrap_or("--:--"));
-    c.text(295.,115.,&rise,9.,W::Regular,ink,H::Left);
-    c.text(295.,128.,&set,9.,W::Regular,ink,H::Left);
-    c.path(&[(373.,115.),(377.,119.),(373.,123.)],1.3,ink);
+fn sun_times(c:&Card, report:&weather::Snapshot) {
+    for (x,label,time) in [
+        (272.,crate::tr!("日出","Sunrise"),report.sunrise.as_deref()),
+        (335.,crate::tr!("日落","Sunset"),report.sunset.as_deref()),
+    ] {
+        c.text(x,87.,label,8.5,W::Regular,theme::GRAY,H::Left);
+        c.centered_text(x,96.,time.unwrap_or("—"),11.,W::Semibold,theme::WHITE,H::Left);
+    }
 }
 const DAYS: usize = weather::FORECAST_DAYS;
 fn column(index: usize) -> f32 {
@@ -59,7 +59,10 @@ fn week(c: &Card, days: &[weather::Day]) {
         c.centered_text(209.5,143.,crate::tr!("预报未取得","Forecast unavailable"),11.,W::Regular,theme::GRAY,H::Center);
         return;
     }
-    c.fill(column(0)-24.,115.,48.,47.,7.,Color32::from_white_alpha(12));
+    let low=shown.iter().map(|d|d.low).fold(f32::INFINITY,f32::min);
+    let high=shown.iter().map(|d|d.high).fold(f32::NEG_INFINITY,f32::max);
+    let norm=|v:f32| ((v-low)/(high-low).max(1.)).clamp(0.,1.);
+
     for (i,day) in shown.iter().enumerate() {
         let x=column(i);
         let date=day.date.get(5..10).unwrap_or("--/--").replace('-',"/");
@@ -68,6 +71,12 @@ fn week(c: &Card, days: &[weather::Day]) {
         let wet=day.rain>=20;
         icon(c,x-if wet {10.} else {0.},139.,15.,weather::kind(day.code,true));
         if wet {c.text(x+1.,142.,&format!("{}%",day.rain),8.,W::Regular,RAIN,H::Left);}
+        let rail=x-18.;
+        let left=rail+36.*norm(day.low);
+        let right=rail+36.*norm(day.high);
+        c.seg((rail,164.),(rail+36.,164.),1.,paint::alpha(theme::GRAY,0.25));
+        c.seg((left,164.),(right,164.),2.6,RAIN);
+        c.circle(right,164.,1.8,WARN);
         let range=format!("{:.0}°/{:.0}°",day.high,day.low);
         c.centered_text(x,155.,&range,10.,W::Semibold,theme::WHITE,H::Center);
     }
@@ -93,7 +102,7 @@ fn extremes(c:&Card, report:&weather::Snapshot) {
     }
 }
 
-pub(super) fn paint_forecast(c:&Card, report:&weather::Snapshot, time:f32, hover:f32, press:f32,
+pub(super) fn paint_forecast(c:&Card, report:&weather::Snapshot, time:f32,
                             now:i64, has_hours:bool, show_week:bool) {
     let condition=weather::kind(report.code,report.day);
     c.glow(64.,53.,26.,paint::alpha(tint(condition),0.19));
@@ -106,7 +115,7 @@ pub(super) fn paint_forecast(c:&Card, report:&weather::Snapshot, time:f32, hover
     statistic(c,0,Measure::Feels,report.feels.map(|v|format!("{v:.0}°")));
     statistic(c,1,Measure::Humidity,report.humidity.map(|v|format!("{v}%")));
     statistic(c,2,Measure::Wind,report.wind.map(|v|format!("{v:.0} km/h")));
-    sun_tile(c,report,hover,press);
+    sun_times(c,report);
 
     let hourly=has_hours && !show_week;
     let title=if hourly {crate::tr!("未来几小时","Next few hours")}else{crate::tr!("七日预报","7-day forecast")};
@@ -116,16 +125,31 @@ pub(super) fn paint_forecast(c:&Card, report:&weather::Snapshot, time:f32, hover
         c.text(383.,114.,label,10.,W::Regular,theme::CYAN,H::Right);
     }
     if !hourly {week(c,&report.days);return;}
-    let now_col=std::iter::once((crate::tr!("现在","Now"), report.temp, condition));
-    let cols=report.hours.iter().filter(|h|h.at>now).map(|h|(h.clock.as_str(),h.temp,weather::kind(h.code,h.day)));
-    for (i,(label,temp,symbol)) in now_col.chain(cols).take(7).enumerate() {
+    let slots: Vec<_> = std::iter::once((crate::tr!("现在","Now"),report.temp,condition,now))
+        .chain(report.hours.iter().filter(|h| h.at>now)
+            .map(|h|(h.clock.as_str(),h.temp,weather::kind(h.code,h.day),h.at))).take(7).collect();
+    let lo=slots.iter().map(|s|s.1).fold(f32::INFINITY,f32::min);
+    let hi=slots.iter().map(|s|s.1).fold(f32::NEG_INFINITY,f32::max);
+    let range=(hi-lo).max(3.);
+    let middle=(hi+lo)*0.5;
+    let mut previous=None;
+    for (i,(label,temp,symbol,at)) in slots.into_iter().enumerate() {
         let x=column(i);
-        if i==0 {
-            c.fill(x-23.,117.,46.,45.,8.,Color32::from_rgba_unmultiplied(49,141,220,42));
-            c.stroke(x-23.,117.,46.,45.,8.,0.9,Color32::from_rgb(64,133,189));
+        let y=152.-(temp-middle)/range*15.;
+        c.centered_text(x,123.,label,8.75,W::Regular,if i==0 {theme::WHITE} else {theme::GRAY},H::Center);
+        icon(c,x-11.,136.,12.,symbol);
+        paint_temp(c,x+1.,139.,&temp_text(temp),10.5,W::Semibold,theme::WHITE,H::Left);
+        if let Some((px,py,time))=previous {
+            if at-time <= 5400 {
+                c.poly(&[(px,py),(x,y),(x,163.),(px,163.)],paint::alpha(RAIN,0.16));
+                c.seg((px,py),(x,y),1.65,RAIN);
+            }
         }
-        c.text(x,128.,label,9.,W::Regular,if i==0{theme::WHITE}else{theme::GRAY},H::Center);
-        icon(c,x,140.,17.,symbol);
-        paint_temp(c,x,158.,&temp_text(temp),11.,W::Semibold,theme::WHITE,H::Center);
+        if i==0 {
+            c.seg((x,y+3.),(x,163.),0.8,theme::GRAY);
+            c.circle(x,y,4.,paint::alpha(RAIN,0.28));
+        }
+        c.circle(x,y,if i==0 {2.4} else {1.65}, if i==0 {theme::WHITE} else {RAIN});
+        previous=Some((x,y,at));
     }
 }

@@ -70,7 +70,7 @@ fn available_bracket(c: &Card, share: f32, hover: bool) {
 }
 
 impl App {
-    pub(super) fn memory_detail(&self, c: &Card, time: f64) {
+    pub(super) fn memory_detail(&self, c: &Card, _time: f64) {
         let r = &self.performance.latest;
         let (parts, free) = memory_parts(r);
         let (used, total) = r.memory.unwrap_or_default();
@@ -131,17 +131,17 @@ impl App {
             crate::tr!("内存构成", "Memory breakdown"),
             &note,
         );
-        let energy = r.ram().unwrap_or(0.) / 100.;
-        glass_bar(
-            c,
-            BREAKDOWN,
-            &parts.map(|(_, n, ink)| (ratio(n), ink)),
-            active,
-            energy,
-            time,
-            17,
-            "memory",
-        );
+        let [x, y, width, height] = BREAKDOWN;
+        c.fill(x,y,width,height,2.,alpha(FAINT,0.35));
+        let mut start = x;
+        for (i, (_, bytes, hue)) in parts.iter().copied().enumerate() {
+            let end = (start + width * ratio(bytes)).min(x+width);
+            if end > start {
+                let opacity = if active.is_none_or(|a| a == i) {0.9} else {0.38};
+                c.fill(start,y,(end-start-0.7).max(0.),height,1.5,alpha(hue,opacity));
+            }
+            start=end;
+        }
         let previous = ctx.data_mut(|d| {
             std::mem::replace(
                 d.get_temp_mut_or_default(egui::Id::new("detail-memory-row-active")),
@@ -161,7 +161,7 @@ impl App {
                     if previous { 0.14 } else { 0. },
                 )
             });
-            glass_span(c, BREAKDOWN, from, to, RAM, energy, time, 17);
+            if to > from { c.fill(x+width*from,y,width*(to-from),height,1.5,RAM); }
         }
         available_bracket(c, used_fraction, matches!(selection, Highlight::Available));
         let rows =

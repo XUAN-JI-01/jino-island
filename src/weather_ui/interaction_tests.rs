@@ -75,13 +75,7 @@ fn city_switch_solar_and_attribution_use_the_painted_controls_at_each_scale() {
         assert!(panel
             .commands
             .contains(&Cmd::OpenUrl("https://open-meteo.com/".into())));
-        assert!(!panel.app.weather.solar_open);
-        panel.click("weather-sun-tile");
-        panel.rest();
-        assert!(panel.app.weather.solar_open);
-        panel.click("weather-back");
-        panel.rest();
-        assert!(!panel.app.weather.solar_open);
+        assert!(panel.ctx.read_response(egui::Id::new(("card", true, "weather-sun-tile"))).is_none());
     }
 }
 struct Fixture {

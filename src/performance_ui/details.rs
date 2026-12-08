@@ -46,7 +46,7 @@ fn left_rows(c: &Card, rows: impl IntoIterator<Item = (&'static str, String, Col
             c,
             LEFT,
             SIDE_R,
-            234. + 23. * index as f32,
+            180. + 24. * index as f32,
             label,
             &value,
             hue,
@@ -63,26 +63,38 @@ fn dial(c: &Card, view: View, amount: Option<f32>, text: &str, label: &str) {
             v
         }
     });
-    gauge(c, HERO_X, HERO_Y, HERO_R, 6., shown, view_color(view), true);
-    let font = if text.chars().count() < 5 { 23. } else { 18. };
-    c.centered_text(
-        HERO_X,
-        HERO_Y - 4.,
-        text,
-        font,
-        W::Bold,
-        if amount.is_some() { INK } else { MUTED },
-        H::Center,
-    );
-    c.centered_text(
-        HERO_X,
-        HERO_Y + 15.,
-        label,
-        9.,
-        W::Regular,
-        MUTED,
-        H::Center,
-    );
+    let hue = view_color(view);
+    c.centered_text(LEFT, VIZ_Y - 7., label, 10., W::Semibold, MUTED, H::Left);
+    c.centered_text(LEFT, VIZ_Y + 21., text, if text.len() <= 5 { 29. } else { 22. }, W::Bold, INK, H::Left);
+    let width = SIDE_R - LEFT;
+    let usable = shown.map(|v| v.clamp(0.,100.) / 100.);
+    let ramp = matches!(view, View::Cpu | View::Gpu);
+    let slots = if ramp {10} else {16};
+    let cell = width/slots as f32;
+    let baseline=VIZ_Y+46.;
+    for i in 0..slots {
+        let at=i as f32/slots as f32;
+        let height=if ramp {4.+12.*at} else {7.};
+        let x=LEFT+cell*i as f32;
+        let top=baseline-height;
+        let tint=mix(hue,INK,at*0.23);
+        c.fill(x,top,cell-1.2,height,1.,alpha(tint,0.25));
+        let fill=usable.map_or(0.,|n|((n-at)*slots as f32).clamp(0.,1.));
+        if fill>0. {c.fill(x,top,(cell-1.2)*fill,height,1.,tint);}
+    }
+    if let Some(n)=usable {
+        let x=LEFT+width*n;
+        c.poly(&[(x,baseline+1.),(x-2.4,baseline+4.8),(x+2.4,baseline+4.8)],INK);
+    }
+    if view!=View::Network {
+        c.centered_text(LEFT,baseline+11.,"0",7.25,W::Regular,MUTED,H::Left);
+        c.centered_text(SIDE_R,baseline+11.,"100%",7.25,W::Regular,MUTED,H::Right);
+    }
+}
+
+fn load_track(c: &Card, [x, y, w, h]: [f32;4], fraction: f32, color: Color32) {
+    c.fill(x, y+h/2.-2., w, 4., 2., alpha(color, 0.18));
+    if fraction > 0. { c.fill(x, y+h/2.-2., w*fraction.clamp(0.,1.), 4., 2., color); }
 }
 
 impl App {
@@ -127,16 +139,7 @@ impl App {
         let w = tab_w();
         let accent = view_color(view);
         let sx = LEFT + pos * stride;
-        c.fill(sx, TAB_Y, w, TAB_H, 8., RAISED);
-        c.stroke(
-            sx + 0.5,
-            TAB_Y + 0.5,
-            w - 1.,
-            TAB_H - 1.,
-            8.,
-            1.,
-            alpha(accent, 0.52),
-        );
+        c.fill(sx+3., TAB_Y+TAB_H-1., w-6., 2., 1., accent);
         let r = &self.performance.latest;
         let mut next = None;
         for (i, tab) in View::DETAILS.iter().copied().enumerate() {
@@ -147,16 +150,8 @@ impl App {
             if hit.clicked() && tab != view {
                 next = Some(tab);
             }
-            if strength < 0.99 {
-                c.fill(
-                    x,
-                    TAB_Y,
-                    w,
-                    TAB_H,
-                    8.,
-                    alpha(mix(SURFACE, RAISED, c.hover_t(&hit).0), 1. - strength),
-                );
-            }
+            if i > 0 { c.seg((x-2.,TAB_Y+5.), (x-2.,TAB_Y+TAB_H-6.), 0.6, alpha(INK,0.18)); }
+            if hit.hovered() { c.fill(x+6., TAB_Y+1., w-12., 1., 0.5, alpha(col,0.6)); }
             c.circle(x + 8., TAB_Y + 10., 2., col);
             c.centered_text(
                 x + 14.,
@@ -212,8 +207,9 @@ impl App {
     fn usage_trend(&self, c: &Card, view: View, top: f32, height: f32, peak: Option<f32>) {
         let end = top + height;
         let color = view_color(view);
+        let domain = (peak.unwrap_or(100.).max(series(view)(&self.performance.latest).unwrap_or(0.)).clamp(1.,100.) / 10.).ceil() * 10.;
         let note = peak
-            .map(|n| crate::tr!("峰值 {n:.0}%","Peak {n:.0}%";))
+            .map(|n| crate::tr!("量程 {domain:.0}% · 峰值 {n:.0}%","Scale {domain:.0}% · Peak {n:.0}%";))
             .unwrap_or_default();
         caption(c, top - 7., crate::tr!("最近一分钟", "Last minute"), &note);
         for level in [top + height * 0.5, end] {
@@ -224,7 +220,7 @@ impl App {
             series(view),
             [COL_X, top, COL_W, height],
             60.,
-            100.,
+            domain,
             color,
             1.45,
             0.27,
@@ -291,16 +287,7 @@ impl App {
                 let y = 198. + ROW * i as f32;
                 field(c, COL_X, RIGHT, y, engine, &percent(Some(load)), INK);
                 let rect = [COL_X + 52., y - 9., COL_W - 96., 9.];
-                glass_bar(
-                    c,
-                    rect,
-                    &[(load / 100., color)],
-                    None,
-                    load / 100.,
-                    time,
-                    41 + i as u32,
-                    engine,
-                );
+                load_track(c, rect, load / 100., color);
             }
             let top = 206. + engines.len().max(1) as f32 * ROW;
             caption(
@@ -320,16 +307,7 @@ impl App {
             for (i, (name, mem)) in memories.into_iter().enumerate() {
                 let y = top + ROW * (i + 1) as f32;
                 field(c, COL_X, RIGHT, y, name, &capacity(mem), INK);
-                glass_bar(
-                    c,
-                    [COL_X + 43., y - 9., COL_W - 124., 9.],
-                    &[(share(mem).unwrap_or(0.), color)],
-                    None,
-                    value.unwrap_or(0.) / 100.,
-                    time,
-                    11 + i as u32,
-                    name,
-                );
+                load_track(c, [COL_X + 43., y-9., COL_W-124., 9.], share(mem).unwrap_or(0.), color);
             }
         } else {
             let clock = r

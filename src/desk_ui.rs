@@ -275,7 +275,6 @@ impl App {
             Tab::Page(2)=>if self.sit_mode{theme::SIT_GREEN}else{theme::BLUE},
             Tab::Page(3)=>Color32::from_rgb(241,202,118),Tab::Page(4)=>theme::GREEN,
             Tab::Page(6)=>self.quota_page_tint(),Tab::Page(7)=>crate::calendar_ui::CALENDAR_ACCENT,
-            Tab::Page(8) if self.weather.solar_open=>theme::YELLOW,
             Tab::Page(11)=>crate::payroll::ACCENT,Tab::Page(8|10)=>theme::CYAN,Tab::Page(9)=>crate::performance_ui::CPU_COLOR,_=>theme::WHITE,
         }
     }

@@ -1,16 +1,24 @@
 use super::*;
 fn countdown_dial(c: &Card, remaining: f32, total: f32, ink: Color32) {
-    let (x,y,r) = (88.,79.,36.);
-    let start = TAU * 0.365;
-    let sweep = TAU * 0.77;
+    use std::f32::consts::TAU;
+    let (x,y,r) = (87.,79.,34.);
     let elapsed = (1. - remaining / total.max(1.)).clamp(0.,1.);
-    c.arc(x,y,r,start,start+sweep,4.,mix(theme::TRACK,ink,0.20));
-    if elapsed > 0. {
-        c.arc(x,y,r,start,start+sweep*elapsed,6.5,paint::alpha(ink,0.13));
-        c.arc(x,y,r,start,start+sweep*elapsed,3.8,ink);
+    let zero = -TAU * 0.25;
+    let hand = zero + TAU*elapsed;
+    let point = |a:f32, r:f32| (x + r*a.cos(), y + r*a.sin());
+    c.ring(x,y,r+1.5,0.8,paint::alpha(ink,0.28));
+    for tick in 0..60 {
+        let fraction=tick as f32/60.;
+        let angle=zero+TAU*fraction;
+        let major=tick%5==0;
+        let tone=if fraction<elapsed {ink} else {paint::alpha(theme::GRAY, if major {0.8} else {0.42})};
+        c.seg(point(angle,r-if major {5.5} else {2.5}),point(angle,r),if major {1.5} else {0.8},tone);
     }
-    c.centered_text(x,y-1.,&mmss(f64::from(remaining.ceil())),20.,W::Bold,theme::WHITE,H::Center);
-    c.centered_text(x,y+17.,crate::tr!("剩余","Left"),9.,W::Regular,theme::GRAY,H::Center);
+    if elapsed>0. { c.arc(x,y,r+2.5,zero,hand,2.,ink); }
+    let tip=point(hand,r+2.5);
+    c.circle(tip.0,tip.1,2.4,ink);
+    c.centered_text(x,y-1.,&mmss(f64::from(remaining.ceil())),19.,W::Bold,theme::WHITE,H::Center);
+    c.centered_text(x,y+13.,crate::tr!("剩余","Left"),8.5,W::Regular,theme::GRAY,H::Center);
 }
 impl App {
     pub(crate) fn toggle_focus_timer(&mut self) {

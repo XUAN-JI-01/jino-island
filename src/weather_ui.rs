@@ -14,11 +14,9 @@ mod interaction_tests;
 mod menu;
 mod settings;
 pub(crate) use cities::{city_option, city_row};
-mod daylight;
 mod forecast;
 mod resident;
 mod runtime;
-use daylight::paint_sun_times;
 use forecast::paint_forecast;
 use glyphs::{
     hero_colors, location_glyph, moon_at, sparkle, sun_at, tint, toned, MOON, NIGHT, RAIN, SUN,

@@ -222,38 +222,6 @@ pub(super) fn glass_bar(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn glass_span(
-    c: &Card,
-    rect: [f32; 4],
-    from: f32,
-    to: f32,
-    hue: Color32,
-    energy: f32,
-    time: f64,
-    seed: u32,
-) {
-    let [x, y, w, h] = rect;
-    let left = x + w * from.clamp(0., 1.);
-    let right = x + w * to.clamp(0., 1.);
-    if right - left < 0.5 {
-        return;
-    }
-    surface(
-        c,
-        rect,
-        [left, y, right - left, h],
-        hue,
-        energy.max(0.6),
-        time,
-        seed,
-        1.,
-    );
-    for x in [left, right] {
-        c.seg((x, y + 1.5), (x, y + h - 1.5), 1.4, mix(hue, INK, 0.55));
-    }
-}
-
 impl App {
     pub(super) fn core_bars(&self, c: &Card, rect: [f32; 4], maximum: usize, rich: Option<f64>) {
         let values = &self.performance.latest.cores;
@@ -287,7 +255,7 @@ impl App {
             let start = (i * cohort).min(values.len());
             let value = bucket(&values[start..(start + cohort).min(values.len())]);
             let x = left + (i as f32 + 0.5) * step - bar_width * 0.5;
-            if let Some(time) = rich {
+            if rich.is_some() {
                 let shown = if c.live {
                     c.ui.ctx().animate_value_with_time(
                         egui::Id::new(("detail-core", i)),
@@ -298,14 +266,9 @@ impl App {
                     value
                 };
                 let color = mix(CPU_COLOR, HOT, ((shown - 85.) / 15.).clamp(0., 1.));
-                tank(
-                    c,
-                    [x, top, bar_width, height],
-                    Some(shown),
-                    color,
-                    time,
-                    11 + i as u32 * 7,
-                );
+                let lit = (height * shown / 100.).clamp(0., height);
+                c.fill(x,top,bar_width,height,1.5,alpha(CPU_COLOR,0.15));
+                if lit > 0. { c.fill(x,top+height-lit,bar_width,lit,1.5,color); }
                 if height > 12. && peaks[i] > shown + 3. {
                     let y = top + height - (peaks[i] * 0.01 * height).clamp(1.5, height - 1.5);
                     c.seg((x + 1., y), (x + bar_width - 1., y), 1., alpha(INK, 0.75));

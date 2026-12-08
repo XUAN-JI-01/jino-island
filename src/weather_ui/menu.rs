@@ -254,10 +254,6 @@ impl App {
         action
     }
     pub(super) fn place_menu(&mut self, c: &Card) {
-        if self.weather.solar_open {
-            self.weather.picker_open = false;
-            return;
-        }
         let ctx = c.ui.ctx();
         let id = egui::Id::new(("weather-picker", c.live));
         let open = ctx.animate_bool_with_time(id, self.weather.picker_open, 0.16);

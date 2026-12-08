@@ -63,12 +63,17 @@ fn capsule_desk_payroll_progress_uses_the_full_rail_and_live_dabai() {
             let state = label_rect(status);
             assert!((state.center().y - label_rect("今日已赚").center().y).abs() < 2.);
             for label in [if done || day_off { "距离上班" } else { "距离下班" }, "发薪日"] { label_rect(label); }
-            assert!(!labels.iter().any(|t| t.galley.text().ends_with('%')));
+            let shift_readout = labels.iter().any(|t| t.galley.text().starts_with("班次") && t.galley.text().ends_with('%'));
+            assert_eq!(shift_readout, !day_off);
             let target = h.ctx.read_response(egui::Id::new(("card", true, "payroll-dabai"))).unwrap().interact_rect;
             assert!(!target.intersects(state) && target.height() >= 24.);
             if !done && !day_off {
                 let rate = labels.iter().rev().find(|t|t.galley.text().starts_with("时薪")).unwrap().visual_bounding_rect();
-                assert!((state.right() - rate.right()).abs() < 3.5 && rate.top() > state.bottom());
+                let countdown = label_rect("距离下班");
+                let payday = label_rect("发薪日");
+                assert!((countdown.center().y - rate.center().y).abs() < 1.5);
+                assert!((payday.center().y - rate.center().y).abs() < 1.5);
+                assert!(countdown.right() < rate.left() && rate.right() < payday.left());
             }
             let rail = h.shapes.iter().filter_map(|s| match &s.shape {
                 egui::Shape::Rect(r) if (3.0..7.0).contains(&r.rect.height()) && r.rect.width() > 310. => Some(r.rect),

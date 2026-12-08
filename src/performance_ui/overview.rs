@@ -18,7 +18,7 @@ impl App {
                 io_card(slot - 3)
             };
             let hue = view_color(view);
-            instruments::panel(c, bounds, hue);
+            if !is_resource { instruments::panel(c, bounds, hue); }
             if overview_button(c, view, bounds) {
                 selected = Some(view);
             }
@@ -42,28 +42,10 @@ impl App {
     ) {
         let hue = view_color(view);
         let (left, right) = (x + 9.0, x + w - 9.0);
-        let width = right - left;
-        let peak = minute
-            .peak(slot)
-            .map(|v| crate::tr!("峰值 {v:.0}%", "Peak {v:.0}%";));
-        header(c, left, right, y + 14.0, view, peak.as_deref());
-        let value = metric(r, slot)
-            .filter(|v| v.is_finite())
-            .map(|v| v.clamp(0.0, 100.0));
-        let digits = value.map_or_else(|| "—".into(), |v| format!("{v:.0}"));
-        let digit_width = c.text(left, y + 49.0, &digits, 25.0, W::Bold, INK, H::Left);
-        if value.is_some() {
-            c.text(
-                left + digit_width + 1.5,
-                y + 49.0,
-                "%",
-                11.5,
-                W::Semibold,
-                MUTED,
-                H::Left,
-            );
-        }
-        instruments::instrument(c, view, right - 14.0, y + 41.0, value);
+        let value = metric(r, slot).filter(|n| n.is_finite());
+        let peak = minute.peak(slot);
+        header(c, left, left + 76., y + 8., view, None);
+        c.centered_text(left, y + 26., &percent(value), 19., W::Bold, INK, H::Left);
         let subtitle = match view {
             View::Cpu => {
                 let clocks = r.cpu_mhz.map(|n| format!("{:.2} GHz", n / 1000.0));
@@ -93,27 +75,16 @@ impl App {
             }
             _ => capacity(r.memory),
         };
-        c.centered_text(
-            left,
-            y + 62.0,
-            &c.fit(&subtitle, 10.0, W::Regular, width),
-            10.0,
-            W::Regular,
-            MUTED,
-            H::Left,
-        );
-        let chart = [left, y + 73.0, width, 21.0];
-        for offset in [0.0, 0.5, 1.0] {
-            let grid_y = chart[1] + chart[3] * offset;
-            c.seg(
-                (left, grid_y),
-                (right, grid_y),
-                0.6,
-                alpha(mix(SURFACE, hue, 0.28), 0.7),
-            );
-        }
-        minute.draw(c, slot, chart, 100.0, hue, true);
-        self.overview_breakdown(c, view, r, [left, y + 106.0, width]);
+        let description = left + 74.;
+        let graph = right - 113.;
+        c.centered_text(description, y + 8., &c.fit(&subtitle, 9.5, W::Regular, graph - description - 12.), 9.5, W::Regular, MUTED, H::Left);
+        self.overview_breakdown(c, view, r, [description, y + 22., graph - description - 15.]);
+        let peak_text = peak.map(|n| crate::tr!("峰值 {n:.0}%", "Peak {n:.0}%";)).unwrap_or_else(|| "—".into());
+        c.centered_text(graph, y + 8., crate::tr!("60 秒", "60 s"), 8., W::Regular, MUTED, H::Left);
+        c.centered_text(right, y + 8., &peak_text, 8., W::Regular, hue, H::Right);
+        c.seg((graph, y+34.), (right, y+34.), 0.7, alpha(hue, 0.26));
+        minute.draw(c, slot, [graph, y+16., right-graph, 18.], 100., hue, true);
+        c.seg((left, y+40.), (right, y+40.), 0.6, alpha(INK, 0.14));
     }
 
     fn overview_breakdown(&self, c: &Card, view: View, r: &Reading, [left, y, width]: [f32; 3]) {

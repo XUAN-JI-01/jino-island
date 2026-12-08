@@ -30,13 +30,9 @@ fn value(c: &Card, big: &str, small: &str) {
     );
 }
 fn meter(c: &Card, amount: f32, color: Color32) {
-    let cells=20;
-    for i in 0..cells {
-        let v=(amount.clamp(0.,1.)*cells as f32-i as f32).clamp(0.,1.);
-        let x=44.+i as f32*7.6;
-        c.fill(x,83.,6.1,5.,1.,theme::TRACK);
-        if v>0. {c.fill(x,83.,6.1*v,5.,1.,color);}
-    }
+    let used = amount.clamp(0.,1.) * 151.;
+    c.fill(44.,84.,151.,3.,1.5,crate::paint::alpha(color,0.18));
+    if used > 0. { c.fill(44.,84.,used,3.,1.5,color); }
 }
 fn dial(c:&Card,amount:f32,track:Color32,ink:Color32) {
     crate::paint::instrument_arc(c,(292.,78.),31.,4.5,132_f32.to_radians(),276_f32.to_radians(),amount,24,track,ink);
@@ -218,13 +214,10 @@ impl App {
         if button.clicked() {
             self.open_settings_category(1);
         }
-        if position < 0.99 {
-            let layer = c.faded(1. - position);
-            self.water_reading(&if sit { layer.ghost() } else { layer }, env);
-        }
-        if position > 0.01 {
-            let layer = c.faded(position);
-            self.movement_reading(&if sit { layer } else { layer.ghost() }, env);
+        if sit {
+            self.movement_reading(c, env);
+        } else {
+            self.water_reading(c, env);
         }
     }
     fn water_reading(&mut self, c: &Card, env: &Env) {
@@ -235,8 +228,8 @@ impl App {
         } else {
             value(
                 c,
-                &format!("{:.1}", self.water_ml / 1000.),
-                &format!("/ {:.1} L", self.water.goal_ml as f32 / 1000.),
+                &format!("{:.0}", self.water_ml),
+                &format!("/ {} ml", self.water.goal_ml),
             );
         }
         let mut x = 44.;
@@ -330,10 +323,10 @@ impl App {
         if c.hit(214., 30., 166., 96., "w-view").clicked() {
             self.water_view = usize::from(self.water_view == 0);
         }
-        let t = self.water_view_t.pos;
+        let t = 1. - self.water_view_t.pos.clamp(0.,1.);
         for (center, direction, alpha) in [
-            (362., -1., 1. - t.clamp(0., 1.)),
-            (370., 1., t.clamp(0., 1.)),
+            (362., -1., t),
+            (370., 1., 1.-t),
         ] {
             let width = 3. + 4. * alpha;
             c.fill(
@@ -371,7 +364,9 @@ impl App {
         }
         let bars = smoothstep(0.25, 1., t);
         if bars > 0. {
-            self.hourly_water(&c.faded(bars), env.hour(), t);
+            let face = c.faded(bars);
+            face.centered_text(224., 35., crate::tr!("分时饮水量", "Water by hour"), 9., W::Semibold, theme::GRAY, H::Left);
+            self.hourly_water(&face, env.hour(), t);
         }
     }
     fn movement_reading(&mut self, c: &Card, env: &Env) {
@@ -430,7 +425,7 @@ impl App {
         let status = if pending {
             crate::tr!("确认提醒或起身后重新计时", "Stand or confirm to reset")
         } else if !on {
-            crate::tr!("久坐提醒已关闭", "Movement reminders off")
+            crate::tr!("打开右上方的提醒开关", "Enable the reminder above")
         } else if self.lunch_now(env) {
             crate::tr!("午休中不提醒", "Paused during lunch")
         } else if !self.remind_window(env) {
@@ -443,7 +438,7 @@ impl App {
             &dynamic
         };
         text_run(c, &mut x, status, false, theme::GRAY);
-        meter(c, ratio, green);
+
         let (stand, face) = capsule(
             c,
             43.,
@@ -477,25 +472,32 @@ impl App {
         {
             self.stood_up();
         }
-        dial(
-            c,
-            ratio,
-            Color32::from_rgb(16, 48, 32),
-            if on { green } else { Color32::from_gray(90) },
-        );
-        let (label, chair, ink) = if !on {
-            (crate::tr!("已关", "Off"), theme::GRAY, theme::GRAY)
-        } else if pending {
-            (crate::tr!("动一动", "Move"), green, green)
+        let ink=if on {green} else {theme::GRAY};
+        let (cx,cy,r)=(261.,79.,28.);
+        let start=-std::f32::consts::FRAC_PI_2;
+        let turn=std::f32::consts::TAU;
+        c.ring(cx,cy,r+4.,0.75,crate::paint::alpha(ink,0.27));
+        for i in 0..36 {
+            let a=start+turn*i as f32/36.;
+            let (sn,cs)=a.sin_cos();
+            let major=i%3==0;
+            let inner=if major {r-5.} else {r-2.};
+            let tone=if on && (i as f32 / 36.) < ratio {ink} else {crate::paint::alpha(ink,0.48)};
+            c.seg((cx+cs*inner,cy+sn*inner),(cx+cs*r,cy+sn*r),if major {1.55} else {0.9},tone);
+        }
+        if on {
+            let a=start+turn*ratio;
+            let (sn,cs)=a.sin_cos();
+            c.seg((cx,cy),(cx+cs*(r-7.),cy+sn*(r-7.)),1.6,ink);
+            c.circle(cx,cy,2.1,ink);
         } else {
-            (
-                crate::tr!("坐着", "Seated"),
-                theme::WHITE,
-                Color32::from_gray(217),
-            )
-        };
-        paint::chair(c, 292., 76., 0.75, chair);
-        c.text(292., 101., label, 10.5, W::Semibold, ink, H::Center);
+            paint::chair(c,cx,cy,0.54,theme::GRAY);
+        }
+        c.centered_text(304.,62.,crate::tr!("提醒间隔","Interval"),9.,W::Regular,theme::GRAY,H::Left);
+        let minutes=format!("{goal:.0}");
+        c.centered_text(304.,83.,&minutes,22.,W::Semibold,theme::WHITE,H::Left);
+        let end=304.+c.text_w(&minutes,22.,W::Semibold);
+        c.centered_text(end+3.,87.,crate::tr!("分","min"),9.,W::Regular,theme::GRAY,H::Left);
     }
     fn hourly_water(&self, c: &Card, hour: usize, t: f32) {
         let start = hour.saturating_sub(8).min(12);
@@ -531,10 +533,10 @@ impl App {
                 let h = height * rise;
                 c.fill(left, 103. - h, 5.6, h, 2.8, color);
             };
-            bar(51., Color32::from_rgb(26, 26, 29));
+            bar(1., crate::paint::alpha(theme::GRAY,0.45));
             if qty > 0 {
                 bar(
-                    (51. * qty as f32 / max as f32).max(5.6),
+                    (51. * qty as f32 / max as f32).max(1.),
                     if at == hour {
                         theme::BLUE
                     } else {

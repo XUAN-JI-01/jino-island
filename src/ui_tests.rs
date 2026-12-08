@@ -111,19 +111,19 @@ fn material_foreground_and_shadow_return_to_the_base_skin_when_disabled() {
 }
 
 #[test]
-fn weather_content_tap_switches_both_ways_with_a_short_transition(){
-    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
-    let mut h=H::new();h.app.settings.pet=false;
+fn weather_sun_times_remain_in_the_forecast_after_clicks(){
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
     h.app.weather.snapshot=Some(crate::weather::Snapshot{place:"杭州".into(),temp:19.,sunrise:Some("06:52".into()),sunset:Some("17:21".into()),..Default::default()});
     h.app.show_page(8);h.hover(H::local(250.,60.),1.);
-    let tile=h.ctx.read_response(egui::Id::new(("card",true,"weather-sun-tile"))).unwrap().interact_rect.center();
-    for (x,y) in [(-222.,-18.),(-91.,-39.),(0.,-39.),(-91.,0.),(-131.,61.),(-44.,85.)]{
-        h.click(tile+egui::vec2(x,y));assert!(!h.app.weather.solar_open,"only the sunrise tile opens details ({x}, {y})");
+    for x in [275.,320.,350.,378.] {
+        h.click(H::local(x,93.));h.hover(H::local(x,93.),0.15);
+        for text in ["日出","日落","06:52","17:21","七日预报"] {
+            assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==text)), "{text}");
+        }
+        assert!(h.ctx.read_response(egui::Id::new(("card",true,"weather-sun-tile"))).is_none());
+        assert_eq!(h.app.page(),8);
     }
-    h.click(tile);assert!(h.app.weather.solar_open);
-    h.hover(tile,0.3);h.click(H::local(195.,140.));assert!(h.app.weather.solar_open);
-    let back=h.ctx.read_response(egui::Id::new(("card",true,"weather-back"))).unwrap().interact_rect.center();
-    h.click(back);assert!(!h.app.weather.solar_open);
 }
 
 #[test]
@@ -136,7 +136,7 @@ fn weather_content_tap_keeps_other_controls_independent(){
         h.app.show_page(8);h.hover(H::local(250.0,65.0),1.0);
         let button=h.ctx.read_response(egui::Id::new(("card",true,key))).expect(key);
         h.click(button.interact_rect.center());
-        assert!(!h.app.weather.solar_open,"{key} intercepted by solar details");
+
         match key {
             "weather-source"=>assert!(h.cmds.iter().any(|cmd|matches!(cmd,crate::app::Cmd::OpenUrl(_)))),
             "weather-place"=>assert!(h.app.weather.picker_open),
@@ -169,21 +169,6 @@ fn weather_week_keeps_each_forecast_date_visible(){
     for s in &h.shapes {if let egui::Shape::Text(t)=&s.shape {assert!(s.clip_rect.contains_rect(t.visual_bounding_rect()),"日期与预报文字不应裁切：{}",t.galley.text());}}
 }
 
-#[test]
-fn weather_today_opens_solar_details_and_returns_to_forecast(){
-    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());let mut h=H::new();
-    h.app.weather.snapshot=Some(crate::weather::Snapshot{place:"杭州".into(),temp:19.0,sunrise:Some("06:52".into()),sunset:Some("17:21".into()),sun_times:None,..Default::default()});
-    h.app.show_page(8);h.hover(H::local(250.0,65.0),1.0);h.click_card_control("weather-sun-tile");h.hover(H::local(100.0,75.0),0.3);
-    assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text().contains("返回天气"))),"点击当天区域后应进入日出日落视图");
-    for phrase in ["日出","日落","06:52","17:21","日照进度待更新"] {
-        assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text().contains(phrase))),"旧缓存日照视图缺少 {phrase}");
-    }
-    assert!(!h.app.weather.loading,"浏览日照视图不应额外发起网络请求");
-    h.click_card_control("weather-back");
-    assert!(!h.app.weather.solar_open);
-    h.hover(H::local(80.0,44.0),0.3);
-    assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text()=="日出 06:52")),"返回后应显示天气视图的日照入口");
-}
 
 #[test]
 fn weather_side_bar_shows_a_clickable_temperature_on_both_edges(){
@@ -205,7 +190,7 @@ fn weather_side_bar_shows_a_clickable_temperature_on_both_edges(){
             let _=h.ctx.run(raw,|ctx|{egui::CentralPanel::default().frame(egui::Frame::new()).show(ctx,|ui|{h.app.frame(ui,ui.max_rect(),&env);});});
         }
         assert_eq!(h.app.page(),8,"{dock:?} 点击侧边温度应进入天气页");
-        assert!(!h.app.weather.solar_open);
+
         h.app.settings.visible_pages[8]=false;
         assert!(!h.app.side_items().contains(&crate::side_dock::SideItem::Weather));
         h.app.settings.visible_pages[8]=true;h.app.settings.minimal=true;
@@ -213,32 +198,6 @@ fn weather_side_bar_shows_a_clickable_temperature_on_both_edges(){
     }
 }
 
-#[test]
-fn weather_solar_view_preserves_readable_times_across_skins_and_scales(){
-    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
-    use chrono::TimeZone;
-    let now=chrono_tz::Asia::Shanghai.with_ymd_and_hms(2026,10,28,9,41,0).single().unwrap().with_timezone(&chrono::Local);
-    for skin in crate::model::Skin::ALL {for scale in [1.0,1.25,1.5] {
-        let mut h=H::new();h.app.settings.skin=skin;h.ctx.set_pixels_per_point(scale);
-        h.app.weather.snapshot=Some(crate::weather::parse("杭州",&serde_json::json!({"timezone":"Asia/Shanghai","current":{"temperature_2m":19},
-            "daily":{"time":["2026-10-28"],"sunrise":["2026-10-28T06:52"],"sunset":["2026-10-28T17:21"]}})).unwrap());
-        h.app.weather.solar_open=true;h.app.show_page(8);
-        for _ in 0..60 {
-            h.t+=1.0/60.0;
-            let cursor=H::local(180.0,185.0);
-            let env=Env{t:h.t,clock:now.format("%H:%M:%S").to_string(),today:now.format("%Y-%m-%d").to_string(),date:now.format("%m月%d日").to_string(),cursor:Some(cursor),bt_ready:true,..Default::default()};
-            let raw=egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(crate::app::CANVAS_W,WIN_H))),time:Some(h.t),focused:true,
-                events:vec![egui::Event::PointerMoved(cursor)],..Default::default()};
-            h.shapes=h.ctx.run(raw,|ctx|{egui::CentralPanel::default().frame(egui::Frame::new()).show(ctx,|ui|{
-                h.app.frame(ui,Rect::from_min_size(ui.max_rect().min,Vec2::new(WIN_W,WIN_H)),&env);
-            });}).shapes;
-        }
-        for phrase in ["返回天气","距离日落","07:40","白昼中点","12:06","06:52","17:21","白昼 10小时29分"] {
-            assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text().contains(phrase))),"{skin:?} / {scale} 日照视图缺少 {phrase}");
-        }
-        for s in &h.shapes {if let egui::Shape::Text(t)=&s.shape {assert!(s.clip_rect.contains_rect(t.visual_bounding_rect()),"日照文字不应裁切：{}",t.galley.text());}}
-    }}
-}
 
 #[test]
 #[ignore="按需导出七日预报、日照和两侧常驻天气的实际画面"]
@@ -246,18 +205,15 @@ fn weather_foundation_preview(){
     use crate::model::{Dock,Skin};
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let dest=std::path::PathBuf::from(std::env::var_os("DAOZAI_WEATHER_PREVIEW_DIR").expect("需指定预览目录"));std::fs::create_dir_all(&dest).unwrap();
-    for (name,dock,solar,clock,skin) in [
-        ("weather-hourly",Dock::Top,false,"14:08:00",Skin::Classic),
-        ("weather-week",Dock::Top,false,"14:08:00",Skin::ALL[0]),
-        ("weather-sun",Dock::Top,true,"14:08:00",Skin::ALL[0]),
-        ("weather-night",Dock::Top,true,"20:08:00",Skin::ALL[0]),
-        ("weather-side-left",Dock::Left,false,"14:08:00",Skin::ALL[0]),
-        ("weather-side-right",Dock::Right,false,"14:08:00",Skin::ALL[0]),
-        ("weather-week-cream",Dock::Top,false,"14:08:00",Skin::Cream),
-        ("weather-sun-cream",Dock::Top,true,"14:08:00",Skin::Cream),
-        ("weather-week-glass",Dock::Top,false,"14:08:00",Skin::GlassDark),
-        ("weather-sun-glass",Dock::Top,true,"14:08:00",Skin::GlassDark),
-        ("weather-city-picker",Dock::Top,false,"14:08:00",Skin::Classic),
+    for (name,dock,clock,skin) in [
+        ("weather-hourly",Dock::Top,"14:08:00",Skin::Classic),
+        ("weather-week",Dock::Top,"14:08:00",Skin::ALL[0]),
+        ("weather-night",Dock::Top,"20:08:00",Skin::ALL[0]),
+        ("weather-side-left",Dock::Left,"14:08:00",Skin::ALL[0]),
+        ("weather-side-right",Dock::Right,"14:08:00",Skin::ALL[0]),
+        ("weather-week-cream",Dock::Top,"14:08:00",Skin::Cream),
+        ("weather-week-glass",Dock::Top,"14:08:00",Skin::GlassDark),
+        ("weather-city-picker",Dock::Top,"14:08:00",Skin::Classic),
     ] {
         let mut h=H::new();h.app.settings.dock=dock;h.app.settings.skin=skin;h.app.settings.pet=false;
         if name=="weather-hourly" { h.app.settings.settings_theme=crate::settings_theme::SettingsTheme::Dark; }
@@ -281,7 +237,7 @@ fn weather_foundation_preview(){
             h.app.weather.snapshot.as_mut().unwrap().position=h.app.settings.weather_position.clone();
             h.app.weather.picker_open=true;
         }
-        if dock==Dock::Top {h.app.weather.solar_open=solar;h.app.show_page(8);}
+        if dock==Dock::Top {h.app.show_page(8);}
         let (w,hgt)=if dock==Dock::Top {(crate::app::CANVAS_W,WIN_H)}else{(crate::side_dock::SIDE_W,crate::side_dock::SIDE_H)};
         let mut raster=feature_raster_sized(w,hgt);
         let frames=90;
@@ -366,43 +322,6 @@ fn complex_script_lyrics_preview(){
     crate::rtl_text::BYPASS.store(false,std::sync::atomic::Ordering::Relaxed);
 }
 
-#[test]
-#[ignore="按需导出进入日照视图时的涟漪与太阳滑入过程"]
-fn weather_solar_entry_preview(){
-    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
-    let dest=std::path::PathBuf::from(std::env::var_os("DAOZAI_WEATHER_PREVIEW_DIR").expect("需指定预览目录"));std::fs::create_dir_all(&dest).unwrap();
-    let mut h=H::new();h.app.settings.pet=false;
-    h.app.weather.snapshot=Some(crate::weather::parse("杭州",&serde_json::json!({"timezone":"Asia/Shanghai",
-        "current":{"temperature_2m":19,"apparent_temperature":18,"relative_humidity_2m":58,"wind_speed_10m":12,"weather_code":2,"is_day":1},
-        "daily":{"time":["2026-11-11"],"weather_code":[2],"temperature_2m_max":[23],"temperature_2m_min":[15],
-            "precipitation_probability_max":[10],"sunrise":["2026-11-11T06:52"],"sunset":["2026-11-11T17:21"]}})).unwrap());
-    h.app.show_page(8);
-    let (w,hgt)=(crate::app::CANVAS_W,WIN_H);
-    let mut raster=feature_raster_sized(w,hgt);
-    let click=H::local(330.0,94.0);
-    // 第 60 帧按下、61 帧松开；之后按时间点导出。
-    let shots=[(70,"weather-entry-a"),(85,"weather-entry-b"),(110,"weather-entry-c"),(160,"weather-entry-d")];
-    for frame in 0..161 {
-        h.t+=1.0/60.0;
-        let env=Env{t:h.t,clock:"14:08:00".into(),today:"2026-11-11".into(),date:"11月11日 周三".into(),cursor:Some(click),battery:Some(76),bt_ready:true,..Default::default()};
-        let mut events=vec![egui::Event::PointerMoved(click)];
-        if frame==60||frame==61 {events.push(egui::Event::PointerButton{pos:click,button:egui::PointerButton::Primary,pressed:frame==60,modifiers:Default::default()});}
-        let raw=egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(w,hgt))),time:Some(h.t),focused:true,events,
-            viewports:std::iter::once((egui::ViewportId::ROOT,egui::ViewportInfo{native_pixels_per_point:Some(2.0),..Default::default()})).collect(),..Default::default()};
-        let output=h.ctx.run(raw,|ctx|{egui::CentralPanel::default().frame(egui::Frame::new()).show(ctx,|ui|{
-            h.app.frame(ui,Rect::from_min_size(ui.max_rect().min,Vec2::new(WIN_W,hgt)),&env);
-        });});
-        raster.update_textures(&output.textures_delta);
-        if let Some((_,name))=shots.iter().find(|(at,_)|*at==frame) {
-            raster.buf.fill([0.20,0.24,0.32,1.0]);raster.draw(&h.ctx.tessellate(output.shapes,output.pixels_per_point),output.pixels_per_point);
-            let mut rgba=Vec::new();raster.to_rgba8(&mut rgba);
-            let image=image::RgbaImage::from_raw((w*2.0)as u32,(hgt*2.0)as u32,rgba).unwrap();
-            image::imageops::crop_imm(&image,200,0,880,(h.app.expanded_height()*2.0+24.0)as u32).to_image().save(dest.join(format!("{name}.png"))).unwrap();
-        }
-        raster.free_textures(&output.textures_delta);
-    }
-    assert!(h.app.weather.solar_open,"点击天气视图后应进入日照视图");
-}
 
 #[test]
 fn island_meshes_stay_valid_after_long_uptime_and_repeated_hover(){
@@ -481,18 +400,18 @@ fn weather_cities_switch_from_the_island_title_and_keep_their_own_cache(){
     h.app.show_page(8);h.hover(H::local(250.0,65.0),1.0);
     assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text()=="当地")),"标题保持「当地天气」");
     h.click(H::local(115.0,112.0));h.hover(H::local(330.0,200.0),0.4);
-    assert!(h.app.weather.picker_open,"点地点行展开城市下拉");assert!(!h.app.weather.solar_open,"点地点行不应切到日照");
+    assert!(h.app.weather.picker_open,"点地点行展开城市下拉");
     for phrase in ["自动定位","杭州","北京","添加或管理城市"] {
         assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text().contains(phrase))),"下拉框缺少 {phrase}");
     }
     let row=h.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t)if t.galley.text()=="杭州"=>Some(t.visual_bounding_rect().center()),_=>None}).unwrap();
     h.click(row);h.hover(row,0.3);
-    assert_eq!(h.app.settings.weather_city,"杭州");assert!(!h.app.weather.picker_open);assert!(!h.app.weather.solar_open);
+    assert_eq!(h.app.settings.weather_city,"杭州");assert!(!h.app.weather.picker_open);
     assert!(h.app.weather.snapshot.is_none(),"杭州没有缓存时不能显示北京的天气");
     // 点面板外收起，不触发日照视图。
     h.click(H::local(209.0,147.0));h.hover(H::local(330.0,200.0),0.4);assert!(h.app.weather.picker_open,"无数据时入口在页面中下方");
     h.click(H::local(330.0,200.0));h.hover(H::local(330.0,200.0),0.3);
-    assert!(!h.app.weather.picker_open);assert!(!h.app.weather.solar_open,"点外面只收起下拉框");
+    assert!(!h.app.weather.picker_open);
     // 删除当前城市：回到自动定位。
     h.app.remove_weather_city(&hz);
     assert_eq!(h.app.settings.weather_saved,vec![bj.clone()]);assert!(h.app.settings.weather_city.is_empty());assert!(h.app.settings.weather_position.is_none());
@@ -561,7 +480,7 @@ fn weather_city_dropdown_selects_the_region_without_applying_the_draft(){
 fn weather_attribution_opens_its_source_without_changing_pages(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());let mut h=H::new();
     h.app.show_page(8);h.hover(H::local(300.0,60.0),1.0);
-    h.click(H::local(375.0,crate::app::WEATHER_H-7.0));
+    h.click_card_control("weather-source");
     assert!(h.cmds.contains(&crate::app::Cmd::OpenUrl("https://open-meteo.com/".into())));
     assert_eq!(h.app.page(),8);
 }
@@ -922,8 +841,8 @@ fn calendar_hides_ended_events_and_keeps_all_day_out_of_featured_card() {
     let contains=|h:&H,text:&str|h.shapes.iter().any(|shape|matches!(&shape.shape,egui::Shape::Text(t) if t.galley.text()==text));
     assert!(!contains(&h,"过去的安排"));assert!(contains(&h,"全天安排"));
     assert!(h.shapes.iter().any(|shape|matches!(&shape.shape,egui::Shape::Text(t) if t.galley.text()=="11:00" && t.galley.job.sections[0].format.font_id.size>=23.0)));
-    h.click(H::local(270.0,43.0));h.frame(vec![]);assert!(contains(&h,"过去的安排"));
-    h.click(H::local(270.0,43.0));h.frame(vec![]);assert!(!contains(&h,"过去的安排"));
+    h.click_card_control("calendar-toggle-ended");h.frame(vec![]);assert!(contains(&h,"过去的安排"));
+    h.click_card_control("calendar-toggle-ended");h.frame(vec![]);assert!(!contains(&h,"过去的安排"));
 }
 
 #[test]
@@ -4793,9 +4712,34 @@ fn water_view_transition_keeps_repainting_after_the_click() {
 
 #[test]
 fn water_serving_and_undo_are_consistent(){
-    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());let mut h=H::new();h.hover(Pos2::new(WIN_W/2.0,12.0),1.0);h.app.go(2,1.0);h.hover(H::local(300.0,60.0),0.8);
-    h.app.settings.serving_ml=350;h.click(H::local(70.0,110.0));assert_eq!(h.app.water.drunk_ml,350);assert_eq!(h.app.water.hours[9],350);
-    h.click(H::local(191.0,110.0));assert_eq!(h.app.water.drunk_ml,0);assert_eq!(h.app.water.hours[9],0);
+    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.show_page(crate::app::WATER_PAGE);
+    h.hover(H::local(300.0,60.0),0.8);
+    h.app.settings.serving_ml=350;
+    h.click_card_control("w-drink");
+    assert_eq!(h.app.water.drunk_ml,350);
+    assert_eq!(h.app.water.hours[9],350);
+    h.frame(vec![]);
+    h.click_card_control("water-undo");
+    assert_eq!(h.app.water.drunk_ml,0);
+    assert_eq!(h.app.water.hours[9],0);
+}
+
+#[test]
+fn health_tab_changes_do_not_overlay_drink_and_movement_readouts(){
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.show_page(crate::app::WATER_PAGE);
+    h.app.settings.sit_remind=false;
+    h.hover(H::local(300.,60.),0.8);
+    h.click_card_control(("health-tab",1i32));
+    for _ in 0..16 {
+        h.frame(vec![]);
+        let has=|needle:&str|h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==needle));
+        assert!(has("已关闭") && has("提醒间隔"));
+        assert!(!has("喝一口") && !has("分时饮水量"));
+    }
 }
 #[test]
 fn mascot_rest_and_focus_have_distinct_states(){
@@ -6399,7 +6343,7 @@ fn calendar_month_navigation_and_today_select_the_right_day() {
     let point=h.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()=="15"=>Some(t.visual_bounding_rect().center()),_=>None}).expect("日期应显示在岛上");
     h.click(point);
     assert_eq!(h.app.calendar.view.day,chrono::NaiveDate::from_ymd_opt(2027,1,15).unwrap());
-    h.click_text("日程");
+    h.click_card_control("calendar-today");
     assert_eq!(h.app.calendar.view.day,chrono::NaiveDate::from_ymd_opt(2026,10,28).unwrap());
     assert_eq!(h.app.page,7);assert!(!h.app.settings_open);
 }
@@ -11189,7 +11133,7 @@ fn weather_page_shows_the_local_snapshot_and_forecast(){
         ],at:chrono::Utc::now().timestamp()});
     h.app.show_page(8);h.hover(H::local(300.0,60.0),1.0);
     assert_eq!(h.app.page,8,"天气应是第九个页面");
-    for phrase in ["9°","毛毛雨","杭州","今天","明天","周三","周四","60%","体感","6°","湿度","58%","日出 06:52","日落 17:21"]{
+    for phrase in ["9°","毛毛雨","杭州","今天","明天","周三","周四","60%","体感","6°","湿度","58%","日出","06:52","日落","17:21"]{
         assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text().contains(phrase))),"天气页缺少：{phrase}");
     }
     for s in &h.shapes{if let egui::Shape::Text(t)=&s.shape{assert!(s.clip_rect.contains_rect(t.visual_bounding_rect()),"天气页文字被裁切：{}",t.galley.text());}}

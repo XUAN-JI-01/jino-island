@@ -9,7 +9,7 @@ fn lunar_line(c: &Card, day: NaiveDate) {
     let name = crate::tr!("农历{label}","Lunar {label}";label=moon.label);
     c.centered_text(
         DATE_X,
-        55.5,
+        56.8,
         &name,
         8.5,
         W::Regular,
@@ -23,7 +23,7 @@ fn lunar_line(c: &Card, day: NaiveDate) {
         c.fill(x, 50., width, 11., 5.5, Color32::from_rgb(27, 45, 63));
         c.centered_text(
             x + width * 0.5,
-            55.5,
+            56.8,
             term,
             size,
             W::Semibold,
@@ -62,18 +62,8 @@ impl App {
     pub(super) fn month_grid_panel(&mut self, c: &Card, today: NaiveDate) {
         let active = self.calendar.view.day;
         let month = self.calendar.view.month;
-        let label = active
-            .format(crate::tr!("%-m月%-d日", "%b %-d"))
-            .to_string();
-        let width = c.text(
-            DATE_X,
-            45.5,
-            &label,
-            13.,
-            W::Semibold,
-            theme::WHITE,
-            H::Left,
-        );
+        c.centered_text(DATE_X, 43., &active.format("%d").to_string(), 19., W::Bold, theme::WHITE, H::Left);
+        let month_name = active.format(crate::tr!("%-m月","%b")).to_string();
         let weekday = if crate::locale::is_english() {
             short_weekday(active)
         } else {
@@ -88,10 +78,10 @@ impl App {
             ][active.weekday().num_days_from_monday() as usize]
         };
         c.text(
-            DATE_X + width + 6.,
+            DATE_X + 36.,
             45.5,
-            weekday,
-            8.,
+            &format!("{month_name} · {weekday}"),
+            9.,
             W::Regular,
             CALENDAR_ACCENT,
             H::Left,
@@ -239,22 +229,10 @@ impl App {
                 }
             }
         }
-        bar.fill(280., 9., 54., 18., 8., Color32::from_rgb(30, 30, 33));
-        source_icon(bar, Source::Calendar(None), 286., 13., 10.);
-        bar.centered_text(
-            312.,
-            18.,
-            crate::tr!("日程", "Events"),
-            if crate::locale::is_english() { 9. } else { 10. },
-            W::Semibold,
-            theme::WHITE,
-            H::Center,
-        );
-        if bar
-            .hit(280., 9., 54., 18., "calendar-today")
-            .on_hover_text(crate::tr!("回到今天", "Go to today"))
-            .clicked()
-        {
+        let today_button = bar.hit(303., 8., 30., 20., "calendar-today")
+            .on_hover_text(crate::tr!("回到今天","Go to today"));
+        source_icon(bar, Source::Calendar(None), 311., 11., 14.);
+        if today_button.clicked() {
             if self.calendar.agenda {
                 self.show_calendar_agenda(calendar::month_start(today));
             } else {

@@ -3,7 +3,7 @@ mod overview;
 mod meters;
 mod program_icons;
 mod resident;
-use meters::{glass_bar,glass_span};
+use meters::glass_bar;
 use program_icons::program_icon;
 mod details;
 mod traces;
@@ -56,9 +56,6 @@ const TAB_Y: f32 = 36.0;
 const TAB_H: f32 = 44.0;
 const TAB_GAP: f32 = 5.0;
 // 详情页：左列大环与读数，右列主视图与列表
-const HERO_X: f32 = 89.0;
-const HERO_Y: f32 = VIZ_Y + VIZ_H * 0.5 + 4.0;
-const HERO_R: f32 = 40.0;
 const SIDE_R: f32 = 141.0;
 const COL_X: f32 = 161.0;
 const COL_W: f32 = RIGHT - COL_X;
@@ -81,7 +78,8 @@ fn card_column(index: usize, count: usize, top: f32, height: f32) -> [f32; 4] {
 }
 
 fn top_card(index: usize) -> [f32; 4] {
-    card_column(index, 3, TOP_Y, TOP_H)
+    let step = TOP_H / 3.;
+    [LEFT, TOP_Y + index as f32 * step, RIGHT - LEFT, step - 2.]
 }
 fn io_card(index: usize) -> [f32; 4] {
     card_column(index, 2, IO_Y, IO_H)
@@ -252,6 +250,19 @@ fn neon(c: &Card, pts: &[(f32, f32)], width: f32, color: Color32) {
 }
 
 impl App {
+    pub(crate) fn performance_card_height(&self) -> f32 {
+        let r = &self.performance.latest;
+        match self.performance_view() {
+            View::Overview => OVERVIEW_H,
+            View::Cpu | View::Memory => {
+                let count = if self.performance_view()==View::Cpu { r.by_cpu.len() } else { r.by_memory.len() };
+                (LIST_Y + 20. + ROW * count.clamp(1, LIST_ROWS) as f32).max(288.)
+            }
+            View::Gpu => 261. + ROW * r.gpu_engines.len().clamp(1,4) as f32,
+            View::Disk | View::Network => PAGE_H,
+        }
+    }
+
     pub(crate) fn performance_on_bar(&self) -> bool {
         self.module_on(PERFORMANCE_PAGE) && self.settings.show_performance && !self.effective_minimal()
             && (self.settings.performance_bar != BarStyle::Custom || self.settings.performance_visible_metrics() != 0)

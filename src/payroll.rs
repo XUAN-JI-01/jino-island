@@ -28,7 +28,7 @@ use std::time::Duration;
 pub(crate) const ACCENT: Color32 = Color32::from_rgb(111, 219, 162);
 const TRACK_LEFT: f32 = 44.;
 const TRACK_RIGHT: f32 = crate::app::PW - TRACK_LEFT;
-const TRACK_CENTER: f32 = 112.;
+const TRACK_CENTER: f32 = 107.;
 const TRACK_HEIGHT: f32 = 4.5;
 const PET_WIDTH: f32 = 38.;
 const PET_HEIGHT: f32 = 20.;
@@ -131,6 +131,43 @@ struct Payday {
 }
 struct PayNotice {
     id: String,
+}
+/// Integrate each paid interval once. The horizontal parts show unpaid time and
+/// the muted continuation is the rest of the configured shift.
+fn earnings_profile(c: &Card, shift: &Summary, now: i64) {
+    if shift.daily <= 0. || shift.shift_end <= shift.shift_start || shift.phase=="day-off" { return; }
+    let (left,right,top,bottom)=(229.,TRACK_RIGHT,54.,77.);
+    let span=(shift.shift_end-shift.shift_start) as f64;
+    let cursor=now.clamp(shift.shift_start,shift.shift_end);
+    let mut points=vec![shift.shift_start,cursor,shift.shift_end];
+    for pause in shift.breaks.iter().filter(|p| !p.paid) {
+        for at in [pause.from,pause.to] {
+            points.push((shift.shift_origin+at).clamp(shift.shift_start,shift.shift_end));
+        }
+    }
+    points.sort_unstable();
+    points.dedup();
+    let x=|at| left+(right-left)*((at-shift.shift_start) as f64/span) as f32;
+    let y=|cash:f64| bottom-(bottom-top)*(cash/shift.daily).clamp(0.,1.) as f32;
+    let mut cash=0.;
+    let mut marker=(left,bottom);
+    for edge in points.windows(2) {
+        let (start,end)=(edge[0],edge[1]);
+        let elapsed=start-shift.shift_origin;
+        let unpaid=shift.breaks.iter().any(|p| !p.paid && p.from<=elapsed && elapsed<p.to);
+        let next=if unpaid {cash} else {cash+shift.rate*(end-start) as f64};
+        let (a,b)=((x(start),y(cash)),(x(end),y(next)));
+        let past=end<=cursor;
+        if past {
+            c.poly(&[a,b,(b.0,bottom),(a.0,bottom)],crate::paint::alpha(ACCENT,0.13));
+            marker=b;
+        }
+        c.seg(a,b,if past {1.75}else{1.},crate::paint::alpha(ACCENT,if past {1.}else{0.39}));
+        cash=next;
+    }
+    c.seg((left,bottom+2.),(right,bottom+2.),0.65,crate::paint::alpha(theme::GRAY,0.35));
+    c.circle(marker.0,marker.1,4.,crate::paint::alpha(ACCENT,0.20));
+    c.circle(marker.0,marker.1,2.,ACCENT);
 }
 fn money(amount: f64) -> String {
     let formatted = format!("{amount:.2}");
@@ -316,8 +353,8 @@ impl AmountRoll {
         progress
     }
     fn draw(&self,c:&Card,progress:f32,maximum:&str,right_limit:f32) {
-        let cy=75.0;
-        let advance=|ch:char,size:f32|if ch.is_ascii_digit(){crate::paint::numeric_width(c.ui.ctx(),"0",size,W::Semibold).ceil()+3.}
+        let cy=67.0;
+        let advance=|ch:char,size:f32|if ch.is_ascii_digit(){crate::paint::numeric_width(c.ui.ctx(),"0",size,W::Semibold).ceil()+1.}
             else {c.text_w(&ch.to_string(),size,W::Semibold)+1.};
         let width=|text:&str,size:f32|text.chars().map(|ch|advance(ch,size)).sum::<f32>();
         let size=[27.,25.,22.,20.,18.,16.,14.].into_iter().find(|&s|width(maximum,s)<=right_limit-62.).unwrap_or(13.);
@@ -519,22 +556,30 @@ impl App {
         }
         let now = Local::now().timestamp();
         let rolling=self.payroll.roll.update(money(s.earned_at(now)),self.t,crate::bar_layout::animations_enabled());
-        c.centered_text(44.0,48.0,"今日已赚",11.0,W::Regular,theme::GRAY,H::Left);
-        let hourly=if s.active {format!("时薪 ¥{}",money(s.rate*3600.))}else{String::new()};
-        let right=TRACK_RIGHT-9.-c.text_w(&hourly,11.,W::Regular);
-        self.payroll.roll.draw(c,rolling,&money(s.daily),right);
+        c.centered_text(TRACK_LEFT,43.,"今日已赚",10.5,W::Regular,theme::GRAY,H::Left);
+        let hourly=if s.active {format!("¥{}",money(s.rate*3600.))}else{"—".into()};
+        self.payroll.roll.draw(c,rolling,&money(s.daily),219.);
+        earnings_profile(c,s,now);
         let dark_ink = self.island_palette().is_some_and(|palette| palette.ink[0] < 128);
         let state_ink = match s.phase.as_str() {
             "working" | "done" => ACCENT,
             "paid-break" | "unpaid-break" | "day-off" => Color32::from_rgb(242, 183, 112),
             _ => theme::GRAY,
         };
-        c.centered_text(TRACK_RIGHT, 48., s.state_name(), 11., W::Semibold, state_ink, H::Right);
-        if s.active {c.centered_text(TRACK_RIGHT,75.,&hourly,11.,W::Regular,theme::GRAY,H::Right);}
+        c.circle(TRACK_RIGHT-c.text_w(s.state_name(),10.5,W::Semibold)-7.,44.,2.6,state_ink);
+        c.centered_text(TRACK_RIGHT,44.,s.state_name(),10.5,W::Semibold,state_ink,H::Right);
         let span=(s.shift_end-s.shift_start).max(1) as f32;
         let progress=if s.phase=="day-off"{0.0}else{((now-s.shift_start) as f32/span).clamp(0.,1.)};
         let (left, right, y, thickness) = (TRACK_LEFT, TRACK_RIGHT, TRACK_CENTER - TRACK_HEIGHT / 2., TRACK_HEIGHT);
         let rail = right - left;
+        if s.shift_end>s.shift_start && s.phase!="day-off" {
+            for (x,at,align) in [(left,s.shift_start,H::Left),(right,s.shift_end,H::Right)] {
+                if let Some(dt)=chrono::DateTime::from_timestamp(at,0) {
+                    c.tabular_text(x,89.,&dt.with_timezone(&Local).format("%H:%M").to_string(),9.5,W::Regular,theme::GRAY,align);
+                }
+            }
+            c.centered_text((left+right)*0.5,89.,&format!("{}  {:.0}%",crate::tr!("班次","Shift"),progress*100.),10.,W::Semibold,ACCENT,H::Center);
+        }
         c.fill(left,y,rail,thickness,thickness/2.,theme::TRACK);
         if progress>0. { c.fill(left,y,rail*progress,thickness,thickness/2.,ACCENT); }
         for pause in &s.breaks{
@@ -550,43 +595,13 @@ impl App {
         }
         let activity = self.activity_face();
         self.payroll.portrait.draw(c, s, self.t, dark_ink, progress, activity, &mut self.dabai.gestures);
-        c.centered_text(
-            44.0,
-            130.0,
-            if s.active {
-                "距离下班"
-            } else {
-                "距离上班"
-            },
-            10.5,
-            W::Regular,
-            theme::GRAY,
-            H::Left,
-        );
-        c.centered_text(
-            44.0,
-            148.0,
-            &s.countdown(now),
-            12.0,
-            W::Semibold,
-            theme::WHITE,
-            H::Left,
-        );
-        let (label, value) = s
-            .payday
-            .as_ref()
-            .map(|d| ("发薪日", d.countdown.clone()))
-            .unwrap_or_else(|| ("周期工作日", format!("{} 天", s.shifts_per_cycle)));
-        c.centered_text(TRACK_RIGHT, 130.0, label, 10.5, W::Regular, theme::GRAY, H::Right);
-        c.centered_text(
-            TRACK_RIGHT,
-            148.0,
-            &value,
-            12.0,
-            W::Semibold,
-            theme::WHITE,
-            H::Right,
-        );
+        let (pay_label,pay_value)=s.payday.as_ref().map(|d|("发薪日",d.countdown.clone())).unwrap_or_else(||("周期工作日",format!("{} 天",s.shifts_per_cycle)));
+        for (i,(label,value)) in [(if s.active {"距离下班"} else {"距离上班"},s.countdown(now)),("时薪",hourly),(pay_label,pay_value)].into_iter().enumerate(){
+            let x=TRACK_LEFT+i as f32*113.;
+            if i>0 { c.seg((x-10.,128.),(x-10.,153.),0.7,Color32::from_white_alpha(45)); }
+            c.text(x,134.,label,9.5,W::Regular,theme::GRAY,H::Left);
+            c.text(x,154.,&c.fit(&value,13.,W::Semibold,101.),13.,W::Semibold,theme::WHITE,H::Left);
+        }
     }
     pub(crate) fn payroll_settings(&mut self, ui: &mut egui::Ui) {
         use crate::extras::{settings_card, settings_label};

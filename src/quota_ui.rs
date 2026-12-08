@@ -393,23 +393,21 @@ impl App {
         if a.provider==Provider::Codex{
             let windows=snapshot.map(Snapshot::rings).unwrap_or_default();
             let inks=colors;
-            codex_rings(c,76.0,100.0,64.0,&windows,inks);
-            c.centered_text(121.0,75.0,crate::tr!("剩余额度","Remaining"),10.5,W::Regular,theme::GRAY,H::Left);
             let plan=snapshot.map(|s|s.plan.as_str()).filter(|s|!s.is_empty()).unwrap_or("—");
             let mut details=vec![(crate::tr!("套餐","Plan").into(),plan.to_string())];
             let now=chrono::Local::now();
+            c.centered_text(44.,65.,crate::tr!("剩余额度","Remaining"),10.,W::Regular,theme::GRAY,H::Left);
             for (i,w) in windows.iter().enumerate(){
-                let row=97.0+22.0*i as f32;
-                c.circle(124.0,row,3.0,inks[i]);
-                c.centered_text(133.0,row,&c.fit(&w.display_label(),11.0,W::Semibold,77.0),11.0,W::Semibold,theme::WHITE,H::Left);
+                meters::period_gauge(c, w, inks[i], i, windows.len());
                 if let Some(at)=w.reset.and_then(|v|chrono::DateTime::from_timestamp(v,0)).map(|v|v.with_timezone(&chrono::Local)){
                     let time=if at<=now{crate::tr!("待刷新","Pending").into()}else if at.date_naive()==now.date_naive(){at.format("%H:%M").to_string()}else{at.format("%m/%d %H:%M").to_string()};
                     details.push((crate::tr!("{}重置","{} reset";w.display_label()),time));
                 }
             }
+            c.seg((219.,66.),(219.,124.),0.7,Color32::from_white_alpha(47));
             if windows.is_empty(){
                 let text=result.and_then(|r|r.as_ref().err()).map(String::as_str).unwrap_or(crate::tr!("等待更新","Awaiting data"));
-                c.centered_text(121.0,97.0,&c.fit(text,10.0,W::Regular,87.0),10.0,W::Regular,theme::GRAY,H::Left);
+                c.centered_text(44.0,97.0,&c.fit(text,10.0,W::Regular,162.0),10.0,W::Regular,theme::GRAY,H::Left);
             }
             crate::jimeng::details_grid(c,&details,colors[0]);
             let tip=self.quota_ring_summary(a,snapshot);

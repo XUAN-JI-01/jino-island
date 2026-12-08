@@ -2,8 +2,6 @@ use super::*;
 pub(super) const PILL_ICON: f32 = 15.;
 pub(super) const PILL_GAP: f32 = 3.;
 pub(super) const PLACE_MAX: f32 = 84.;
-pub(super) const SUN_SLIDE: f32 = 1.4;
-pub(super) const TAP_FX: f32 = 0.38;
 pub(super) const AMBIENT_SECS: f64 = 6.;
 pub(super) fn temp_text(value: f32) -> String {
     format!("{}°", value.round() as i32)
@@ -72,26 +70,6 @@ pub(super) fn chevron_down(c: &Card, x: f32, y: f32, open: f32) {
         color,
     );
 }
-pub(super) fn ease_out(x: f32) -> f32 {
-    let inverse = 1. - x.clamp(0., 1.);
-    1. - inverse * inverse * inverse
-}
-pub(super) fn paint_tap(c: &Card, x: f32, y: f32, progress: f32, color: Color32) {
-    let remaining = (1. - progress).clamp(0., 1.);
-    c.ring(
-        x,
-        y,
-        4. + 13. * ease_out(progress),
-        0.3 + 1.1 * remaining,
-        paint::alpha(color, 0.7 * remaining),
-    );
-    c.circle(
-        x,
-        y,
-        3.2 * remaining.powi(3),
-        paint::alpha(color, 0.85 * remaining),
-    );
-}
 pub(super) fn ambient_clock(ctx: &egui::Context, id: egui::Id, active: bool, now: f64) -> f32 {
     let elapsed = ctx.data_mut(|d| {
         let state = d.get_temp_mut_or_insert_with(id, || (now, 0_f64));
@@ -106,12 +84,4 @@ pub(super) fn ambient_clock(ctx: &egui::Context, id: egui::Id, active: bool, now
         ctx.request_repaint_after(std::time::Duration::from_secs_f32(1. / 30.));
     }
     elapsed as f32
-}
-pub(super) fn weather_now(env: &Env) -> i64 {
-    use chrono::{Local, NaiveDate, NaiveTime, TimeZone};
-    let event = NaiveDate::parse_from_str(&env.today, "%Y-%m-%d")
-        .ok()
-        .zip(NaiveTime::parse_from_str(&env.clock, "%H:%M:%S").ok())
-        .and_then(|(date, hour)| Local.from_local_datetime(&date.and_time(hour)).earliest());
-    event.map_or_else(|| chrono::Utc::now().timestamp(), |time| time.timestamp())
 }

@@ -132,10 +132,7 @@ pub struct State {
     location_proxy: Option<String>,
 
     // These times are local UI animation times, independent of the forecast clock.
-    pub solar_at: f64,
-    pub solar_open: bool,
     pub show_week: bool,
-    pub tap: Option<(f32, f32, f64)>,
 
     cache: Option<PathBuf>,
     cached: Vec<Snapshot>,
@@ -197,7 +194,6 @@ impl State {
         self.failures = 0;
         self.error = None;
         self.picker_open = false;
-        self.solar_open = false;
         self.manual_city = position.is_some();
         self.active_position = position;
         self.snapshot = self

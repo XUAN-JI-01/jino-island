@@ -22,7 +22,7 @@ pub(super) fn hint(ui: &mut egui::Ui, entry: &Entry<'_>) {
 }
 fn feature(c: &Card, event: &mail::Meeting, date: NaiveDate, now: i64, today: NaiveDate) {
     c.centered_text(
-        167.,
+        187.,
         68.,
         &event_time(event, date),
         23.,
@@ -65,7 +65,7 @@ fn feature(c: &Card, event: &mail::Meeting, date: NaiveDate, now: i64, today: Na
             crate::tr!("%m-%d %H:%M", "%b %-d %H:%M")
         };
         c.centered_text(
-            168.,
+            187.,
             110.,
             &crate::tr!("{at} 结束","Ends {at}";at=end.format(fmt)),
             8.4,
@@ -74,7 +74,7 @@ fn feature(c: &Card, event: &mail::Meeting, date: NaiveDate, now: i64, today: Na
             H::Left,
         );
     }
-    c.seg((167., 121.), (376., 121.), 0.6, Color32::from_gray(39));
+    c.seg((187., 121.), (376., 121.), 0.6, Color32::from_gray(39));
 }
 struct Row<'a> {
     day: NaiveDate,
@@ -92,23 +92,26 @@ impl Row<'_> {
         let top = self.line.map(|n| 130. + 18.8 * n as f32).unwrap_or(52.);
         let center = if featured { 93. } else { top + 8. };
         let height = if featured { 68. } else { 18.8 };
-        let row = c.hit(164., top, 214., height, ("calendar-event", &key));
+        let row = c.hit(177., top, 201., height, ("calendar-event", &key));
         if focused || row.hovered() {
             c.fill(
-                164.,
+                177.,
                 top,
-                214.,
+                201.,
                 height,
                 5.,
                 Color32::from_gray(if focused { 29 } else { 20 }),
             );
         }
+        let mark_y = if featured {68.} else {center};
+        c.seg((180.,top+2.),(180.,top+height-2.),0.7,crate::paint::alpha(CALENDAR_ACCENT,0.28));
+        c.circle(180.,mark_y,if featured {2.7} else {1.7},CALENDAR_ACCENT);
         let mut x = if featured {
             feature(c, item, self.day, now, today);
-            168.
+            187.
         } else {
             let another = self.day != self.selected_day;
-            let pos = if another { 201. } else { 169. };
+            let pos = if another { 216. } else { 187. };
             if another {
                 c.centered_text(
                     187.,
@@ -131,9 +134,9 @@ impl Row<'_> {
                 H::Left,
             );
             if another {
-                236.
+                250.
             } else {
-                204.
+                221.
             }
         };
         let size = if featured { 16. } else { 13. };
@@ -237,10 +240,10 @@ fn no_events(
     } else {
         crate::tr!("当天暂无日程", "No events today")
     };
-    c.text(198., 80., reason, 12., W::Semibold, theme::WHITE, H::Left);
+    c.text(187., 80., reason, 14., W::Semibold, theme::WHITE, H::Left);
     let (add, button) = paint::capsule(
         c,
-        197.,
+        187.,
         89.,
         76.,
         20.,
@@ -248,8 +251,9 @@ fn no_events(
         theme::BTN,
         theme::BTN_HOVER,
     );
+    c.stroke(187.,89.,76.,20.,10.,0.8, CALENDAR_ACCENT);
     button.centered_text(
-        235.,
+        225.,
         99.,
         crate::tr!("＋ 添加日程", "+ Add event"),
         9.,
@@ -287,6 +291,7 @@ fn no_events(
 }
 impl App {
     pub(super) fn paint_day(&mut self, c: &Card, env: &Env, now: i64, today: NaiveDate) {
+        c.seg((174.,36.), (174.,182.), 0.7, crate::paint::alpha(theme::GRAY,0.28));
         let day = self.calendar.view.day;
         let day_name = if today == day {
             crate::tr!("今天", "Today")

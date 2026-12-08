@@ -29,7 +29,6 @@ impl App {
     }
     fn open_forecast_from(&mut self, response: egui::Response, tip: String) {
         if crate::quota_ui::bar_tooltip(response, tip).clicked() {
-            self.weather.solar_open = false;
             self.show_page(WEATHER_PAGE);
         }
     }

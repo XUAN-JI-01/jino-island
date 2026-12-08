@@ -1418,7 +1418,7 @@ impl App {
     }
 
     fn page_content_height(&self)->f32 {
-        if self.page==PERFORMANCE_PAGE {if self.performance_view()==crate::performance::View::Overview{crate::performance_ui::OVERVIEW_H}else{crate::performance_ui::PAGE_H}}else if self.page==BLUETOOTH_PAGE {194.0}else if self.page==CALENDAR_PAGE {CALENDAR_H}else if self.page==WEATHER_PAGE {WEATHER_H}else if self.page==PAYROLL_PAGE{169.0}else if self.page==6{176.0}else if self.page==5&&self.mail.open_uid.is_some(){236.0}else{PH}
+        if self.page==PERFORMANCE_PAGE {self.performance_card_height()}else if self.page==BLUETOOTH_PAGE {194.0}else if self.page==CALENDAR_PAGE {CALENDAR_H}else if self.page==WEATHER_PAGE {WEATHER_H}else if self.page==PAYROLL_PAGE{169.0}else if self.page==6{176.0}else if self.page==5&&self.mail.open_uid.is_some(){236.0}else{PH}
     }
 
     // ---------------------------------------------------------------
@@ -2306,8 +2306,7 @@ impl App {
             4 => (crate::tr!("待办", "Tasks"), crate::tr!("清单", ""), theme::GREEN),
             5 => (crate::tr!("邮箱", "Mail"), "", theme::CYAN),
             6 => (crate::tr!("AI", "AI "), crate::tr!("额度", "Usage"), self.quota_page_tint()),
-            8 if !self.weather.solar_open && self.weather.snapshot.is_some() => return,
-            8 if self.weather.solar_open => (crate::tr!("日出", "Sunrise "), crate::tr!("日落", "& Sunset"), theme::YELLOW),
+            8 if self.weather.snapshot.is_some() => return,
             PERFORMANCE_PAGE => (crate::tr!("系统", "Performance"), crate::tr!("性能", ""), crate::performance_ui::CPU_COLOR),
             8 => (crate::tr!("当地", "Local "), crate::tr!("天气", "Weather"), theme::CYAN),
             // 详情页的标题带返回箭头，由页面自己画。

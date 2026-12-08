@@ -152,28 +152,7 @@ impl App {
             H::Center,
         );
     }
-    fn solar_button(&mut self, c: &Card, now: f64) -> egui::Response {
-        let (x, y, w, h, id) = if self.weather.solar_open {
-            (79., 26., 59., 18., "weather-back")
-        } else {
-            (283., 79., 101., 24., "weather-sun-tile")
-        };
-        let button = c
-            .hit(x, y, w, h, id)
-            .on_hover_cursor(CursorIcon::PointingHand);
-        if button.clicked() {
-            self.weather.solar_open = !self.weather.solar_open;
-            self.weather.solar_at = now;
-            let at = button
-                .interact_pointer_pos()
-                .map(|p| c.to_local(p))
-                .unwrap_or(egui::pos2(x + w * 0.5, y + h * 0.5));
-            self.weather.tap = Some((at.x, at.y, now));
-        }
-        button
-    }
     fn forecast_layers(&mut self, c: &Card, env: &Env) {
-        let interaction = self.solar_button(c, env.t);
         let ctx = c.ui.ctx();
         let seen = ctx.data_mut(|d| {
             let entry = d
@@ -191,62 +170,14 @@ impl App {
             .is_some_and(|point| c.rect(36., 34., 347., WEATHER_H - 48.).contains(point));
         let ticking = c.live && (within || env.t - seen < AMBIENT_SECS);
         let time = ambient_clock(ctx, Id::new(("weather-ambient", c.live)), ticking, env.t);
-        let in_solar = self.weather.solar_open;
-        let over = interaction.hovered() && !in_solar;
-        let animate = |key: &str, on: bool, duration: f32| {
-            ctx.animate_bool_with_time(Id::new((key, c.live)), on, duration)
-        };
-        let hover = animate("weather-entry-lift", over, 0.25);
-        let press = animate(
-            "weather-entry-press",
-            over && interaction.is_pointer_button_down_on(),
-            0.08,
-        );
-        let mix = animate("weather-view-blend", in_solar, 0.24);
-        let slide = if in_solar {
-            ((env.t - self.weather.solar_at) as f32 / SUN_SLIDE).clamp(0., 1.)
-        } else {
-            1.
-        };
         let now = chrono::Utc::now().timestamp();
         let has_hours = self.weather.snapshot.as_ref().is_some_and(|r| r.hours.iter().any(|h|h.at>now));
-        if has_hours && !in_solar && !self.weather.picker_open {
+        if has_hours && !self.weather.picker_open {
             let toggle=c.hit(300.,103.,84.,14.,"weather-forecast-period").on_hover_cursor(CursorIcon::PointingHand);
             if toggle.clicked() {self.weather.show_week=!self.weather.show_week;}
         }
         if let Some(report) = self.weather.snapshot.as_ref() {
-            if mix < 1. {
-                let panel = c
-                    .ghost()
-                    .scaled(209.5, 128., 1. - 0.04 * mix)
-                    .faded((1. - mix).powi(2));
-                paint_forecast(&panel, report, time, hover, press, now, has_hours, self.weather.show_week);
-            }
-            if mix > 0. {
-                let panel = c
-                    .ghost()
-                    .scaled(209.5, 128., 0.96 + 0.04 * mix)
-                    .faded(mix * mix);
-                paint_sun_times(&panel.scaled(209.5,0.,0.74), report, weather_now(env), time, slide);
-            }
-        }
-        if let Some((x, y, since)) = self.weather.tap {
-            let progress = (env.t - since) as f32 / TAP_FX;
-            if progress >= 1. {
-                self.weather.tap = None;
-            } else {
-                paint_tap(
-                    c,
-                    x,
-                    y,
-                    progress.clamp(0., 1.),
-                    if in_solar { SUN } else { theme::CYAN },
-                );
-            }
-        }
-        let animating = [mix, hover, press].into_iter().any(|v| v > 0. && v < 1.);
-        if c.live && (animating || slide < 1. || self.weather.tap.is_some()) {
-            ctx.request_repaint();
+            paint_forecast(c,report,time,now,has_hours,self.weather.show_week);
         }
     }
     pub(crate) fn page_weather(&mut self, c: &Card, header: &Card, env: &Env, cmds: &mut Vec<Cmd>) {

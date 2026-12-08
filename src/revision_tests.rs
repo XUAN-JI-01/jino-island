@@ -568,10 +568,7 @@ fn capsule_desk_native_wake_and_weather_gallery() {
     h.app.weather.snapshot=Some(crate::weather::Snapshot{place:"杭州".into(),temp:19.,day:true,code:2,feels:Some(18.),humidity:Some(57),wind:Some(12.),high:Some(19.),low:Some(12.),days,sunrise:Some("06:52".into()),sunset:Some("18:11".into()),sun_times:Some(sun),at:day_start+17*3600+42*60,..Default::default()});
     h.app.show_page(8);
     capture(&mut h,&mut raster,"weather-overview.png");
-    let tile=h.ctx.read_response(egui::Id::new(("card",true,"weather-sun-tile"))).unwrap().interact_rect.center();
-    h.click(tile);
-    assert!(h.app.weather.solar_open);
-    capture(&mut h,&mut raster,"weather-solar.png");
+    assert!(h.ctx.read_response(egui::Id::new(("card",true,"weather-sun-tile"))).is_none());
 }
 
 #[cfg(all(windows, feature = "sdk-material"))]
