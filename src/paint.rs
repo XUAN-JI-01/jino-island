@@ -23,6 +23,7 @@ pub struct Card<'a> {
     pub origin: Pos2,
     pub s: f32,
     pub live: bool,
+    pub(crate) expanded_glass: Option<bool>,
     pub(crate) readout: Option<Id>,
     pub(crate) face_pointer: Option<&'a crate::dabai_gestures::FramePointer>,
 }
@@ -34,6 +35,7 @@ impl<'a> Card<'a> {
             origin,
             s: 1.,
             live: true,
+            expanded_glass: None,
             readout: None,
             face_pointer: None,
             painter: ui.painter().with_clip_rect(clip),

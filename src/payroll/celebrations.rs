@@ -200,17 +200,23 @@ impl App {
             ctx.request_repaint_after(delay);
         }
         if tick.lunch {
-            self.queue_shift_scene(ctx, ShiftOccasion::Lunch);
+            self.queue_shift_scene(ctx, ShiftOccasion::Lunch, false);
         }
         if tick.close {
-            self.queue_shift_scene(ctx, ShiftOccasion::OffWork);
+            self.queue_shift_scene(ctx, ShiftOccasion::OffWork, false);
         }
     }
 
-    pub(super) fn queue_shift_scene(&mut self, ctx: &egui::Context, occasion: ShiftOccasion) {
+    pub(crate) fn queue_shift_scene(&mut self, ctx: &egui::Context, occasion: ShiftOccasion, preview: bool) {
         let reduced_motion =
             !crate::bar_layout::animations_enabled() || ctx.style().animation_time <= 0.;
+        let scenes = &mut self.settings.dabai.scenes;
+        let style = scenes.choose(occasion, preview.then_some(&mut self.payroll.preview_styles));
+        let wages = (occasion == ShiftOccasion::OffWork && scenes.show_wages && self.settings.dabai.payroll.monthly > 0.)
+            .then(|| std::sync::Arc::new(super::SceneWages(self.settings.dabai.payroll.clone())));
+        if !preview { self.settings.save(); }
         self.pending.push(Cmd::ShowShiftScene {
+            options: crate::app::SceneOptions { style, wages },
             occasion,
             reduced_motion,
         });

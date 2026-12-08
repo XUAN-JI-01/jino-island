@@ -97,11 +97,12 @@ impl App {
     }
 
     pub(super) fn performance_sampling(&mut self, ctx: &egui::Context, env: &Env, resident: bool) {
-        let page = self.open && self.page == PERFORMANCE_PAGE;
+        let page = self.open && self.desk.view == crate::capsule_desk::View::Original && self.page == PERFORMANCE_PAGE;
+        let home = self.open && self.desk.view == crate::capsule_desk::View::Home && self.settings.dabai.home_widgets.contains(&PERFORMANCE_PAGE);
         let pill = !self.open && resident && self.notice.is_none();
         let available = !env.screen_locked && !env.fullscreen_hidden;
         let details = available && page && self.performance_view() != crate::performance::View::Overview;
-        self.performance.tick(self.module_on(PERFORMANCE_PAGE), available && (page || pill), details, self.settings.performance_temperature, ctx);
+        self.performance.tick(self.module_on(PERFORMANCE_PAGE), available && (page || home || pill), details, self.settings.performance_temperature, ctx);
         if self.page != PERFORMANCE_PAGE { self.performance.view = None; }
     }
 

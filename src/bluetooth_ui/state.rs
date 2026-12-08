@@ -241,7 +241,7 @@ impl App {
                     self.enqueue_alert(
                         Alert {
                             title: "蓝牙设备".into(),
-                            body: format!("{} · {} · {}", d.name, e.status(), percent(n, Some(r))),
+                            body: format!("{} · {} · {}", self.settings.dabai.wireless_name(&d.id, &d.name), e.status(), percent(n, Some(r))),
                             source: AlertSource::Internal,
                             page: BLUETOOTH_PAGE,
                             at: self.t,

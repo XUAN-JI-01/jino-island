@@ -1,6 +1,20 @@
 //! Salary estimates and the live capsule readout.
 mod estimate;
 mod celebrations;
+mod scene_settings;
+pub(crate) use scene_settings::SceneSettings;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SceneWages(Preferences);
+
+impl SceneWages {
+    pub(crate) fn current(&self, now: chrono::DateTime<Local>) -> Option<(String, f32)> {
+        let s = self.0.calculate(now.timestamp(), now.offset().local_minus_utc()/60).ok()?;
+        if !s.summary.is_empty() || s.daily <= 0. { return None; }
+        let earned = s.earned_at(now.timestamp());
+        Some((money(earned), (earned / s.daily).clamp(0.,1.) as f32))
+    }
+}
 use crate::{
     app::{App, PAYROLL_PAGE},
     paint::{Card, H},
@@ -94,6 +108,19 @@ struct Summary {
     payday: Option<Payday>,
     notice: Option<PayNotice>,
 }
+fn money_cells(c:&Card, key:&str, mut right:f32, cy:f32, text:&str, size:f32) {
+    let digit=crate::paint::numeric_width(c.ui.ctx(),"0",size,W::Semibold);
+    for (place,ch) in text.bytes().rev().enumerate() {
+        let buf=[ch];
+        let label=std::str::from_utf8(&buf).unwrap_or("");
+        let step=if ch.is_ascii_digit(){digit}else{c.text_w(label,size,W::Semibold)};
+        let center=right-step/2.;
+        if ch.is_ascii_digit() {c.rolling((key,place)).centered_text(center,cy,label,size,W::Semibold,theme::WHITE,H::Center);}
+        else {c.centered_text(center,cy,label,size,W::Semibold,theme::WHITE,H::Center);}
+        right-=step;
+    }
+}
+
 struct ShiftBreak { from:i64, to:i64, paid:bool }
 struct Payday {
     countdown: String,
@@ -146,6 +173,7 @@ impl Summary {
             match display {
                 1 => return countdown(),
                 2 => return cash().max(countdown()),
+                0 => return cash(),
                 _ => {}
             }
         }
@@ -178,6 +206,7 @@ impl Summary {
 #[derive(Default)]
 pub(crate) struct Cache {
     scenes: celebrations::Schedule,
+    preview_styles: [u8; 4],
     prefs: Option<Preferences>,
     value: Summary,
     offset: i32,
@@ -282,15 +311,19 @@ impl AmountRoll {
         if progress>=1.0{self.previous.clear();}
         progress
     }
-    fn draw(&self,c:&Card,progress:f32) {
+    fn draw(&self,c:&Card,progress:f32,maximum:&str,right_limit:f32) {
         let cy=75.0;
-        let size=if self.current.len()>11 {22.0}else{27.0};
+        let advance=|ch:char,size:f32|if ch.is_ascii_digit(){crate::paint::numeric_width(c.ui.ctx(),"0",size,W::Semibold).ceil()+3.}
+            else {c.text_w(&ch.to_string(),size,W::Semibold)+1.};
+        let width=|text:&str,size:f32|text.chars().map(|ch|advance(ch,size)).sum::<f32>();
+        let size=[27.,25.,22.,20.,18.,16.,14.].into_iter().find(|&s|width(maximum,s)<=right_limit-62.).unwrap_or(13.);
+        let right=61.+width(maximum,size);
         c.centered_text(44.,cy,"¥",17.,W::Semibold,ACCENT,H::Left);
-        let mut x=61.0;
+        let mut x=right-width(&self.current,size);
         let mut fractional=false;
         for (i,ch) in self.current.char_indices(){
             let digit=ch.is_ascii_digit();
-            let step=if digit{crate::paint::numeric_width(c.ui.ctx(),"0",size,W::Semibold).ceil()+3.0}else{c.text_w(&ch.to_string(),size,W::Semibold)+1.0};
+            let step=advance(ch,size);
             let ink=if fractional{ACCENT}else{theme::WHITE};
             if ch=='.'{fractional=true;}
             let old=self.previous.as_bytes().len().checked_sub(self.current.len()-i).and_then(|index|self.previous.as_bytes().get(index)).map(|b|*b as char);
@@ -385,13 +418,15 @@ impl App {
     pub(crate) fn payroll_bar(&mut self, c: &Card, x: f32, width: f32) {
         let left = x - width / 2.0;
         let (key, text) = self.payroll_pin_readout();
-        c.rolling(key).resident_value(
+        if key=="resident-earnings" {
+            money_cells(c,key,left+width,crate::paint::RESIDENT_CENTER_Y,&text,crate::theme::size::RESIDENT_VALUE);
+        } else { c.rolling(key).resident_value(
             left + width,
             crate::paint::RESIDENT_CENTER_Y,
             &text,
             theme::WHITE,
             H::Right,
-        );
+        ); }
         if c.hit(left, 1.0, width, 28.0, "payroll-pin")
             .on_hover_text("实时工资")
             .clicked()
@@ -401,8 +436,11 @@ impl App {
     }
     pub(crate) fn payroll_side(&mut self, c: &Card, x: f32, y: f32) {
         let (key, text) = self.payroll_pin_readout();
-        let size = (10.0 * 32.0 / c.text_w(&text, 10.0, W::Semibold).max(1.0)).min(10.0);
-        c.rolling(key).centered_text(
+        let amount=key=="resident-earnings";
+        let sample=if amount {money(self.payroll.value.daily)}else{text.clone()};
+        let size=(10.*32./crate::paint::numeric_width(c.ui.ctx(),&sample,10.,W::Semibold).max(1.)).min(10.);
+        if amount { money_cells(c,key,x+crate::paint::numeric_width(c.ui.ctx(),&sample,size,W::Semibold)*0.5,y,&text,size); }
+        else {c.rolling(key).centered_text(
             x,
             y,
             &text,
@@ -410,7 +448,7 @@ impl App {
             W::Semibold,
             theme::WHITE,
             H::Center,
-        );
+        ); }
         if c.hit(x - 17.0, y - 17.0, 34.0, 34.0, "side-payroll")
             .on_hover_text(&text)
             .clicked()
@@ -470,7 +508,9 @@ impl App {
         let now = Local::now().timestamp();
         let rolling=self.payroll.roll.update(money(s.earned_at(now)),self.t,crate::bar_layout::animations_enabled());
         c.centered_text(44.0,48.0,"今日已赚",11.0,W::Regular,theme::GRAY,H::Left);
-        self.payroll.roll.draw(c,rolling);
+        let hourly=if s.active {format!("时薪 ¥{}",money(s.rate*3600.))}else{String::new()};
+        let right=TRACK_RIGHT-9.-c.text_w(&hourly,11.,W::Regular);
+        self.payroll.roll.draw(c,rolling,&money(s.daily),right);
         let dark_ink = self.island_palette().is_some_and(|palette| palette.ink[0] < 128);
         let state_ink = match s.phase.as_str() {
             "working" | "done" => ACCENT,
@@ -478,7 +518,7 @@ impl App {
             _ => theme::GRAY,
         };
         c.centered_text(TRACK_RIGHT, 48., s.state_name(), 11., W::Semibold, state_ink, H::Right);
-        if s.active {c.centered_text(373.,75.,&format!("时薪 ¥{}",money(s.rate*3600.)),11.,W::Regular,theme::GRAY,H::Right);}
+        if s.active {c.centered_text(373.,75.,&hourly,11.,W::Regular,theme::GRAY,H::Right);}
         let span=(s.shift_end-s.shift_start).max(1) as f32;
         let progress=if s.phase=="day-off"{0.0}else{((now-s.shift_start) as f32/span).clamp(0.,1.)};
         let (left, right, y, thickness) = (TRACK_LEFT, TRACK_RIGHT, TRACK_CENTER - TRACK_HEIGHT / 2., TRACK_HEIGHT);
@@ -540,6 +580,7 @@ impl App {
         use crate::extras::{settings_card, settings_label};
         let p = &mut self.settings.dabai.payroll;
         let before = p.clone();
+        let scenes_before = self.settings.dabai.scenes.clone();
         settings_label(ui, "薪资与排班");
         settings_card(ui, |ui| {
             ui.horizontal(|ui| {
@@ -627,6 +668,7 @@ impl App {
                 crate::tr!("预览午餐", "Preview lunch"), &mut p.lunch_reminder) {
                 preview = Some(ShiftOccasion::Lunch);
             }
+            self.settings.dabai.scenes.selector(ui, ShiftOccasion::Lunch);
             ui.horizontal(|ui| {
                 ui.label(crate::tr!("午餐时间", "Lunchtime"));
                 clock(ui, &mut p.lunch_at);
@@ -640,6 +682,8 @@ impl App {
                 crate::tr!("预览烟花", "Preview fireworks"), &mut p.offwork_fireworks) {
                 preview = Some(ShiftOccasion::OffWork);
             }
+            self.settings.dabai.scenes.selector(ui, ShiftOccasion::OffWork);
+            crate::extras::setting_row(ui, crate::tr!("烟花联动已挣工资","Link fireworks to earned pay"), "", &mut self.settings.dabai.scenes.show_wages);
         });
         if p.monthly > 0.0 {
             let local = Local::now();
@@ -649,12 +693,12 @@ impl App {
                 ui.label(&self.payroll.value.summary);
             }
         }
-        if before != *p {
+        if before != *p || scenes_before != self.settings.dabai.scenes {
             self.settings.save();
             ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
         }
         if let Some(occasion) = preview {
-            self.queue_shift_scene(ui.ctx(), occasion);
+            self.queue_shift_scene(ui.ctx(), occasion, true);
         }
     }
 }
@@ -788,7 +832,7 @@ mod tests {
                 layout.balance_tail(1,crate::paint::resident_width(ctx,"3.3k"));
                 layout.balance_tail(2,crate::paint::resident_width(ctx,"1.1k"));
                 layout.append_slot(PAYROLL,state.pin_width(ctx,2,at));
-                assert_eq!(state.pin_width(ctx,0,at),crate::paint::resident_width(ctx,&state.pin_text(0,at)));
+                assert_eq!(state.pin_width(ctx,0,at),crate::paint::resident_width(ctx,&money(state.daily)));
                 layout.append_slot(BLUETOOTH,51.0);
                 let mut order=DEFAULT_ORDER.to_vec();order.retain(|s|*s!=CLOCK);order.push(CLOCK);
                 layout.reorder(&order);
@@ -811,6 +855,24 @@ mod tests {
         assert_eq!(reel.update("101.00".into(),8.,true),1.);
         assert_eq!(reel.update("101.01".into(),8.1,false),1.);
     }
+    #[test]
+    fn payroll_cash_anchors_survive_digit_and_thousands_carries() {
+        let ctx=egui::Context::default();
+        theme::load_fonts(&ctx);
+        let centers=|text:&str| {
+            let out=ctx.run(Default::default(),|ctx|egui::CentralPanel::default().show(ctx,|ui|{
+                let c=Card::new(ui,egui::Pos2::ZERO,ui.clip_rect());
+                money_cells(&c,text,170.,32.,text,14.);
+            }).inner);
+            out.shapes.iter().filter_map(|s|match &s.shape {
+                egui::Shape::Text(t) if t.galley.text()=="." => Some(t.visual_bounding_rect().center().x),
+                _=>None
+            }).next().unwrap()
+        };
+        let decimal=centers("9.99");
+        for value in ["10.00","999.99","1,000.00","12,345.67"] {assert!((centers(value)-decimal).abs()<0.01);}
+    }
+
     #[test]
     fn payroll_working_breaks_and_clock_boundaries() {
         let mut p=Preferences{monthly:21000.,..Default::default()};

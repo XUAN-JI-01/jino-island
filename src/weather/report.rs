@@ -165,7 +165,18 @@ impl SunTimes {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Hour {
+    pub at: i64,
+    pub clock: String,
+    pub temp: f32,
+    pub code: u8,
+    pub day: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
+    #[serde(default)]
+    pub hours: Vec<Hour>,
     pub place: String,
     #[serde(default)]
     pub position: Option<Position>,
@@ -235,6 +246,21 @@ fn day_label(index: usize, date: &str) -> String {
             .unwrap_or_else(|_| date.get(5..).unwrap_or_default().into()),
     }
 }
+// API times are local to the chosen city, also when the computer is in another zone.
+fn hourly(payload: &Value) -> Vec<Hour> {
+    let rows = &payload["hourly"];
+    let (Some(times),Some(zone))=(rows["time"].as_array(),payload["timezone"].as_str().and_then(|s|s.parse::<Tz>().ok())) else { return Vec::new(); };
+    let mut last = i64::MIN;
+    times.iter().enumerate().filter_map(|(i,t)| {
+        let local=NaiveDateTime::parse_from_str(t.as_str()?, "%Y-%m-%dT%H:%M").ok()?;
+        let candidates=zone.from_local_datetime(&local);
+        let at=candidates.earliest().filter(|t|t.timestamp()>last).or_else(||candidates.latest().filter(|t|t.timestamp()>last))?.timestamp();
+        last=at;
+        Some(Hour { at, clock:local.format("%H:%M").to_string(), temp:degree(&rows["temperature_2m"][i])?,
+            code: rows["weather_code"][i].as_u64()?.try_into().ok()?, day:rows["is_day"][i].as_u64()?==1 })
+    }).take(24).collect()
+}
+
 pub fn parse(place: &str, payload: &Value) -> Result<Snapshot, String> {
     let current = &payload["current"];
     let daily = &payload["daily"];
@@ -280,8 +306,9 @@ pub fn parse(place: &str, payload: &Value) -> Result<Snapshot, String> {
             .and_then(|n| n.try_into().ok())
             .unwrap_or(2),
         day: current["is_day"].as_u64().unwrap_or(1) != 0,
-        high: days.first().map(|d| d.high),
-        low: days.first().map(|d| d.low),
+        hours: hourly(payload),
+        high: degree(&daily["temperature_2m_max"][0]),
+        low: degree(&daily["temperature_2m_min"][0]),
         days,
         sunrise: short("sunrise"),
         sunset: short("sunset"),

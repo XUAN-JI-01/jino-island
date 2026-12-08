@@ -127,6 +127,7 @@ impl Shell {
             Cmd::ViewMessenger(unread) => self.open_conversation(ctx, unread),
             #[cfg(windows)]
             Cmd::ShowShiftScene {
+                options,
                 occasion,
                 reduced_motion,
             } => {
@@ -135,6 +136,7 @@ impl Shell {
                         window.hwnd(),
                         occasion,
                         reduced_motion,
+                        options,
                     );
                 }
             }

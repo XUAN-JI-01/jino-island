@@ -13,7 +13,7 @@ pub(crate) const ANGRY: usize = 6;
 pub(crate) const DIZZY: usize = 30;
 pub(crate) const BORED: usize = 31;
 
-pub(crate) const NAMES: [&str; 58] = [
+pub(crate) const NAMES: [&str; 68] = [
     "平静",
     "开心",
     "脸红",
@@ -48,7 +48,42 @@ pub(crate) const NAMES: [&str; 58] = [
     "无聊", "扫描", "满格", "碰碰拳",
     "侧耳听", "灵光一闪", "眨眼致意", "笑弯了眼", "好奇打量", "哈欠", "收到啦", "偷瞄",
     "轻声", "正常音量", "大音量", "静音", "大写开启", "小写输入", "数字键开启", "数字键关闭", "网络接通", "网络断开", "电池供电", "切换输入法", "设备连上", "设备断开", "收到邮件",
+    "抿水微笑", "伸展舒眉", "期待开饭", "下班雀跃", "放松呼吸", "凝神倾听", "探头张望", "斟酌", "会心一笑", "目光追随",
 ];
+
+/// Two tiny LEDs share a gaze target and blink without polling at animation
+/// rate while the strip is resting. The motion fits inside the native hit rect.
+pub(crate) fn strip_eyes(painter:&Painter, panel:Rect, cursor:Option<Pos2>, side:bool, time:f64, motion:bool, ink:Color32)->Duration {
+    let short=panel.width().min(panel.height());
+    let unit=(short/5.).clamp(0.5,1.4);
+    let cycle=(time.max(0.)/3.3).floor() as u64;
+    let phase=(time.max(0.)%3.3) as f32;
+    let duration=0.12+0.13*hash01(cycle+47);
+    let first=0.8+0.7*hash01(cycle+13);
+    let second=hash01(cycle+36)>0.68;
+    let pulse=|start:f32|(1.-((phase-start)/duration*2.-1.).abs()).clamp(0.,1.);
+    let blink=if motion {pulse(first).max(if second {pulse(first+duration+0.13)}else{0.})}else{0.};
+    let major=if side {panel.height()}else{panel.width()};
+    let direction=cursor.map(|p|if side {p.y-panel.center().y}else{p.x-panel.center().x});
+    let target=(2.*hash01(cycle+39)-1.)*3.0;
+    let old=(2.*hash01(cycle.saturating_sub(1)+39)-1.)*3.0;
+    let look=direction.filter(|d|d.abs()<major*3.).map(|d|(d/(major*0.75)).clamp(-1.,1.)*3.)
+        .unwrap_or_else(||old+(target-old)*smoothstep(0.,0.38,phase));
+    let look=if motion {look*unit}else{0.};
+    let thickness=(unit*(2.6-1.65*blink)).max(0.75);
+    for dx in [-4.,4.] {
+        let axis=(dx*unit+look).clamp(-major*0.4,major*0.4);
+        let (offset,size)=if side {(vec2(0.,axis),vec2(thickness,unit*2.5))}else{(vec2(axis,0.),vec2(unit*2.5,thickness))};
+        painter.rect_filled(Rect::from_center_size(panel.center()+offset,size),0.,ink);
+    }
+    if !motion {return Duration::MAX;}
+    let mut next=3.3-phase;
+    for (start,end) in [(0.,0.38),(first,first+duration),
+        (if second {first+duration+0.13}else{3.3},if second {first+2.*duration+0.13}else{3.3})] {
+        if phase<start {next=next.min(start-phase);} else if phase<end {next=next.min(1./30.);}
+    }
+    Duration::from_secs_f32(next.max(0.01))
+}
 
 struct LidFrame {
     amount: f32,
@@ -156,6 +191,9 @@ fn expression(face: usize) -> [Glyph; 2] {
         49 => [OPEN, TALL], 50 => [SHORT, LOW_LID], 51 => [SMILE, GRIN],
         52 => [DROOP, SLEEP], 53 => [SHORT; 2], 54 => [SOFT, GLANCE],
         55 => [SMILE, SOFT], 56 => [DROOP, PEEK], 57 => [LOWER, DOT],
+        58 => [ARC, SHORT], 59 => [GRIN, TALL], 60 => [ROUND, SMILE], 61 => [SPARK, GRIN],
+        62 => [ARC, LOWER], 63 => [GLANCE, TALL], 64 => [mirror(GLANCE), ROUND],
+        65 => [LEVEL, PEEK], 66 => [GRIN, ARC], 67 => [OPEN, GLANCE],
         _ => [OPEN; 2],
     }
 }

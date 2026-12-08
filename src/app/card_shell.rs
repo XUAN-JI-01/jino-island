@@ -1,6 +1,28 @@
 use super::*;
 
 impl App {
+    pub(super) fn card_backplate(&self, c:&Card, reveal:f32) {
+        use crate::{capsule_desk::View,dabai::Tab};
+        let tab = match self.desk.view {
+            View::Home=>Tab::Home, View::Agent=>Tab::Agent, View::Controls=>Tab::Controls,
+            View::Messages=>Tab::Messages, View::Original if self.page==SHELF_PAGE && self.shelf_tab==1=>Tab::Clipboard,
+            View::Original=>Tab::Page(self.page),
+        };
+        let color = self.tab_color(&tab);
+        let c=c.faded(reveal);
+        let width=self.expanded_width();
+        let c=c.shifted((PW-width)*0.5,0.);
+        let height=self.expanded_height()-6.;
+        let glass=self.glassy();
+        // The outer material still supplies refraction. Two inset surfaces
+        // distinguish navigation from content without stealing pointer events.
+        c.fill(4.,2.,width-8.,height,15.,Color32::from_rgba_unmultiplied(66,57,48,if glass {24} else {131}));
+        c.stroke(4.,2.,width-8.,height,15.,0.75,Color32::from_rgba_unmultiplied(213,198,174,if glass {33}else{60}));
+        c.fill(10.,32.,width-20.,height-36.,12.,Color32::from_rgba_unmultiplied(12,12,14,if glass {26}else{222}));
+        c.stroke(10.,32.,width-20.,height-36.,12.,0.6,Color32::from_rgba_unmultiplied(214,196,172,23));
+        c.seg((34.,30.),(width-34.,30.),0.65,paint::alpha(color,0.16));
+    }
+
     pub(super) fn shows_hold_open(&self)->bool {
         self.hold_open || (self.page==SHELF_PAGE && self.task_dialog.is_none() && self.calendar.draft.is_none())
     }
@@ -8,6 +30,12 @@ impl App {
         self.media.is_music().then(||smoothstep(0.,0.65,self.hold_slot)*28.).unwrap_or_default()
     }
     pub(super) fn draw_hold_open(&mut self,c:&Card) {
+        // The shelf and clipboard share the same action row. Other pinned pages keep
+        // their global unpin control beside Settings.
+        let positioned = if self.page == SHELF_PAGE && self.subpage != Some(SHELF_PAGE) {
+            c.shifted(16., crate::desk_ui::HEADER + 1.)
+        } else { c.clone() };
+        let c = &positioned;
         let first=if self.media.is_music(){0.65}else{0.};
         let amount=smoothstep(first,1.,self.hold_slot);
         let Some(chrome)=c.edge_control(354.,5.,25.,26.).filter(|_|amount>0.001) else{return;};
@@ -44,7 +72,7 @@ impl App {
         match self.desk.view {
             View::Agent=>self.draw_agent(root),
             View::Messages=>self.draw_messages(root,commands),
-            View::Home=>self.draw_home(root,commands),
+            View::Home=>self.draw_home(root,env,commands),
             View::Controls=>self.draw_controls(root,env,commands),
             View::Original=>{
                 self.settings_gear(root);
@@ -67,23 +95,9 @@ impl App {
         let Some(c)=chrome else{return;};
         let button=c.hit(380.,4.,28.,28.,"page-settings").on_hover_text(crate::tr!("打开{}设置窗口","Open {} settings";self.navigation_page_name(self.page)));
         let (hover,push)=c.hover_t(&button);
-        let glass=self.glassy();
-        let native=self.glass_controls_ready();
-        #[cfg(all(windows,feature="sdk-material"))]
-        if !glass||native{c.material_circle_with_role(&button,394.,18.,13.,crate::material::ControlRole::Gear);}
-        let (scale,ink)=if glass {
-            let s=self.glass_control_scale(&button,push);
-            if !native{paint::glass_disc(&c.scaled(394.,18.,s),394.,18.,13.,0.12+0.72*hover);}
-            (s,theme::WHITE)
-        }else{
-            c.circle(394.,18.,13.,Color32::from_white_alpha((24.*hover) as u8));
-            (1.-0.08*push,paint::mix(theme::GRAY,theme::WHITE,hover))
-        };
-        if glass && self.effective_skin()==crate::model::Skin::Liquid {
-            crate::desk_ui::icon(&c.scaled(394.,18.,scale),"settings",386.5,10.5,15.,ink);
-        }else{
-            paint::gear(&c.scaled(394.,18.,0.8*scale),394.,18.,ink);
-        }
+        let scale=1.-0.10*push;
+        let ink=paint::mix(theme::GRAY,theme::WHITE,hover);
+        crate::desk_ui::icon(&c.scaled(394.,18.,scale),"settings",386.5,10.5,15.,ink);
         if button.clicked(){self.open_page_settings(self.page);}
     }
 

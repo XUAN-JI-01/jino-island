@@ -70,15 +70,16 @@ impl App {
         self.h.step(dt);
         self.w.step(dt);
         let start_y = bh * SWELL.1;
-        let wide = !self.side() && self.position_drag.is_none() && bw > PW + 1.;
+        let expanded=self.expanded_width();
+        let wide = !self.side() && self.position_drag.is_none() && bw > expanded + 1.;
         if wide && (self.open || self.h.pos > start_y + 0.5) {
             // When the resident row is longer than the card, both dimensions
             // share one phase. This prevents a tall, oversized intermediate frame.
             let phase = ((self.h.pos - start_y) / (full - start_y).max(1.)).clamp(0., 1.);
             let narrow = if self.open { self.hover_width(bw) } else { bw };
-            self.w.pos = lerp(narrow, PW, 1. - (1. - phase).powi(2));
+            self.w.pos = lerp(narrow, expanded, 1. - (1. - phase).powi(2));
             self.w.vel = 0.;
-            self.w.target = if self.open { PW } else { bw };
+            self.w.target = if self.open { expanded } else { bw };
         }
         if !self.open {
             for ((axis, last), minimum) in [&mut self.w, &mut self.h].into_iter().zip(old).zip([bw, bh]) {
@@ -94,10 +95,10 @@ impl App {
         let aim = self.aim_for_hover(want, t, intent, clicked);
         let full = self.expanded_height();
         match aim {
-            Aim::Keep => {}
+            Aim::Keep => { if self.open { self.w.target=self.expanded_width(); } }
             Aim::Card => {
                 self.tune_morph(true);
-                self.w.target = PW;
+                self.w.target = self.expanded_width();
             }
             Aim::Resident => {
                 if !want || self.position_drag.is_some() || !before { self.tune_morph(false); }

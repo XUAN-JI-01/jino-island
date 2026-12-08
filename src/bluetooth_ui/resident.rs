@@ -142,7 +142,7 @@ impl App {
             let response = c.hit(start - 2., 2., w + 4., 26., ("wireless-resident", &d.id));
             let clicked = response.clicked();
             if response.hovered() {
-                crate::quota_ui::bar_tooltip(response, format!("{} · {}", d.name, battery_label(d)));
+                crate::quota_ui::bar_tooltip(response, format!("{} · {}", self.settings.dabai.wireless_name(&d.id, &d.name), battery_label(d)));
             }
             if clicked {
                 self.wireless_focus = Some(d.id.clone());
@@ -170,9 +170,9 @@ impl App {
                 .as_ref()
                 .is_some_and(|r| r.source == BatterySource::AirPods)
             {
-                format!("{} · {}", d.name, battery_label(d))
+                format!("{} · {}", self.settings.dabai.wireless_name(&d.id, &d.name), battery_label(d))
             } else {
-                d.name.clone()
+                self.settings.dabai.wireless_name(&d.id, &d.name).to_owned()
             };
             crate::quota_ui::bar_tooltip(hit, msg);
         }

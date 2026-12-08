@@ -4,7 +4,7 @@ mod network;
 mod report;
 pub use geography::{geocode, search_cities};
 pub use network::{fetch, locate};
-pub use report::{clock, describe, kind, parse, Day, Kind, Position, Snapshot, SunTimes};
+pub use report::{clock, describe, kind, parse, Day, Hour, Kind, Position, Snapshot, SunTimes};
 
 #[cfg(test)]
 use geography::{city_candidates, city_queries, rank_cities, unique_city};
@@ -134,6 +134,7 @@ pub struct State {
     // These times are local UI animation times, independent of the forecast clock.
     pub solar_at: f64,
     pub solar_open: bool,
+    pub show_week: bool,
     pub tap: Option<(f32, f32, f64)>,
 
     cache: Option<PathBuf>,

@@ -159,6 +159,26 @@ pub(crate) fn tea(c: &Card, x: f32, y: f32, fill: f32, phase: f32) {
     }
 }
 
+/// Paint elapsed time inside the existing handle. Rest and focus share the card's phase colors.
+pub(crate) fn strip_progress(painter: &egui::Painter, panel: egui::Rect, side: bool, pomo: &Pomo, total: f32) -> bool {
+    if total <= 0. || (!pomo.running && pomo.remaining >= total) {
+        return false;
+    }
+    let elapsed = (1. - pomo.remaining / total).clamp(0., 1.);
+    let inner = panel.shrink(1. / painter.pixels_per_point());
+    let mut fill = inner;
+    if side {
+        fill.max.y = inner.top() + inner.height() * elapsed;
+    } else {
+        fill.max.x = inner.left() + inner.width() * elapsed;
+    }
+    if fill.is_positive() {
+        let ink = match pomo.phase { Phase::Focus => theme::RED_TOP, Phase::Rest => theme::SOFT_GREEN };
+        painter.rect_filled(fill, fill.width().min(fill.height()) * 0.5, ink);
+    }
+    true
+}
+
 pub(crate) fn draw(c: &Card, cx: f32, cy: f32, t: f64, pomo: &Pomo, total: f32, compact: bool) {
     let slot = if compact { LYRIC_WIDTH } else { WIDTH };
     let icon_x = cx - slot * 0.5 + 12.;

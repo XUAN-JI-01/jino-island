@@ -227,6 +227,7 @@ pub(super) fn fetch_forecast(agent: &ureq::Agent, location: Position) -> Result<
     request.query_pairs_mut().extend_pairs([
         ("latitude",format!("{:.4}",location.lat)),("longitude",format!("{:.4}",location.lon)),
         ("current","temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m".into()),
+        ("hourly","temperature_2m,weather_code,is_day".into()),("forecast_hours","24".into()),
         ("daily","weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset".into()),
         ("timezone","auto".into()),("forecast_days",FORECAST_DAYS.to_string()),
     ]);

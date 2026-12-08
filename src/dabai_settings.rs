@@ -61,6 +61,16 @@ const EXPRESSION_SCENES: [(&str, &str); crate::dabai_face::NAMES.len()] = [
     ("新设备连接，它眯起眼睛打招呼。", "It greets a newly connected device."),
     ("蓝牙设备断开时，它露出疑惑。", "It looks puzzled when a device disconnects."),
     ("来邮件时，它低头看向通知。", "It looks down to read incoming mail."),
+    ("喝水全屏提醒。","A full-screen water reminder."),
+    ("久坐全屏提醒。","Time to stretch."),
+    ("午餐提醒，或随节拍抬眼。","At lunch or between beats."),
+    ("下班烟花，或音乐中的亮眼瞬间。","At clock-out or during music."),
+    ("安静时偶尔放松眼睛。","A quiet moment at rest."),
+    ("留意靠近的鼠标或短暂专注。","Listens during a visit or focus session."),
+    ("空闲时探头看看。","An inquisitive glance."),
+    ("专注时停顿思考。","A thoughtful pause during focus."),
+    ("回应轻触或跟着音乐微笑。","A smile during music or after a tap."),
+    ("有人靠近时追随指针。","Eyes follow a visitor."),
 ];
 
 impl App {

@@ -37,7 +37,7 @@ impl App {
         self.alert("专注计时", text, FOCUS_PAGE, true);
     }
 
-    fn check_health_deadlines(&mut self, env: &Env) {
+    fn check_health_deadlines(&mut self, env: &Env, ctx: &egui::Context) {
         if !self.module_on(WATER_PAGE) || !self.remind_window(env) { return; }
         let next_drink = f64::from(self.settings.water_minutes) * 60.;
         if self.water.remind && !self.health_pending[HealthReminder::Water as usize]
@@ -45,15 +45,21 @@ impl App {
             self.alert("喝水时间到了", crate::tr!(
                 "休息一下，喝 {} ml 水吧", "Take a break and drink {} mL of water"; self.settings.serving_ml
             ), WATER_PAGE, true);
+            if !env.screen_locked && !env.fullscreen_hidden && !(self.pomo.running && self.pomo.phase == Phase::Focus) && self.settings.dabai.scenes.health_fullscreen[0] && self.health_pending[HealthReminder::Water as usize] {
+                self.queue_shift_scene(ctx, ShiftOccasion::Water, false);
+            }
         }
         let focus_active = self.pomo.running && self.pomo.phase == Phase::Focus;
         if self.settings.sit_remind && !focus_active && !self.health_pending[HealthReminder::Sit as usize]
             && self.t >= self.sit_due() {
             self.alert(SIT_TITLE, crate::tr!("起来走走，休息一下", "Get up and take a short walk"), WATER_PAGE, true);
+            if !env.screen_locked && !env.fullscreen_hidden && self.settings.dabai.scenes.health_fullscreen[1] && self.health_pending[HealthReminder::Sit as usize] {
+                self.queue_shift_scene(ctx, ShiftOccasion::Stand, false);
+            }
         }
     }
 
-    pub(super) fn tick(&mut self, env: &Env, dt: f32, elapsed: f32) {
+    pub(super) fn tick(&mut self, env: &Env, dt: f32, elapsed: f32, ctx: &egui::Context) {
         if self.toast.as_ref().is_some_and(|(_, started)| self.t - started > 2.4) { self.toast = None; }
         self.settle_playback_controls();
         if self.today != env.today {
@@ -69,7 +75,7 @@ impl App {
         self.reset_spin.step(dt);
         self.todo_pop.step(dt);
 
-        self.check_health_deadlines(env);
+        self.check_health_deadlines(env, ctx);
         self.poll_due_tasks(env);
         if self.module_on(CALENDAR_PAGE) { self.poll_due_meetings(chrono::Local::now().timestamp()); }
         self.water_ml = anim::approach(self.water_ml, self.water.drunk_ml as f32, 9., dt);

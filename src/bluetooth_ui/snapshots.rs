@@ -81,7 +81,8 @@ impl App {
                 self.bluetooth_alert(d, true);
             }
             for s in previous.iter().filter(|s| !paired().any(|d| d.id == s.id)) {
-                self.bluetooth_disconnection(&s.name, s.kind);
+                let name = self.settings.dabai.wireless_name(&s.id, &s.name).to_owned();
+                self.bluetooth_disconnection(&name, s.kind);
             }
         }
         previous.clear();

@@ -62,7 +62,7 @@ pub const WEATHER_PAGE: usize = 8;
 pub const PERFORMANCE_PAGE: usize = 9;
 pub const BLUETOOTH_PAGE: usize = 10;
 pub const PAYROLL_PAGE: usize = 11;
-pub(crate) const WEATHER_H: f32 = 232.0;
+pub(crate) const WEATHER_H: f32 = 176.0;
 pub(crate) const CALENDAR_H: f32 = 216.0;
 pub const BAR_W: f32 = 163.0; // 收起药丸宽
 pub const BAR_H: f32 = 30.0; // 收起药丸高
@@ -206,12 +206,18 @@ pub(crate) const UNREAD_SLOT: f32 = 36.0;
 pub enum NotificationSound { Silent, System, Health }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShiftOccasion { Lunch, OffWork }
+pub enum ShiftOccasion { Lunch, OffWork, Water, Stand }
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SceneOptions {
+    pub style: u8,
+    pub wages: Option<std::sync::Arc<crate::payroll::SceneWages>>,
+}
 
 /// 交给外壳执行的副作用。
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cmd {
-    ShowShiftScene { occasion: ShiftOccasion, reduced_motion: bool },
+    ShowShiftScene { occasion: ShiftOccasion, reduced_motion: bool, options: SceneOptions },
     Media(Transport),
     OpenMusicPlayer(String),
     Open(PathBuf),
@@ -735,6 +741,7 @@ pub struct App {
     pub(crate) center_lock_a: f32,
     /// 光标停在日期时间拖动区的起始时间：停留越久把手提示越明显，划过不打扰。
     strip_wake: Option<StripWake>,
+    strip_home_anchor: Option<Pos2>,
     grip_hover_since: Option<f64>,
 
     // 切页
@@ -976,6 +983,7 @@ impl App {
             avoidance_foreground_changed: false,
             center_lock_a: 0.0,
             strip_wake: None,
+            strip_home_anchor: None,
             grip_hover_since: None,
             page: initial_page,
             page_from: initial_page,
@@ -1395,6 +1403,14 @@ impl App {
             && self.navigation_pages().nth(1).is_some()
     }
 
+    pub(crate) fn expanded_width(&self) -> f32 {
+        if self.desk.view!=crate::capsule_desk::View::Home || self.side() || self.desk.overflow {return PW;}
+        let wanted=self.home_tile_layout(f32::INFINITY).width;
+        let cx=self.horizontal_width*0.5;
+        let span=self.screen.map_or(self.horizontal_width,|s|2.*(cx-s.left()).min(s.right()-cx));
+        wanted.min((span-12.).max(PW))
+    }
+
     pub(crate) fn expanded_height(&self)->f32 {
         if self.desk.overflow{return 190.0;}
         if self.desk.view!=crate::capsule_desk::View::Original{return self.desk.height();}
@@ -1413,7 +1429,8 @@ impl App {
         let (dt, elapsed) = self.advance_frame(env, win, &ctx);
         let mut cmds = Vec::new();
 
-        self.tick(env, dt, elapsed);
+        self.tick(env, dt, elapsed, &ctx);
+        self.schedule_expression(env);
         self.sync_device(env);
         self.update_mail_code_alerts(env);
         self.tick_alerts();
@@ -1470,7 +1487,8 @@ impl App {
         }
         if !self.open {
             self.dabai.hover_tab=if self.position_drag.is_none() && self.notice.is_none() && self.dabai.peek.is_none() && !self.dabai.hidden{
-                env.cursor.filter(|p|hit.contains(*p)).and_then(|p|self.resident_target(p,raw_panel.translate(offset)))
+                env.cursor.filter(|p|hit.contains(*p)).and_then(|p|self.resident_target(p,raw_panel.translate(offset))
+                    .or_else(||self.settings.dabai.home_enabled.then_some((crate::dabai::Tab::Home,None))))
             }else{None};
         }
         let page_before=self.page;
@@ -1497,6 +1515,9 @@ impl App {
             && !env.screen_locked && !env.fullscreen_hidden && self.position_drag.is_none())
             .then(||ctx.read_response(egui::Id::new(("card",true,pet_id)))).flatten().map(|r|r.rect);
         let over_pet=pet_target.zip(env.cursor).is_some_and(|(r,p)|r.contains(p));
+        if over_pet && self.settings.dabai.home_enabled {
+            self.dabai.hover_tab=Some((crate::dabai::Tab::Home,None));
+        }
         let gesture_motion = bar::animations_enabled() && ctx.style().animation_time > 0.0;
         let face_surface = if self.open && self.desk.view == crate::capsule_desk::View::Home && !self.desk.overflow {
             ctx.read_response(egui::Id::new(("card-drag",true,"home-dabai"))).map(|r|(crate::dabai_gestures::Surface::Home,r.rect))
@@ -1553,6 +1574,15 @@ impl App {
         let grip_press=self.dabai.hidden&&inside&&ctx.input(|i|i.pointer.primary_pressed());
         let capsule_click=!sorting && !self.open && inside && !over_pet && self.notice.is_none() && self.dabai.peek.is_none()
             && self.position_drag.is_none() && ctx.input(|i|i.pointer.button_clicked(egui::PointerButton::Primary));
+        if !inside || !can_keep_hover || self.open || self.drag_hot || !self.settings.dabai.home_enabled {
+            self.strip_home_anchor=None;
+        } else if self.effective_minimal() && self.strip_wake.is_none() {
+            self.strip_home_anchor=env.cursor;
+        }
+        if let Some((anchor,cursor))=self.strip_home_anchor.zip(env.cursor) {
+            if anchor.distance_sq(cursor)>36. { self.strip_home_anchor=None; }
+            else if self.notice.is_none() && self.dabai.peek.is_none() { self.dabai.hover_tab=Some((crate::dabai::Tab::Home,None)); }
+        }
         let waking = self.wait_for_resident(&ctx, inside && can_keep_hover, grip_press || capsule_click, env.t);
         let explicit_open = open_home || capsule_click && self.strip_wake.is_none();
         if explicit_open { self.hover_lock = false; }
@@ -1701,6 +1731,7 @@ impl App {
             } else { egui::Shape::Noop };
             crate::material::Layer::reserve(&painter, ui.max_rect(), body, outside_badge, sources, radius, pc, notch, dock, self.music_artwork.as_ref(), fallback)
         });
+        let mut strip_repaint=std::time::Duration::MAX;
         if strip_settled {
             // The slim handle needs a visible edge even over a matching desktop color.
             let light = env.backdrop.map_or(self.liquid_light, |rgb| glass::rel_luminance(rgb) > 0.20);
@@ -1710,14 +1741,13 @@ impl App {
                 painter.rect_filled(panel, cap, if light { Color32::from_gray(223) } else { Color32::from_gray(65) });
             }
             painter.rect_stroke(panel, cap, egui::Stroke::new(1. / painter.pixels_per_point(), rim), egui::StrokeKind::Inside);
-            if !env.fullscreen_hidden && !side {
-                let unit=(panel.height()/5.).clamp(0.5,1.4);
-                let lifted=(self.t.rem_euclid(4.4)>4.22) as u8;
-                let height=if lifted==1 {unit} else {2.5*unit};
-                for dx in [-4.,4.] {
-                    let eye=Rect::from_center_size(panel.center()+egui::vec2(dx*unit,0.),egui::vec2(1.4*unit,height));
-                    painter.rect_filled(eye,0.,if light {Color32::from_gray(32)}else{Color32::from_gray(240)});
-                }
+            let timer_shown = !env.fullscreen_hidden && self.module_on(FOCUS_PAGE)
+                && crate::focus_bar::strip_progress(&painter, panel, side, &self.pomo, self.phase_secs(self.pomo.phase));
+            if timer_shown && self.pomo.running {
+                strip_repaint = std::time::Duration::from_secs(1);
+            } else if !timer_shown && !env.fullscreen_hidden {
+                strip_repaint=crate::dabai_face::strip_eyes(&painter,panel,env.cursor,side,self.t,
+                    bar::animations_enabled() && ctx.style().animation_time>0.,rim);
             }
         }
         self.seams(&painter, body, flare, flare_h, radius);
@@ -1739,6 +1769,9 @@ impl App {
         if sorting { base.live = false; }
         base.face_pointer = Some(&face_pointer);
         self.cursor_local = env.cursor.map(|p| base.to_local(p));
+        if reveal > 0.004 && self.notice.is_none() && !self.drag_departing {
+            self.card_backplate(&base,reveal);
+        }
 
         let (mut top_bar_notice, banner, restoring_lyrics) = self.notify_header(&base, panel, pc, minimal_pill, env, resident_day.as_ref(), &mut cmds);
         if let Some(visible) = notice_rect.and_then(|r| self.badge_action(ui, r)) { top_bar_notice = Some(visible); }
@@ -1781,7 +1814,8 @@ impl App {
         let mut page_transition=false;
         if reveal > 0.004 && !banner && !restoring_lyrics {
             let c = base.shifted(0.0, (1.0 - reveal) * -5.0).faded(reveal);
-            let c = if reveal < 0.6 { c.ghost() } else { c };
+            let mut c = if reveal < 0.6 { c.ghost() } else { c };
+            c.expanded_glass = Some(self.glassy());
             if self.drag_departing {
                 self.drag_overlay(&c.ghost().faded(self.drag_a));
             } else if self.desk.view==crate::capsule_desk::View::Original && self.calendar.draft.is_some(){self.draw_calendar_editor(&c);}
@@ -1886,7 +1920,7 @@ impl App {
         let interactive_transition=face_pointer.moving.get() || closing_tail || (self.hold_slot>0.0 && self.hold_slot<1.0) || resizing || page_transition || scrolling || shelf_scrolling || water_view_transition;
         let (transitioning, ambient, interval) = self.redraw_schedule(interactive_transition, minimal_pill, pet_fading, resident_moving);
         let animating = transitioning || ambient || face_pointer.blinking.get();
-        let repaint_after = interval.min(face_pointer.next_blink.get());
+        let repaint_after = interval.min(face_pointer.next_blink.get()).min(strip_repaint);
         cmds.append(&mut self.pending);
         let next_hit=self.resident_hit_region(win,offset);
         if page_before!=self.page && self.open {
@@ -2275,6 +2309,7 @@ impl App {
             4 => (crate::tr!("待办", "Tasks"), crate::tr!("清单", ""), theme::GREEN),
             5 => (crate::tr!("邮箱", "Mail"), "", theme::CYAN),
             6 => (crate::tr!("AI", "AI "), crate::tr!("额度", "Usage"), self.quota_page_tint()),
+            8 if !self.weather.solar_open && self.weather.snapshot.is_some() => return,
             8 if self.weather.solar_open => (crate::tr!("日出", "Sunrise "), crate::tr!("日落", "& Sunset"), theme::YELLOW),
             PERFORMANCE_PAGE => (crate::tr!("系统", "Performance"), crate::tr!("性能", ""), crate::performance_ui::CPU_COLOR),
             8 => (crate::tr!("当地", "Local "), crate::tr!("天气", "Weather"), theme::CYAN),

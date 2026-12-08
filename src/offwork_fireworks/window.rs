@@ -279,6 +279,8 @@ struct Player {
     actor: Sprite,
     place: Placement,
     title: TextLine,
+    wages: Option<(std::sync::Arc<crate::payroll::SceneWages>, TextLine)>,
+    wage_second: i64,
     hint: TextLine,
     acknowledgement: TextLine,
     start: Instant,
@@ -293,7 +295,11 @@ struct Player {
     escape_registered: bool,
 }
 impl Player {
+    #[cfg(test)]
     fn new(w: i32, h: i32, scene: ShiftOccasion, reduced: bool) -> Option<Self> {
+        Self::with_options(w,h,scene,reduced,Default::default())
+    }
+    fn with_options(w: i32, h: i32, scene: ShiftOccasion, reduced: bool, options: crate::app::SceneOptions) -> Option<Self> {
         let place = Placement::actor(w, h);
         let (title, invitation, reply, foreground, secondary) = match scene {
             ShiftOccasion::OffWork => (
@@ -306,6 +312,8 @@ impl Player {
                 rgb(247, 230, 206),
                 rgb(212, 214, 223),
             ),
+            ShiftOccasion::Water => (crate::tr!("喝口水吧","Time for water"), crate::tr!("轻点 Jino 碰杯 · Esc 退出","Tap Jino to toast · Esc to close"), crate::tr!("干杯！","Cheers!"), rgb(229,250,251),rgb(182,226,231)),
+            ShiftOccasion::Stand => (crate::tr!("起身活动一下","Time to stretch"), crate::tr!("轻点 Jino 打个招呼 · Esc 退出","Tap Jino to say hello · Esc to close"), crate::tr!("慢慢伸个懒腰","Take a good stretch"),rgb(255,245,215),rgb(244,223,190)),
             ShiftOccasion::Lunch => (
                 crate::tr!("午餐时间", "Time for lunch"),
                 crate::tr!(
@@ -332,7 +340,9 @@ impl Player {
             height: h,
             scene,
             reduced,
-            background: Backdrop::new(w, h, scene)?,
+            background: Backdrop::styled(w, h, scene, options.style)?,
+            wages: options.wages.map(|wages| (wages,TextLine::new("",small+2,(h as f32*0.238) as i32,600,foreground))),
+            wage_second: i64::MIN,
             actor,
             place,
             title: TextLine::new(title, em, (h as f32 * 0.152) as i32, 600, foreground),
@@ -372,6 +382,17 @@ impl Player {
         let time = self.time();
         let reaction = self.reaction(time);
         let (w, h) = (self.background.width as i32, self.background.height as i32);
+        if let Some((wages,line)) = &mut self.wages {
+            let now = chrono::Local::now();
+            if now.timestamp() != self.wage_second {
+                self.wage_second = now.timestamp();
+                line.text.clear();
+                if let Some((amount, progress)) = wages.current(now) {
+                    line.text.extend(crate::tr!("本班已挣 ¥{amount}", "Earned this shift · ¥{amount}";amount=amount).encode_utf16());
+                    self.background.pay_progress = Some(progress);
+                }
+            }
+        }
         let image = self.background.render(time, self.reduced, reaction);
         unsafe {
             SetStretchBltMode(dc, HALFTONE);
@@ -399,6 +420,7 @@ impl Player {
             SetBkMode(dc, TRANSPARENT);
         }
         self.title.paint(dc, self.width);
+        if let Some((_, line)) = &mut self.wages { line.paint(dc,self.width); }
         if self.click.is_some() {
             self.acknowledgement.paint(dc, self.width);
         } else {
@@ -409,7 +431,9 @@ impl Player {
         let next = self.place.gaze(x, y);
         let changed = (self.gaze[0] - next[0]).abs() + (self.gaze[1] - next[1]).abs() > 0.015;
         if changed {
-            self.gaze = next;
+            for (v, target) in self.gaze.iter_mut().zip(next) {
+                *v += (target - *v) * if self.reduced {1.} else {0.36};
+            }
         }
         changed
     }
@@ -570,7 +594,9 @@ unsafe extern "system" fn window_proc(
             if player.click.is_some_and(|t| elapsed - t >= 1.1) {
                 player.click = None;
             }
-            if !player.reduced || reacting {
+            let mut pt=POINT::default();
+            let gaze_moved = GetCursorPos(&mut pt).is_ok() && ScreenToClient(hwnd,&mut pt).as_bool() && player.move_gaze(pt.x,pt.y);
+            if !player.reduced || reacting || gaze_moved || player.wages.is_some() && chrono::Local::now().timestamp()!=player.wage_second {
                 redraw(hwnd);
             }
         }
@@ -616,11 +642,12 @@ pub(super) fn present(request: Request) -> bool {
     let Some(rect) = desktop_rect(owner) else {
         return false;
     };
-    let Some(mut player) = Player::new(
+    let Some(mut player) = Player::with_options(
         rect.right - rect.left,
         rect.bottom - rect.top,
         request.scene,
         request.reduced_motion,
+        request.options,
     ) else {
         return false;
     };

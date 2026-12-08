@@ -247,6 +247,7 @@ fn weather_foundation_preview(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let dest=std::path::PathBuf::from(std::env::var_os("DAOZAI_WEATHER_PREVIEW_DIR").expect("需指定预览目录"));std::fs::create_dir_all(&dest).unwrap();
     for (name,dock,solar,clock,skin) in [
+        ("weather-hourly",Dock::Top,false,"14:08:00",Skin::Classic),
         ("weather-week",Dock::Top,false,"14:08:00",Skin::ALL[0]),
         ("weather-sun",Dock::Top,true,"14:08:00",Skin::ALL[0]),
         ("weather-night",Dock::Top,true,"20:08:00",Skin::ALL[0]),
@@ -259,11 +260,18 @@ fn weather_foundation_preview(){
         ("weather-city-picker",Dock::Top,false,"14:08:00",Skin::Classic),
     ] {
         let mut h=H::new();h.app.settings.dock=dock;h.app.settings.skin=skin;h.app.settings.pet=false;
+        if name=="weather-hourly" { h.app.settings.settings_theme=crate::settings_theme::SettingsTheme::Dark; }
         let mut snapshot=crate::weather::parse("杭州",&serde_json::json!({"timezone":"Asia/Shanghai",
             "current":{"temperature_2m":19,"apparent_temperature":18,"relative_humidity_2m":58,"wind_speed_10m":12,"weather_code":2,"is_day":1},
             "daily":{"time":["2026-11-11","2026-11-12","2026-11-13","2026-11-14","2026-11-15","2026-11-16","2026-11-17"],
                 "weather_code":[2,0,3,61,80,2,0],"temperature_2m_max":[23,24,22,19,18,20,22],"temperature_2m_min":[15,16,14,13,12,12,14],
                 "precipitation_probability_max":[10,0,20,70,55,10,0],"sunrise":["2026-11-11T06:52"],"sunset":["2026-11-11T17:21"]}})).unwrap();
+        if name=="weather-hourly" {
+            let now=chrono::Utc::now().timestamp();
+            snapshot.hours=(1..=6).map(|i|crate::weather::Hour { at:now+i*3600,
+                clock:format!("{:02}:00",14+i),temp: [20.,21.,20.,19.,17.,16.][i as usize-1],
+                code:[2,0,0,2,3,3][i as usize-1],day:i<5 }).collect();
+        }
         if clock=="20:08:00" {snapshot.day=false;}
         h.app.weather.snapshot=Some(snapshot);
         if name=="weather-city-picker" {
@@ -2378,6 +2386,34 @@ fn toggling_minimal_changes_the_island_while_media_is_present(){
 }
 
 #[test]
+fn focus_strip_fill_tracks_elapsed_time_pause_and_reset() {
+    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.settings.minimal=true;
+    let total=h.app.phase_secs(crate::app::Phase::Focus);
+    let fill=|h:&H| h.shapes.iter().find_map(|s|match &s.shape {
+        egui::Shape::Rect(r) if r.fill==crate::theme::RED_TOP && r.rect.height()<=8. && r.rect.width()>4.=>Some(r.rect),
+        _=>None,
+    });
+    h.hover(Pos2::new(860.,220.),1.);
+    assert!(fill(&h).is_none());
+    h.app.pomo.remaining=total*0.75;
+    h.app.pomo.running=true;
+    h.frame(vec![]);
+    let quarter=fill(&h).expect("focus should be visible on the strip");
+    h.app.pomo.remaining=total*0.25;
+    h.frame(vec![]);
+    let three_quarters=fill(&h).unwrap();
+    assert!((three_quarters.width()/quarter.width()-3.).abs()<0.1);
+    h.app.pomo.running=false;
+    h.hover(Pos2::new(860.,220.),1.);
+    assert_eq!(fill(&h),Some(three_quarters));
+    h.app.pomo.reset_remaining(total);
+    h.frame(vec![]);
+    assert!(fill(&h).is_none());
+}
+
+#[test]
 fn minimal_mode_keeps_focus_running_and_returns_after_notifications(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());let mut h=H::new();
     h.app.settings.minimal=true;h.app.pomo.running=true;h.app.pomo.remaining=120.0;
@@ -3191,6 +3227,12 @@ fn hold_open_shelf_tabs_and_all_page_exit() {
         h.hover(H::local(300., 60.), 1.0);
         assert_eq!(h.app.shelf_tab, expected);
         let pin=h.ctx.read_response(pin_id).expect("中转站和剪贴板都应提供图钉").rect.center();
+        let expected_center = H::local(383., crate::desk_ui::HEADER + 19.);
+        assert!(pin.distance(expected_center) < 1., "pin must align on the transfer action row: {pin:?} {expected_center:?}");
+        if expected == 0 {
+            let add = h.ctx.read_response(egui::Id::new(("card",true,"shelf-add"))).unwrap();
+            assert!((add.rect.center().y - pin.y).abs() < 1. && add.rect.right() < pin.x - 12.);
+        }
         h.click(pin);
         let away=Pos2::new(2.0,WIN_H-2.0);
         h.app.foreground_changed(&h.ctx);
@@ -3256,8 +3298,8 @@ fn hold_open_header_controls_do_not_overlap_during_page_transitions() {
     }
     h.media.volume=Some((50,false));
     h.frame(vec![]);
-    h.click(H::local(367.0,118.0));
-    h.hover(H::local(367.0,18.0),0.4);
+    h.click(rect(&h,"m-volume").unwrap().center());
+    h.hover(rect(&h,"m-volume").unwrap().center(),0.4);
     assert!(!rect(&h,"m-volume-surface").unwrap().intersects(rect(&h,"hold-open").unwrap()));
     h.click(rect(&h,"hold-open").unwrap().center());
     h.hover(H::local(367.0,18.0),0.5);
@@ -9479,7 +9521,9 @@ fn shoot_feature(h:&mut H,raster:&mut crate::preview_raster::Raster,dest:&std::p
             let mut rgba=Vec::new();raster.to_rgba8(&mut rgba);
             let image=image::RgbaImage::from_raw((w*ppp) as u32,(hgt*ppp) as u32,rgba).unwrap();
             let crop_h=(h.app.expanded_height()*ppp+24.0).max(330.0).min(hgt*ppp) as u32;
-            image::imageops::crop_imm(&image,200,0,880,crop_h).to_image().save(dest.join(format!("{name}.png"))).unwrap();
+            let crop_w=(h.app.expanded_width()*ppp+32.).round() as u32;
+            let crop_x=((WIN_W*ppp-crop_w as f32)*0.5).max(0.) as u32;
+            image::imageops::crop_imm(&image,crop_x,0,crop_w,crop_h).to_image().save(dest.join(format!("{name}.png"))).unwrap();
         }
         raster.free_textures(&output.textures_delta);
     }
@@ -9607,6 +9651,104 @@ fn side_dock_gallery(){
     h.app.settings.dock=crate::model::Dock::Right;h.app.settings.minimal=true;
     shoot_side(&mut h,&mut r,&dest,"side-right-minimal",60,away);
 }
+#[test]
+#[ignore="检查首页、常驻页与文件操作行的实际渲染"]
+fn dashboard_card_review() {
+    use crate::dabai::Tab;
+    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let dest=std::path::PathBuf::from(std::env::var_os("CAPSULE_DESK_SHOTS").unwrap());
+    for (i,tab) in (0..12).map(Tab::Page).chain([Tab::Clipboard,Tab::Agent,Tab::Messages,Tab::Controls,Tab::Home,Tab::Home]).enumerate() {
+        let mut h=H::new();h.app.settings.visible_pages.fill(true);
+        h.app.settings.skin=crate::model::Skin::Classic;
+        h.app.weather.snapshot=Some(crate::weather::Snapshot{place:"杭州".into(),temp:19.,day:true,code:2,high:Some(23.),low:Some(15.),..Default::default()});
+        h.app.settings.settings_theme=crate::settings_theme::SettingsTheme::Dark;
+        if i==17 {h.app.settings.dabai.home_widgets=vec![8,4,1,0,2,9,3];}
+        h.app.todos.items.push(crate::model::TodoItem::new("整理今天的笔记"));
+        h.app.show_page(3);h.app.choose_tab(&tab);h.app.forced_open_until=30.;
+        let mut raster=feature_raster();
+        shoot_feature(&mut h,&mut raster,&dest,&format!("dashboard-{i:02}"),85,Some(H::local(206.,35.)),"2026-12-08");
+    }
+}
+
+#[test]
+fn home_grid_grows_sideways_and_widgets_open_their_page() {
+    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.settings.visible_pages.fill(true);
+    h.app.settings.dabai.home_widgets=vec![8,4,1,0];
+    h.app.show_page(8);h.app.choose_tab(&crate::dabai::Tab::Home);
+    h.app.forced_open_until=100.;
+    h.hover(H::local(200.,35.),1.0);
+    let height=h.app.expanded_height();
+    let initial=h.app.expanded_width();
+    assert_eq!(height,206.);
+    h.app.settings.dabai.home_widgets.extend([2,9,3]);
+    h.hover(H::local(200.,35.),1.0);
+    assert_eq!(h.app.expanded_height(),height);
+    assert!(h.app.expanded_width()>initial+100.);
+    let mut previous:Vec<egui::Rect>=Vec::new();
+    for p in [8usize,4,1,0,2,9,3] {
+        let cell=h.ctx.read_response(egui::Id::new(("card",true,("home-widget",p)))).unwrap().rect;
+        assert!(h.hit.contains_rect(cell),"widget {p} must stay in the expanded hit region");
+        assert!(previous.iter().all(|r|!r.intersects(cell)));
+        previous.push(cell);
+    }
+    h.click(previous[1].center());
+    assert_eq!(h.app.page(),crate::app::TODO_PAGE);
+    h.app.show_page(8);
+    assert_eq!(h.app.expanded_height(),height);
+}
+
+#[test]
+fn home_drag_resizes_clock_and_widgets_and_survives_restart() {
+    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.show_page(8);
+    h.app.choose_tab(&crate::dabai::Tab::Home);
+    h.app.forced_open_until=100.;
+    h.hover(H::local(200.,35.),1.);
+    for (id, delta) in [(100usize,Vec2::new(28.,-15.)),(8,Vec2::new(37.,18.))] {
+        let grip=egui::Id::new(("card-drag",true,("home-resize",id)));
+        let start=h.ctx.read_response(grip).unwrap().rect.center();
+        let end=start+delta;
+        let press=|pos,pressed| egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()};
+        h.hover(start,0.15);
+        h.frame(vec![press(start,true)]);
+        h.hover(end,0.3);
+        h.frame(vec![press(end,false)]);
+        assert_eq!(h.app.desk.view,crate::capsule_desk::View::Home,"resize must not activate the tile");
+        let saved=crate::model::Settings::load().dabai.home_tile_sizes;
+        let value=saved.get(&id).expect("released grip should save both dimensions");
+        assert_eq!(i32::from(value[1]),if id==100 {80} else {63});
+        assert_eq!(i32::from(value[0]),if id==100 {150} else {159});
+        assert_eq!(h.app.expanded_height(),206.);
+    }
+    h.hover(H::local(200.,35.),0.5);
+    let tile=h.ctx.read_response(egui::Id::new(("card",true,("home-widget",8usize)))).unwrap().rect;
+    assert!((tile.width()-159.).abs()<1. && (tile.height()-63.).abs()<1.);
+    h.click(tile.center());
+    assert_eq!(h.app.page(),crate::app::WEATHER_PAGE);
+}
+
+#[test]
+fn points_only_hover_does_not_create_an_empty_native_popup() {
+    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.settings.dabai.dwell=2.;
+    let (account,_)=side_quota_fixture(&mut h);
+    h.hover(Pos2::new(800.,230.),1.5);
+    let key=egui::Id::new(("card",true,("quota-pin",&account)));
+    let pointer=h.ctx.read_response(key).expect("resident WorkBuddy ring").rect.center();
+    h.hover(pointer,1.3);
+    assert!(h.ctx.read_response(key).is_some_and(|r|r.hovered()));
+    let popups=h.ctx.memory(|m|m.areas().visible_layer_ids().into_iter().any(|l|l.order==egui::Order::Tooltip));
+    assert!(!popups,"a points-only reading has no period tooltip");
+    assert!(!h.app.open);
+    h.hover(Pos2::new(800.,230.),1.);
+    assert!(!h.ctx.memory(|m|m.areas().visible_layer_ids().into_iter().any(|l|l.order==egui::Order::Tooltip)));
+    assert!(h.region.bottom()<100.);
+}
+
 fn feature_raster_sized(w:f32,h:f32)->crate::preview_raster::Raster{crate::preview_raster::Raster::new((w*2.0) as usize,(h*2.0) as usize)}
 
 /// 三个环形额度账号，随后显示 WorkBuddy 与 DeepSeek 余额。
@@ -10825,7 +10967,7 @@ fn weather_page_shows_the_local_snapshot_and_forecast(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let mut h=H::new();
     h.app.settings.pet=false;
-    h.app.weather.snapshot=Some(crate::weather::Snapshot{condition:None,attributions:vec![],place:"杭州".into(),position:None,auto:false,temp:9.0,feels:Some(5.6),humidity:Some(58),wind:Some(13.9),code:51,day:true,high:Some(15.2),low:Some(6.8),
+    h.app.weather.snapshot=Some(crate::weather::Snapshot{hours:vec![],condition:None,attributions:vec![],place:"杭州".into(),position:None,auto:false,temp:9.0,feels:Some(5.6),humidity:Some(58),wind:Some(13.9),code:51,day:true,high:Some(15.2),low:Some(6.8),
         sunrise:Some("06:52".into()),sunset:Some("17:21".into()),sun_times:None,
         days:vec![
             crate::weather::Day{label:"今天".into(),date:"2026-11-09".into(),high:15.2,low:6.8,code:51,rain:60},
@@ -10859,7 +11001,7 @@ fn weather_page_explains_when_data_is_missing(){
 fn weather_chip_sits_after_the_clock_on_the_resident_bar(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let mut h=H::new();h.app.settings.pet=false;
-    h.app.weather.snapshot=Some(crate::weather::Snapshot{condition:None,attributions:vec![],place:"杭州".into(),position:None,auto:false,temp:9.0,feels:Some(5.6),humidity:Some(58),wind:Some(13.9),code:51,day:true,high:Some(15.2),low:Some(6.8),sunrise:Some("06:52".into()),sunset:Some("17:21".into()),sun_times:None,days:vec![],at:chrono::Utc::now().timestamp()});
+    h.app.weather.snapshot=Some(crate::weather::Snapshot{hours:vec![],condition:None,attributions:vec![],place:"杭州".into(),position:None,auto:false,temp:9.0,feels:Some(5.6),humidity:Some(58),wind:Some(13.9),code:51,day:true,high:Some(15.2),low:Some(6.8),sunrise:Some("06:52".into()),sunset:Some("17:21".into()),sun_times:None,days:vec![],at:chrono::Utc::now().timestamp()});
     for _ in 0..60{h.frame(vec![]);}
     let layout=h.app.resident.current();
     let clock=layout.x[crate::bar_layout::CLOCK].expect("时钟应常驻");
@@ -10879,7 +11021,7 @@ fn weather_chip_hides_without_data_or_when_the_page_is_hidden(){
     let mut h=H::new();h.app.settings.pet=false;
     for _ in 0..60{h.frame(vec![]);}
     assert!(h.app.resident.current().x[crate::bar_layout::WEATHER].is_none(),"没有快照时不占位");
-    h.app.weather.snapshot=Some(crate::weather::Snapshot{condition:None,attributions:vec![],place:"杭州".into(),position:None,auto:false,temp:9.0,feels:None,humidity:None,wind:None,code:0,day:true,high:None,low:None,sunrise:None,sunset:None,sun_times:None,days:vec![],at:chrono::Utc::now().timestamp()});
+    h.app.weather.snapshot=Some(crate::weather::Snapshot{hours:vec![],condition:None,attributions:vec![],place:"杭州".into(),position:None,auto:false,temp:9.0,feels:None,humidity:None,wind:None,code:0,day:true,high:None,low:None,sunrise:None,sunset:None,sun_times:None,days:vec![],at:chrono::Utc::now().timestamp()});
     for _ in 0..60{h.frame(vec![]);}
     assert!(h.app.resident.current().x[crate::bar_layout::WEATHER].is_some(),"有快照时占位");
     h.app.settings.visible_pages[8]=false;
@@ -10894,7 +11036,7 @@ fn weather_resident_bar_preview(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let dest=std::path::PathBuf::from(std::env::var_os("DAOZAI_WEATHER_PREVIEW_DIR").expect("需指定预览目录"));std::fs::create_dir_all(&dest).unwrap();
     let mut h=H::new();h.app.settings.pet=false;
-    h.app.weather.snapshot=Some(crate::weather::Snapshot{condition:None,attributions:vec![],place:"杭州".into(),position:None,auto:false,temp:9.0,feels:Some(5.6),humidity:Some(58),wind:Some(13.9),code:51,day:true,high:Some(15.2),low:Some(6.8),sunrise:Some("06:52".into()),sunset:Some("17:21".into()),sun_times:None,days:vec![],at:chrono::Utc::now().timestamp()});
+    h.app.weather.snapshot=Some(crate::weather::Snapshot{hours:vec![],condition:None,attributions:vec![],place:"杭州".into(),position:None,auto:false,temp:9.0,feels:Some(5.6),humidity:Some(58),wind:Some(13.9),code:51,day:true,high:Some(15.2),low:Some(6.8),sunrise:Some("06:52".into()),sunset:Some("17:21".into()),sun_times:None,days:vec![],at:chrono::Utc::now().timestamp()});
     let mut raster=crate::preview_raster::Raster::new(1280,380);
     for frame in 0..90{
         let t=frame as f64/60.0;let env=Env{t,clock:"18:07:00".into(),battery:Some(80),charging:false,..Default::default()};
@@ -10908,7 +11050,7 @@ fn weather_resident_bar_preview(){
     }
     // 设置页「常驻排列」预览：天气徽标有独立位置。换一个 H，避免复用纹理缓存。
     let mut h=H::new();h.app.settings.pet=false;h.quota_accounts(1);
-    h.app.weather.snapshot=Some(crate::weather::Snapshot{condition:None,attributions:vec![],place:"杭州".into(),position:None,auto:false,temp:9.0,feels:Some(5.6),humidity:Some(58),wind:Some(13.9),code:51,day:true,high:Some(15.2),low:Some(6.8),sunrise:Some("06:52".into()),sunset:Some("17:21".into()),sun_times:None,days:vec![],at:chrono::Utc::now().timestamp()});
+    h.app.weather.snapshot=Some(crate::weather::Snapshot{hours:vec![],condition:None,attributions:vec![],place:"杭州".into(),position:None,auto:false,temp:9.0,feels:Some(5.6),humidity:Some(58),wind:Some(13.9),code:51,day:true,high:Some(15.2),low:Some(6.8),sunrise:Some("06:52".into()),sunset:Some("17:21".into()),sun_times:None,days:vec![],at:chrono::Utc::now().timestamp()});
     let mut raster=crate::preview_raster::Raster::new(1200,300);
     for frame in 0..3{
         let raw=egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(600.0,150.0))),time:Some(frame as f64),

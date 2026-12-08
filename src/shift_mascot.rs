@@ -37,19 +37,24 @@ pub(crate) fn draw(
     capsule(9.,11.,82.,50.,150);capsule(10.,12.,80.,48.,26);
     capsule(15.,17.,70.,38.,85);capsule(16.,18.,68.,36.,8);
     let lunch=scene==ShiftOccasion::Lunch;
-    let face = match (lunch,reaction>0.1) {(true,true)=>4,(true,false)=>16,(false,true)=>22,(false,false)=>1};
-    let gaze=if reduced_motion {[0.,0.]} else {gaze};
-    let closed = !reduced_motion && time.rem_euclid(4.4)>4.22;
+    let face = match (scene,reaction>0.1) {
+        (ShiftOccasion::Lunch,true)=>4, (ShiftOccasion::Lunch,false)=>60,
+        (ShiftOccasion::OffWork,true)=>22, (ShiftOccasion::OffWork,false)=>61,
+        (ShiftOccasion::Water,true)=>66, (ShiftOccasion::Water,false)=>58,
+        (ShiftOccasion::Stand,true)=>1, (ShiftOccasion::Stand,false)=>59,
+    };
+    let blink=if reduced_motion {0.} else { (1.-(time.rem_euclid(3.7)-1.6).abs()/0.14).clamp(0.,1.) };
     let mut ink=Paint::default();
     if reaction>0.1 {ink.set_color_rgba8(255,if lunch {132} else {215},125,255)} else {ink.set_color_rgba8(246,247,248,255)}
     let pose = crate::dabai_face::MatrixPose {
-        from:face, to:face, mix:1., blink:f32::from(u8::from(closed)), press:0., peek:0.,
+        from:face, to:face, mix:1., blink, press:0., peek:0.,
         gaze:eframe::egui::vec2(gaze[0],gaze[1])*(2./3.),
     };
     let center = eframe::egui::pos2(w as f32/2., h as f32/2.+pulse*scale);
     ink.anti_alias = false;
     for side in 0..2 {
-        pose.dots(side, center, scale, 1., |r, _| {
+        pose.dots(side, center, scale, 1., |r, level| {
+            ink.set_color_rgba8(if reaction>0.1 {255} else {246}, if reaction>0.1 {if lunch {132}else{215}}else{247}, if reaction>0.1 {125}else{248}, (level*255.).round() as u8);
             if let Some(dot) = Rect::from_xywh(r.left(),r.top(),r.width(),r.height()) {
                 canvas.fill_rect(dot,&ink,Transform::identity(),None);
             }

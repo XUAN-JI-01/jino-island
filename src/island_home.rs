@@ -4,6 +4,8 @@ use serde::{Deserialize,Serialize};
 use std::path::{Path, PathBuf};
 
 use crate::dabai_gestures as gestures;
+mod dashboard;
+mod tile_layout;
 
 #[derive(Clone,Debug,Eq,PartialEq,Serialize,Deserialize)]
 pub(crate) struct Shortcut { pub label:String, pub target:PathBuf }
@@ -17,6 +19,8 @@ pub(crate) fn defaults()->Vec<Shortcut>{
 #[derive(Default)]
 pub(crate) struct State{
     page:usize,
+    widgets_page:usize,
+    resizing:Option<(usize, egui::Vec2)>,
     renaming:Option<PathBuf>,
     focus_after_reorder: Option<egui::Id>,
     draft:String,
@@ -117,10 +121,12 @@ impl App {
         }
     }
 
-    pub(crate) fn draw_home(&mut self,c:&Card,cmds:&mut Vec<Cmd>){
+    pub(crate) fn draw_home(&mut self,c:&Card,env:&crate::app::Env,cmds:&mut Vec<Cmd>){
         let mid=209.5;
-        self.home_portrait(c, mid);
-        c.seg((44.,144.),(375.,144.),0.75,Color32::from_white_alpha(24));
+        self.home_dashboard(c,env);
+        let shortcuts=c.shifted(0.,-6.);
+        let c=&shortcuts;
+        c.seg((30.,145.),(389.,145.),0.65,Color32::from_white_alpha(26));
         let count=self.settings.dabai.home_apps.len();
         if count==0{
             let add=c.hit(mid-58.,158.,116.,36.,"home-empty");
@@ -159,6 +165,7 @@ impl App {
 
     pub(crate) fn home_shortcut_settings(&mut self, ui: &mut egui::Ui) {
         use crate::extras::{settings_card, settings_hint, settings_label};
+        self.home_widgets_settings(ui);
         let refocus = self.dabai.home.focus_after_reorder.take();
         if let Some(id) = refocus {
             // egui also uses arrow presses for directional focus navigation at the end of a frame.

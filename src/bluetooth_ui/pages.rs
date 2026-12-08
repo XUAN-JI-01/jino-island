@@ -9,7 +9,7 @@ enum DetailAction {
     Pin,
     Stay,
 }
-fn details_tip(d: &Device, linked: bool) -> String {
+fn details_tip(d: &Device, linked: bool, name: &str) -> String {
     let description = if let Some(r) = d.reading.as_ref() {
         format!("{} · {}", r.source.label(), reading_age(r))
     } else if d.kind == DeviceKind::Receiver24G {
@@ -19,7 +19,7 @@ fn details_tip(d: &Device, linked: bool) -> String {
     } else {
         crate::tr!("正在读取电量", "Reading battery level").to_owned()
     };
-    format!("{}\n{description}", d.name)
+    format!("{name}\n{description}")
 }
 struct Tile {
     width: f32,
@@ -134,7 +134,7 @@ impl App {
             let opened = hit.clicked();
             let meter = Meter::new(self, d, Some(column));
             if over {
-                hit.on_hover_text(details_tip(d, meter.linked));
+                hit.on_hover_text(details_tip(d, meter.linked, self.settings.dabai.wireless_name(&d.id, &d.name)));
             }
             let card = c.faded(if d.connected { 1. } else { 0.4 });
             meter.ring(
@@ -156,7 +156,7 @@ impl App {
                 tile.number.1,
                 H::Center,
             );
-            let fitted = captions.fit(&d.name, tile.name.1, W::Regular, cell - 2.);
+            let fitted = captions.fit(self.settings.dabai.wireless_name(&d.id, &d.name), tile.name.1, W::Regular, cell - 2.);
             captions.centered_text(
                 center,
                 tile.name.0 + rise,
@@ -234,7 +234,7 @@ impl App {
         c.centered_text(
             x,
             66.,
-            &c.fit(&d.name, 15., W::Bold, 190.),
+            &c.fit(self.settings.dabai.wireless_name(&d.id, &d.name), 15., W::Bold, 190.),
             15.,
             W::Bold,
             theme::WHITE,

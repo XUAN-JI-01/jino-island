@@ -483,6 +483,7 @@ fn capsule_desk_strip_wakes_to_resident_then_waits_for_new_hover() {
         assert!(!h.app.open, "{mode}: dwell starts after the resident materializes");
         h.hover(center, 1.1);
         assert!(h.app.open, "{mode}: continued hover reaches the card");
+        assert_eq!(h.app.desk.view,crate::capsule_desk::View::Home,"{mode}: stationary strip hover should open Home");
     }
 }
 

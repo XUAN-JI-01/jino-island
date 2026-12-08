@@ -54,7 +54,7 @@ pub(crate) struct State {
     pub stale:HashMap<String,String>,
 }
 pub(crate) fn bar_tooltip(response:egui::Response,text:String)->egui::Response{
-    if !response.enabled() || !response.hovered() {return response;}
+    if text.trim().is_empty() || !response.enabled() || !response.hovered() {return response;}
     let ctx=&response.ctx;
     let style=ctx.style();
     let wait=ctx.input(|i|{
@@ -272,7 +272,7 @@ impl App {
         let snapshot=self.quota.rows.get(&a.id).and_then(|r|r.as_ref().ok());
         if self.points_badge(a) {
             self.draw_points_badge(c,center,15.,Some(a),snapshot.and_then(alerts::reading).map(|v|v.1));
-            if c.hit(left-2.,1.,width+4.,28.,("quota-pin",&a.id)).on_hover_text(self.quota_ring_summary(a,snapshot)).clicked(){chosen=Some(a.id.clone());}
+            if bar_tooltip(c.hit(left-2.,1.,width+4.,28.,("quota-pin",&a.id)),self.quota_ring_summary(a,snapshot)).clicked(){chosen=Some(a.id.clone());}
             return chosen;
         }
         if a.provider.balance(){
@@ -413,7 +413,7 @@ impl App {
             }
             crate::jimeng::details_grid(c,&details,colors[0]);
             let tip=self.quota_ring_summary(a,snapshot);
-            c.hit(43.0,65.0,169.0,69.0,("codex-rings",&a.id)).on_hover_text(tip);
+            bar_tooltip(c.hit(43.0,65.0,169.0,69.0,("codex-rings",&a.id)),tip);
             return;
         }
         if a.provider==Provider::DeepSeek{

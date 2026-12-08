@@ -22,6 +22,7 @@ impl App {
         ui.add_enabled_ui(on, |ui| {
             #[cfg(windows)]
             self.builtin_wireless_settings(ui);
+            settings_card(ui,|ui| self.wireless_alias_settings(ui));
             settings_label(ui, crate::tr!("岛上常驻", "Always on the Island"));
             settings_card(ui, |ui| {
                 resident_setting_row(
@@ -238,6 +239,24 @@ impl App {
                 settings_hint(ui,crate::tr!("提醒时段和午休对喝水、久坐都生效；专注计时进行中不打扰，结束后再提醒。","Alert hours and lunch breaks apply to both hydration and stand-up alerts. Alerts pause during focus sessions."));
             });
         }));
+        use crate::app::ShiftOccasion;
+        let mut preview = None;
+        let scenes = &mut self.settings.dabai.scenes;
+        let before = scenes.clone();
+        ui.add_enabled_ui(enabled, |ui| settings_card(ui, |ui| {
+            for (index, kind, label) in [(0, ShiftOccasion::Water, crate::tr!("喝水全屏提醒","Full-screen hydration reminder")),
+                                         (1, ShiftOccasion::Stand, crate::tr!("久坐全屏提醒","Full-screen stand-up reminder"))] {
+                ui.push_id(("health-scene", index), |ui| {
+                    setting_row(ui, label, "", &mut scenes.health_fullscreen[index]);
+                    ui.horizontal_wrapped(|ui| {
+                        scenes.selector(ui, kind);
+                        if ui.button(crate::tr!("预览", "Preview")).clicked() { preview = Some(kind); }
+                    });
+                });
+            }
+        }));
+        if before != *scenes { self.settings.save(); }
+        if let Some(kind) = preview { self.queue_shift_scene(ui.ctx(),kind,true); }
     }
     pub(super) fn task_preferences(&mut self, ui: &mut Ui) {
         let _on = self.settings_feature_header(

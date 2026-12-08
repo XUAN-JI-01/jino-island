@@ -1,6 +1,24 @@
 use super::*;
 use crate::extras::{setting_row, settings_control_row_right, settings_hint, settings_segmented};
 impl App {
+    pub(crate) fn wireless_alias_settings(&mut self,ui:&mut egui::Ui) {
+        ui.collapsing(crate::tr!("设备显示名称", "Device display names"), |ui| {
+            if self.wireless_devices.is_empty() {
+                settings_hint(ui, crate::tr!("连接设备后可自定义名称。", "Connect a device to give it a name."));
+            }
+            for d in &self.wireless_devices {
+                ui.push_id(("wireless-alias", &d.id), |ui| {
+                    let mut alias = self.settings.dabai.wireless_aliases.get(&d.id).cloned().unwrap_or_default();
+                    ui.label(&d.name);
+                    if ui.add(egui::TextEdit::singleline(&mut alias).char_limit(32)
+                        .hint_text(crate::tr!("使用系统名称", "Use system name"))).changed() {
+                        if alias.is_empty() { self.settings.dabai.wireless_aliases.remove(&d.id); }
+                        else { self.settings.dabai.wireless_aliases.insert(d.id.clone(), alias); }
+                    }
+                });
+            }
+        });
+    }
     pub(crate) fn wireless_resident_settings(&mut self, ui: &mut egui::Ui) {
         let prefs = &mut self.settings;
         let styles = [
@@ -51,7 +69,7 @@ impl App {
             .filter(|d| state::eligible(d, now))
         {
             any = true;
-            let label = format!("{} · {}", d.name, state::battery_label(d));
+            let label = format!("{} · {}", prefs.dabai.wireless_name(&d.id, &d.name), state::battery_label(d));
             let mut selected = prefs.bluetooth_pinned.contains(&d.id);
             if ui
                 .push_id(&d.id, |ui| setting_row(ui, &label, "", &mut selected))

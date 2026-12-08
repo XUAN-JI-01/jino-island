@@ -8,8 +8,23 @@ impl Card<'_> {
         Stroke::new(self.s * w, color)
     }
     pub fn fill(&self, x: f32, y: f32, w: f32, h: f32, r: f32, color: Color32) {
-        self.painter
-            .add(Shape::rect_filled(self.rect(x, y, w, h), r * self.s, color));
+        let mut fill = color;
+        let mut radius = r;
+        let mut outline = None;
+        if let Some(glass) = self.expanded_glass {
+            if color == crate::theme::CARD {
+                fill = Color32::from_rgba_unmultiplied(18,17,16,if glass {48} else {241});
+                radius = r.max(9.).min(w.min(h)*0.5);
+                outline = Some(Color32::from_rgba_unmultiplied(219,204,180,if glass {23} else {29}));
+            } else if color == crate::theme::BTN || color == crate::theme::BTN_HOVER {
+                let hovered = color == crate::theme::BTN_HOVER;
+                fill = if hovered {Color32::from_rgba_unmultiplied(72,67,62,if glass {105}else{235})}
+                    else {Color32::from_rgba_unmultiplied(47,44,41,if glass {88}else{230})};
+                radius = r.max(6.).min(w.min(h)*0.5);
+            }
+        }
+        self.painter.add(Shape::rect_filled(self.rect(x,y,w,h),radius*self.s,fill));
+        if let Some(ink)=outline {self.stroke(x,y,w,h,radius,0.65,ink);}
     }
     pub fn stroke(&self, x: f32, y: f32, w: f32, h: f32, r: f32, width: f32, color: Color32) {
         let outline = Shape::rect_stroke(

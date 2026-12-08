@@ -27,14 +27,14 @@ impl App {
         }
     }
     fn forecast_credit(&self, c: &Card, cmds: &mut Vec<Cmd>) {
-        let footer = WEATHER_H - 4.;
+        let footer = WEATHER_H - 10.;
         let source = self.weather_source.displayed;
         let name = if self.uses_qweather() {
             "QWeather"
         } else {
             source.name()
         };
-        let width = c.text(404., footer, name, 10., W::Regular, theme::GRAY, H::Right);
+        let width = c.text(404., footer, name, 8.5, W::Regular, theme::GRAY, H::Right);
         let link=c.hit(404.-width,footer-11.,width,15.,"weather-source").on_hover_cursor(CursorIcon::PointingHand)
             .on_hover_text(crate::tr!("天气数据来自{}，点击打开官网","Weather data by {}. Click to open the website.";name));
         if link.clicked() {
@@ -154,9 +154,9 @@ impl App {
     }
     fn solar_button(&mut self, c: &Card, now: f64) -> egui::Response {
         let (x, y, w, h, id) = if self.weather.solar_open {
-            (34., 37., 76., 19., "weather-back")
+            (79., 26., 59., 18., "weather-back")
         } else {
-            (300., 77., 84., 34., "weather-sun-tile")
+            (283., 79., 101., 24., "weather-sun-tile")
         };
         let button = c
             .hit(x, y, w, h, id)
@@ -208,20 +208,26 @@ impl App {
         } else {
             1.
         };
+        let now = chrono::Utc::now().timestamp();
+        let has_hours = self.weather.snapshot.as_ref().is_some_and(|r| r.hours.iter().any(|h|h.at>now));
+        if has_hours && !in_solar && !self.weather.picker_open {
+            let toggle=c.hit(300.,103.,84.,14.,"weather-forecast-period").on_hover_cursor(CursorIcon::PointingHand);
+            if toggle.clicked() {self.weather.show_week=!self.weather.show_week;}
+        }
         if let Some(report) = self.weather.snapshot.as_ref() {
             if mix < 1. {
                 let panel = c
                     .ghost()
                     .scaled(209.5, 128., 1. - 0.04 * mix)
                     .faded((1. - mix).powi(2));
-                paint_forecast(&panel, report, time, hover, press);
+                paint_forecast(&panel, report, time, hover, press, now, has_hours, self.weather.show_week);
             }
             if mix > 0. {
                 let panel = c
                     .ghost()
                     .scaled(209.5, 128., 0.96 + 0.04 * mix)
                     .faded(mix * mix);
-                paint_sun_times(&panel, report, weather_now(env), time, slide);
+                paint_sun_times(&panel.scaled(209.5,0.,0.74), report, weather_now(env), time, slide);
             }
         }
         if let Some((x, y, since)) = self.weather.tap {

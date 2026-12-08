@@ -44,7 +44,8 @@ if ($CertificateThumbprint) {
     foreach ($file in $files | Where-Object { $_.EndsWith('.exe') }) { Sign-ReleaseFile (Join-Path $payload $file) }
 }
 [void][IO.Directory]::CreateDirectory($OutputDirectory)
-$baseName="Jino-Island-v$version-windows-x64"
+$publicVersion=if (([version]$version).Build -eq 0) { ([version]$version).ToString(2) } else { $version }
+$baseName="Jino-Island-v$publicVersion-windows-x64"
 $archives=@()
 if ($MakeNsis) {
     $interface = Join-Path $root "dist/JinoSetupUI.exe"
@@ -71,6 +72,12 @@ try {
     } finally { $archive.Dispose() }
 } finally { $stream.Dispose() }
 $archives+=$zip
+# Existing installations look up the ZIP by the three-part release tag.
+if ($version -ne $publicVersion) {
+    $updateZip=Join-Path $OutputDirectory "Jino-Island-v$version-windows-x64.zip"
+    Copy-Item -LiteralPath $zip -Destination $updateZip -Force
+    $archives+=$updateZip
+}
 $checks=foreach ($file in $archives) {
     $digest=(Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
     "$digest  $([IO.Path]::GetFileName($file))"

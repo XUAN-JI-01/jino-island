@@ -5,6 +5,7 @@ use std::time::Duration;
 
 mod notice_face;
 mod agent_face;
+mod director;
 mod indicators;
 pub(crate) use agent_face::AgentExpression;
 pub(crate) use indicators::{IndicatorColors, IndicatorKind};
@@ -12,8 +13,12 @@ pub(crate) use indicators::{IndicatorColors, IndicatorKind};
 #[derive(Clone,Debug,PartialEq,Serialize,Deserialize)]
 #[serde(default)]
 pub(crate) struct Preferences {
+    pub scenes:crate::payroll::SceneSettings,
     pub payroll:crate::payroll::Preferences,
+    pub home_widgets: Vec<usize>,
+    pub home_tile_sizes: std::collections::BTreeMap<usize, [u16; 2]>,
     pub home_apps:Vec<crate::island_home::Shortcut>, pub home_enabled:bool, pub controls_enabled:bool,
+    pub wireless_aliases: std::collections::BTreeMap<String, String>,
     pub brightness_target:Option<String>,
     pub check_releases:bool,
     pub message_sources:Vec<String>,pub inbox_qq:Option<bool>,pub inbox_mail:bool,
@@ -31,13 +36,16 @@ pub(crate) struct Preferences {
     pub popup_wait:bool, pub popup_done:bool,pub reply_popup:bool, pub agent_sound:bool, pub island_approval:bool,
 }
 impl Default for Preferences {
-    fn default()->Self {Self{home_apps:crate::island_home::defaults(),home_enabled:true,controls_enabled:true,payroll:Default::default(),check_releases:false,message_sources:Vec::new(),inbox_qq:None,inbox_mail:true,workbuddy:true,kimi:true,doubao:true,jimeng_enabled:false,jimeng_cli:String::new(),agent:true,claude:true,codex:true,quota:true,status_first:true,
-        brightness_target:None,auto_edge:false,edge_delay:30,dwell:0.65,click_only:false,idle_fold:Default::default(),
+    fn default()->Self {Self{scenes:Default::default(),home_tile_sizes:Default::default(),home_widgets:vec![8,4,1,0],home_apps:crate::island_home::defaults(),home_enabled:true,controls_enabled:true,payroll:Default::default(),check_releases:false,message_sources:Vec::new(),inbox_qq:None,inbox_mail:true,workbuddy:true,kimi:true,doubao:true,jimeng_enabled:false,jimeng_cli:String::new(),agent:true,claude:true,codex:true,quota:true,status_first:true,
+        wireless_aliases:Default::default(),brightness_target:None,auto_edge:false,edge_delay:30,dwell:0.65,click_only:false,idle_fold:Default::default(),
         keep_agent:true,keep_music:true,keep_timer:true,privacy_lights:true,toolbar:Vec::new(),camera_light:true,mic_light:true,location_light:true,unread_light:true,indicator_colors:IndicatorColors::default(),hidden_agent_quotas:Vec::new(),
         jimeng_pinned:false,local_activity:true,show_session_title:false,first_seen_sort:false,group_sessions:0,
         popup_wait:true,popup_done:false,reply_popup:true,agent_sound:false,island_approval:true}}
 }
 impl Preferences {
+    pub(crate) fn wireless_name<'a>(&'a self, id: &str, advertised: &'a str) -> &'a str {
+        self.wireless_aliases.get(id).map(|s| s.trim()).filter(|s| !s.is_empty()).unwrap_or(advertised)
+    }
     pub fn privacy_mask(&self)->u8 {
         if !self.privacy_lights{return 0;}
         u8::from(self.camera_light)*crate::privacy_activity::CAMERA |
@@ -49,6 +57,7 @@ impl Preferences {
 #[derive(Default)]
 pub(crate) struct Runtime {
     pub idle_fold:crate::idle_resident::State,
+    director: director::Director,
     pub home:crate::island_home::State,
     pub controls:crate::control_page::State,
     pub privacy:crate::privacy_activity::Watch,
@@ -249,20 +258,36 @@ impl App {
         if let Some((face,until))=self.dabai.reaction{if self.t<until{return Some(face);}}
         if let Some(face) = self.desk.agent_expression(prefs) {return Some(face);}
         if self.pomo.running && self.pomo.phase == crate::app::Phase::Focus {
-            return Some(if self.pomo.remaining <= 60.0 {28} else {12});
+            return Some(if self.pomo.remaining <= 60.0 {28} else {self.dabai.director.face(self.t,director::Context::Focus).unwrap_or(12)});
         }
         if self.pet.worried {return Some(8);}
         // Media classification (including browser video exclusions) already
         // happens in pet_state during this frame. All portraits share it.
-        if self.pet.state == crate::pet::PetState::Music {return Some(13);}
+        if self.pet.state == crate::pet::PetState::Music {return Some(self.dabai.director.face(self.t,director::Context::Music).unwrap_or(13));}
         None
+    }
+
+    pub(crate) fn schedule_expression(&mut self, env: &crate::app::Env) {
+        use director::Context;
+        let mode = if env.screen_locked || env.fullscreen_hidden || self.dabai.hidden ||
+            !self.settings.pet && !(self.open && self.desk.view == View::Home) { None }
+            else if self.pomo.running && self.pomo.phase == crate::app::Phase::Focus { Some(Context::Focus) }
+            else if self.pet.state == crate::pet::PetState::Music { Some(Context::Music) }
+            else if env.cursor.is_some() && self.open { Some(Context::Near) }
+            else { Some(Context::Quiet) };
+        self.dabai.director.tick(self.t,mode);
     }
 
     pub(crate) fn face_index(&self)->usize{
         use crate::pet::PetState::*;
         if let Some(face) = self.activity_face() {return face;}
         if matches!(self.pet.state, Awake | Curious | Dozing | Sleeping) {
-            if let Some(face) = self.dabai.gestures.idle_face(self.t) {return face;}
+            if let Some(face) = self.dabai.gestures.idle_face(self.t) {
+                if face==crate::dabai_face::BORED && matches!(self.pet.state,Awake|Curious) {
+                    return self.dabai.director.ambient(self.t).unwrap_or(face);
+                }
+                return face;
+            }
         }
         if matches!(self.pet.state, Awake | Curious | Happy | Satisfied) {
             if let Some(greeting) = self.dabai.home.greeting_face() {
@@ -275,12 +300,15 @@ impl App {
             && self.pet.state == Awake {return 29;}
         if matches!(self.pet.state, Awake | Curious | Happy | Satisfied) {
             if let Some(event) = self.pet.expressions.current() { return event.face(); }
+            if let Some(face) = self.dabai.director.ambient(self.t) { return face; }
         }
         match self.pet.state {Awake=>0,Curious=>3,Waking=>1,Happy=>2,Satisfied=>20,Music=>13,Worried=>8,Focused=>12,Dozing|Sleeping=>14}
     }
     pub(crate) fn react_face(&mut self,face:usize){self.dabai.reaction=Some((face,self.t+4.0));}
     pub(crate) fn touch_dabai(&mut self,double:bool){
         use crate::pet::PetState;
+        let displayed=self.face_index();
+        self.dabai.director.reward(self.t,displayed);
         let sleeping=matches!(self.pet.state,PetState::Sleeping|PetState::Dozing);
         if sleeping { self.pet.waking_until=self.t+2.2; }
         let surface=if self.open && self.desk.view==View::Home {crate::dabai_gestures::Surface::Home} else {crate::dabai_gestures::Surface::Resident};

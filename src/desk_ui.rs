@@ -27,8 +27,12 @@ fn icon_button(c:&Card,key:&str,label:&str,id:impl std::hash::Hash,x:f32,active:
     let highlight=c.ui.ctx().animate_bool_with_time(b.id.with("highlight"),active||b.hovered(),duration);
     let press=c.ui.ctx().animate_bool_with_time(b.id.with("press"),b.is_pointer_button_down_on(),duration*0.5);
     let icon_card=c.scaled(x+11.5,15.5,1.-0.10*press);
-    if highlight>0.001 {icon_card.fill(x,4.,23.,23.,7.,Color32::from_white_alpha(((if active {32.}else{18.})*highlight) as u8));}
-    icon(&icon_card,key,x+4.,8.,15.,if active{tint}else{theme::WHITE});
+    if highlight>0.001 && key!="settings" {
+        let ink = if active {tint} else {theme::WHITE};
+        icon_card.fill(x,4.,23.,23.,7.,crate::paint::alpha(ink,highlight*if active {0.17} else {0.07}));
+        if active {icon_card.stroke(x,4.,23.,23.,7.,0.65,crate::paint::alpha(tint,highlight*0.30));}
+    }
+    icon(&icon_card,key,x+4.,8.,15.,if active{tint}else if key=="settings"{crate::paint::mix(theme::GRAY,theme::WHITE,highlight)}else{theme::WHITE});
     c.live&&b.clicked()
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -302,7 +306,7 @@ impl App {
             }
         }
         c.seg((365.0,7.0),(365.0,22.0),0.7,Color32::from_white_alpha(29));
-        c.seg((20.0,29.0),(399.0,29.0),0.75,Color32::from_white_alpha(25));
+
     }
     pub(crate) fn desk_more(&mut self,c:&Card){
         let mut ui=region(c,"desk-all",38.0,190.0);ui.label(heading("全部功能"));ui.add_space(4.0);

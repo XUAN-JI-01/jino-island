@@ -168,12 +168,16 @@ pub(super) struct Backdrop {
     pub width: usize,
     pub height: usize,
     scene: ShiftOccasion,
+    style: u8,
+    pub(super) pay_progress: Option<f32>,
     base: Vec<u32>,
     frame: Surface,
 }
 
 impl Backdrop {
-    pub fn new(w: i32, h: i32, scene: ShiftOccasion) -> Option<Self> {
+    #[cfg(test)]
+    pub fn new(w:i32,h:i32,scene:ShiftOccasion)->Option<Self> { Self::styled(w,h,scene,0) }
+    pub fn styled(w: i32, h: i32, scene: ShiftOccasion, style: u8) -> Option<Self> {
         if w <= 0 || h <= 0 {
             return None;
         }
@@ -183,7 +187,7 @@ impl Backdrop {
             (h as f32 * scale).round().max(1.) as usize,
         );
         let mut frame = Surface::blank(width, height)?;
-        prepare(&mut frame, scene);
+        prepare(&mut frame, scene, style);
         let mut base = Vec::new();
         base.try_reserve_exact(frame.pixels.len()).ok()?;
         base.extend_from_slice(&frame.pixels);
@@ -191,6 +195,8 @@ impl Backdrop {
             width,
             height,
             scene,
+            style,
+            pay_progress:None,
             base,
             frame,
         })
@@ -209,14 +215,18 @@ impl Backdrop {
                     } else {
                         seconds - start
                     };
-                    shell(&mut self.frame, i as u32, x, y, age, scale, color);
+                    let scale = scale * self.pay_progress.map_or(1., |p| 0.78 + 0.44*p);
+                    shell_style(&mut self.frame, i as u32, x, y, age, scale, color, self.style);
                 }
             }
-            ShiftOccasion::Lunch => steam(&mut self.frame, if reduced { 0.7 } else { seconds }),
+            ShiftOccasion::Lunch if self.style == 0 => steam(&mut self.frame, if reduced { 0.7 } else { seconds }),
+            kind => motifs(&mut self.frame, kind, self.style, if reduced {0.7} else {seconds}),
         }
         if reaction > 0.01 {
             let center = self.frame.point(0.56, 0.43);
             let color = match self.scene {
+                ShiftOccasion::Water => [122,222,232],
+                ShiftOccasion::Stand => [255,201,124],
                 ShiftOccasion::Lunch => [151, 96, 56],
                 ShiftOccasion::OffWork => [242, 202, 136],
             };
@@ -245,12 +255,18 @@ impl Backdrop {
     }
 }
 
-fn prepare(canvas: &mut Surface, scene: ShiftOccasion) {
+fn prepare(canvas: &mut Surface, scene: ShiftOccasion, style:u8) {
     let w = canvas.w as f32;
     let h = canvas.h as f32;
     let (top, bottom) = match scene {
         ShiftOccasion::OffWork => ([11, 17, 35], [29, 37, 58]),
-        ShiftOccasion::Lunch => ([222, 199, 163], [192, 154, 123]),
+        ShiftOccasion::Water => ([13,43,62], [32,94,112]),
+        ShiftOccasion::Stand => ([47,38,67], [117,74,74]),
+        ShiftOccasion::Lunch => [
+            ([222,199,163],[192,154,123]), ([240,207,183],[203,153,135]),
+            ([248,217,170],[207,157,103]), ([225,232,199],[155,191,159]),
+            ([235,230,209],[173,197,178]), ([235,222,196],[193,172,146]),
+        ][(style%6) as usize],
     };
     for (y, row) in canvas.pixels.chunks_exact_mut(canvas.w).enumerate() {
         row.fill(compose(pack(top), bottom, y as f32 / h));
@@ -288,6 +304,13 @@ fn prepare(canvas: &mut Surface, scene: ShiftOccasion) {
                 [3, 8, 19],
                 0.86,
             );
+        }
+        ShiftOccasion::Water | ShiftOccasion::Stand => {
+            let ink = if scene==ShiftOccasion::Water { [38,137,150] } else { [181,104,82] };
+            canvas.glow(canvas.point(0.2,0.76),w*0.60,h*0.67,ink,0.65);
+        }
+        ShiftOccasion::Lunch if style != 0 => {
+            canvas.glow(canvas.point(0.75,0.27),w*0.44,h*0.60,[255,245,213],0.52);
         }
         ShiftOccasion::Lunch => {
             canvas.glow(
@@ -348,6 +371,78 @@ fn prepare(canvas: &mut Surface, scene: ShiftOccasion) {
     }
 }
 
+fn motifs(c: &mut Surface, kind: ShiftOccasion, style:u8, t:f32) {
+    let h=c.h as f32;
+    for side in [0.,1.] {
+        let x=0.18+side*0.64;
+        let phase=t*0.65+side;
+        let p=c.point(x,0.61+phase.sin()*0.012);
+        let pt=|dx:f32,dy:f32|Dot{x:p.x+dx*h,y:p.y+dy*h};
+        let ink=[97,83,64];
+        match (kind,style) {
+            (ShiftOccasion::Lunch,1) => {
+                for (dx,dy,rx,ry) in [(-0.06,0.,0.058,0.82),(0.055,-0.035,0.046,0.52),(0.055,0.04,0.046,0.52)] {
+                    c.ring(pt(dx,dy),h*rx,ry,2.,ink,0.64);
+                }
+                for n in 0..5 { c.glow(pt(-0.08+n as f32*0.009,0.),h*0.007,h*0.017,[250,248,226],1.); }
+            }
+            (ShiftOccasion::Lunch,2) => {
+                c.ring(p,h*0.108,0.46,2.3,ink,0.72);
+                for n in 0..4 { c.ring(pt(0.,0.005),h*(0.026+n as f32*0.016),0.40,1.4,[185,126,47],0.8); }
+                for d in [0.,0.013] { c.stroke(pt(0.012+d,0.),pt(0.104+d,-0.114),2.,ink,0.9); }
+            }
+            (ShiftOccasion::Lunch,3) => {
+                for n in 0..8 {
+                    let d=n as f32*0.03-0.10;
+                    c.stroke(pt(d,-0.10),pt(d,0.11),h*0.007,[79,136,103],0.38);
+                    c.stroke(pt(-0.10,d),pt(0.11,d),h*0.007,[79,136,103],0.38);
+                }
+            }
+            (ShiftOccasion::Lunch,4) => {
+                for (dx,dy) in [(-0.045,0.035),(0.044,-0.035)] {
+                    let points=[pt(dx,dy-0.059),pt(dx+0.062,dy+0.042),pt(dx-0.062,dy+0.042)];
+                    for i in 0..3 { c.stroke(points[i],points[(i+1)%3],3.,[78,103,89],0.82); }
+                    c.stroke(pt(dx,dy+0.008),pt(dx,dy+0.04),h*0.019,[64,88,72],0.93);
+                }
+            }
+            (ShiftOccasion::Lunch,_) => {
+                c.ring(pt(0.065,0.),h*0.03,0.74,2.,ink,0.84);
+                c.glow(p,h*0.066,h*0.044,[254,243,210],1.);
+                c.ring(p,h*0.065,0.65,2.2,ink,0.88);
+                c.ring(pt(0.,0.055),h*0.085,0.16,1.6,ink,0.5);
+            }
+            (ShiftOccasion::Water,0) => for n in 0..4 {
+                let a=(phase*0.25+n as f32/4.).fract();
+                c.ring(p,h*(0.018+0.145*a),0.47,1.8,[150,232,237],0.85*(1.-a));
+            },
+            (ShiftOccasion::Water, style) => for n in 0..12 {
+                let a=(phase*0.18+noise(n+12)).fract();
+                let at=pt((noise(n+51)-0.5)*0.23,if style==1 {a*0.44-0.22} else {0.22-a*0.44});
+                if style==1 { c.stroke(at,Dot{x:at.x-h*0.009,y:at.y+h*0.026},1.8,[147,220,232],0.68); }
+                else { c.ring(at,h*(0.005+0.015*noise(n+8)),1.,1.5,[175,237,232],0.76); }
+            },
+            (ShiftOccasion::Stand,0) => for n in 0..4 {
+                let y=n as f32*0.035;
+                let mid=pt(0.,-0.10+y+phase.sin()*0.018);
+                c.stroke(pt(-0.10,y),mid,2.,[255,205,156],0.65);
+                c.stroke(mid,pt(0.10,y),2.,[255,205,156],0.65);
+            },
+            (ShiftOccasion::Stand,1) => for n in 0..6 {
+                let at=pt(if n%2==0 {-0.035} else {0.035},0.14-n as f32*0.060);
+                c.glow(at,h*0.016,h*0.031,[255,220,180],0.64+0.26*(phase-n as f32).cos());
+            },
+            (ShiftOccasion::Stand,_) => {
+                c.glow(p,h*0.074,h*0.074,[252,196,130],0.97);
+                for n in 0..14 {
+                    let a=n as f32*TAU/14.; let r=0.102+phase.sin()*0.009;
+                    c.stroke(pt(r*a.cos(),r*a.sin()),pt((r+0.021)*a.cos(),(r+0.021)*a.sin()),2.,[255,219,168],0.76);
+                }
+            }
+            _=>{}
+        }
+    }
+}
+
 const SHELLS: &[(f32, f32, f32, f32, RGB)] = &[
     (0.20, 0.36, 0.60, 0.94, [242, 192, 131]),
     (0.78, 0.27, 1.27, 1.0, [156, 210, 205]),
@@ -358,7 +453,7 @@ const SHELLS: &[(f32, f32, f32, f32, RGB)] = &[
     (0.73, 0.38, 4.95, 0.93, [138, 204, 190]),
 ];
 
-fn shell(canvas: &mut Surface, index: u32, x: f32, y: f32, age: f32, scale: f32, color: RGB) {
+fn shell_style(canvas: &mut Surface, index: u32, x: f32, y: f32, age: f32, scale: f32, color: RGB, style:u8) {
     let origin = canvas.point(x, y);
     let h = canvas.h as f32;
     if (-0.50..0.).contains(&age) {
@@ -396,10 +491,16 @@ fn shell(canvas: &mut Surface, index: u32, x: f32, y: f32, age: f32, scale: f32,
         let reach = h * (0.095 + 0.10 * noise(seed + 4)) * scale;
         let spot = |t: f32| {
             let radius = reach * (1. - (-2.5 * t).exp());
-            Dot {
-                x: origin.x + a.cos() * radius,
-                y: origin.y + a.sin() * radius + h * 0.036 * t * t,
-            }
+            let (dx,dy,gravity) = match style {
+                1 => (a.cos()*0.88, -a.sin().abs(), 0.13),
+                2 => { let r = if n%2==0 { 1. } else { 0.58 }; (a.cos()*r, a.sin()*r*0.8,0.015) },
+                3 => ((a+t*1.7).cos(),(a+t*1.7).sin(),0.015),
+                4 => (a.sin().powi(3),-(13.*a.cos()-5.*(2.*a).cos()-2.*(3.*a).cos()-(4.*a).cos())/16.,0.016),
+                5 => { let fan=a*0.41+0.28; (fan.cos()*1.1,-fan.sin(),0.043) },
+                _ => (a.cos(),a.sin(),0.036),
+            };
+            let radius=if matches!(style,2|4) { h*0.15*scale*(1.-(-2.5*t).exp()) } else {radius};
+            Dot { x: origin.x+dx*radius, y: origin.y+dy*radius+h*gravity*t*t }
         };
         let end = spot(age);
         let middle = spot((age - 0.13).max(0.));
@@ -452,6 +553,24 @@ mod tests {
         assert_eq!(first, art.render(4.1, true, 0.));
         assert_ne!(first, art.render(1.1, false, 0.));
         assert_eq!(first[250 * 1000 + 500], art.base[250 * 1000 + 500]);
+    }
+
+    #[test]
+    fn all_reminder_styles_render_distinct_frames() {
+        use std::{collections::HashSet,hash::{DefaultHasher,Hasher,Hash}};
+        for (kind,count) in [(ShiftOccasion::OffWork,6),(ShiftOccasion::Lunch,6),(ShiftOccasion::Water,3),(ShiftOccasion::Stand,3)] {
+            let mut seen=HashSet::new();
+            for style in 0..count {
+                let mut art=Backdrop::styled(480,270,kind,style).unwrap();
+                let pixels=art.render(1.48,false,0.);
+                let mut hash=DefaultHasher::new();pixels.hash(&mut hash);
+                assert!(seen.insert(hash.finish()),"{kind:?} {style}");
+                if let Some(dir)=std::env::var_os("DABAI_SCENE_REVIEW_DIR") {
+                    let rgb:Vec<u8>=pixels.iter().flat_map(|x|[(x>>16) as u8,(x>>8) as u8,*x as u8]).collect();
+                    image::save_buffer(std::path::Path::new(&dir).join(format!("scene-{kind:?}-{style}.png")), &rgb,480,270,image::ColorType::Rgb8).unwrap();
+                }
+            }
+        }
     }
 
     #[test]

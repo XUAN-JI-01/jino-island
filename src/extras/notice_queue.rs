@@ -95,6 +95,8 @@ impl App {
         self.enqueue_alert(item, true);
     }
     pub(crate) fn bluetooth_alert(&mut self, device: &crate::bt::Device, connected: bool) {
+        let mut device = device.clone();
+        device.name = self.settings.dabai.wireless_name(&device.id, &device.name).to_owned();
         if !connected {
             self.bluetooth_disconnection(&device.name, device.kind);
             return;

@@ -423,7 +423,7 @@ impl Desk {
                 }
             },
             View::Messages=>if self.selected.is_some(){155.0}else{(90.0+48.0*self.inbox.len().max(1) as f32).clamp(145.0,322.0)},
-            View::Home=>224.0,View::Controls=>248.0,View::Original=>0.0,
+            View::Home=>206.0,View::Controls=>248.0,View::Original=>0.0,
         }
     }
 }

@@ -23,7 +23,7 @@ impl App {
                 // Keep both growing endcaps interactive until the card actually opens.
                 Vec2::new(current.x, (h+4.).max(current.y))
             }
-            else if self.open || p>0.04 {Vec2::new(PW+8.,self.expanded_height()+2.)}
+            else if self.open || p>0.04 {Vec2::new(self.expanded_width()+8.,self.expanded_height()+2.)}
             else {Vec2::new(w.min(current.x),h+4.)};
         centered_top(cx,top,size)
     }
