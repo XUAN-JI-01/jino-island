@@ -29,6 +29,8 @@ pub(super) struct Frame {
     pub params: [Vector; 8],
     pub motion: Vector,
     pub badge: Vector,
+    pub source_rail: Vector,
+    pub source_disks: Vector,
 }
 impl Frame {
     fn uniform_bytes(&mut self) -> &[u8] {

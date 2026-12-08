@@ -39,9 +39,8 @@ fn rounded_rows(frame:Rect,flare:f32,flare_h:f32,radius:f32)->Vec<(f32,f32,f32)>
 }
 
 impl App {
-    pub(super) fn paint_body(&self,p:&egui::Painter,area:Rect,flare:f32,height:f32,radius:f32,feather:f32) {
+    pub(super) fn paint_body(&self,p:&egui::Painter,area:Rect,flare:f32,height:f32,radius:f32,feather:f32,pill:bool) {
         let skin=self.effective_skin();
-        let pill=self.settings.island_shape==model::IslandShape::Pill || self.floating_lens();
         let dock=self.dock();
         if skin==model::Skin::Fluid {
             let (map,frame)=shape::EdgeMap::of(area,if pill{Dock::Top}else{dock});
@@ -146,7 +145,7 @@ impl App {
             if !self.open || self.page!=MUSIC_PAGE || self.media.title.is_empty(){self.fluid.set_seek(None,0.);}
             self.fluid.advance(env.t,self.dt);
         }
-        self.paint_body(p,body,flare,h,radius,feather);
+        self.paint_body(p,body,flare,h,radius,feather,pill);
     }
     pub(super) fn seams(&self,p:&egui::Painter,body:Rect,flare:f32,h:f32,radius:f32) {
         let lift=self.drag_lift.pos.clamp(0.,1.);

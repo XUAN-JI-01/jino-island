@@ -360,16 +360,28 @@ fn capsule_desk_resident_visible_edges_at_three_windows_scales() {
             );
             visible.push(ink);
         }
-        let gaps: Vec<_> = visible
+        let mut gaps: Vec<_> = visible
             .windows(2)
             .map(|p| (p[1].left() - p[0].right() - 1.) as i32)
             .collect();
+        // The eyes can look away from the edge of their fixed slot. The wireless
+        // readout also reserves the third digit of 100% while showing 71%.
+        // Neither intentional blank belongs to the following module.
+        for i in [0, 4] {
+            let end = (centers[i] + 0.5 * layout.widths[slots[i]] * fit) * scale;
+            let blank = (end - 1. - visible[i].right()).round().max(0.);
+            let limit = if i == 0 { layout.widths[bar::PET] * 0.5 }
+                else { crate::paint::resident_width(&h.ctx, "0") + 2. };
+            assert!(blank <= limit * scale + 1., "unexpected unused slot width {blank}");
+            gaps[i] -= blank as i32;
+        }
         let midlines: Vec<_> = visible.iter().map(|v| v.center().y).collect();
         eprintln!("{}% gaps={gaps:?} centers={midlines:?}", scale * 100.);
         let lo = *gaps.iter().min().unwrap() as f32;
         let hi = *gaps.iter().max().unwrap() as f32;
         assert!(
-            lo >= 10. * scale && hi <= 15. * scale + 1. && hi - lo <= 2.5 * scale + 0.5,
+            // Pixel centres on either side of a fractional layout edge round independently.
+            lo + 1. >= bar::GROUP_GAP * scale && hi <= 15. * scale + 1. && hi - lo <= 2.5 * scale + 1.,
             "painted inter-group spacing {gaps:?} @ {scale}"
         );
         let top = midlines.iter().copied().fold(f32::INFINITY, f32::min);

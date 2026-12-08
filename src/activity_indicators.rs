@@ -268,9 +268,6 @@ impl App {
             let button = ui.interact(r, ui.id().with(("source-circle", message.source_key())), egui::Sense::click());
             button.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
             let hovering = button.hover_pos().is_some_and(|p| contains(r, p));
-            let fill = if light { Color32::from_rgba_unmultiplied(247,248,250,244) } else { Color32::from_rgba_unmultiplied(25,28,32,243) };
-            // A single antialiased silhouette avoids a bright one-pixel ring around the icon.
-            ui.painter().circle_filled(mid, radius, fill);
             if hovering { ui.painter().circle_filled(mid, (radius-1.).max(0.), if light { Color32::from_black_alpha(10) } else {Color32::from_white_alpha(12)}); }
             let card = Card::new(ui, mid, r).scaled(0.0, 0.0, r.width()/30.0);
             let ink = if light { Color32::from_gray(43) } else { Color32::from_gray(237) };

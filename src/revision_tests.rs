@@ -572,3 +572,82 @@ fn capsule_desk_native_wake_and_weather_gallery() {
     assert!(h.app.weather.solar_open);
     capture(&mut h,&mut raster,"weather-solar.png");
 }
+
+#[cfg(all(windows, feature = "sdk-material"))]
+#[test]
+fn unread_source_uses_the_same_plate_as_the_resident_capsule() {
+    use crate::model::{IslandShape, Skin};
+    use crate::material::Appearance;
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|err| err.into_inner());
+    for skin in [Skin::GlassDark, Skin::Liquid] {
+        let mut h = H::new();
+        h.app.settings.island_shape = IslandShape::Pill;
+        h.app.settings.skin = skin;
+        h.app.settings.notifications = true;
+        h.app.settings.wechat_notifications = true;
+        h.app.settings.dabai.jimeng_enabled = true;
+        h.app.settings.dabai.jimeng_pinned = true;
+        h.app.dabai.jimeng.balance = Some(749.);
+        h.app.dabai.jimeng.last = Some(std::time::Instant::now());
+        h.quota_accounts(1);
+        let wallet = h.app.quota.config.connect_workbuddy("fixture".into(), "WorkBuddy".into());
+        h.app.quota_event(crate::quota::Event { id: wallet, result: crate::quota::workbuddy::parse(
+            &serde_json::json!({"code":0,"data":{"Packages":[{"CycleRemainCapacity":3800}]}})) });
+        h.app.settings.visible_pages[crate::app::PAYROLL_PAGE] = true;
+        h.app.settings.dabai.payroll = serde_json::from_value(serde_json::json!({
+            "pin":true,"monthly":7200,"start":"00:00","end":"23:59","days":[true,true,true,true,true,true,true],"breaks":[],"remind":false
+        })).unwrap();
+        h.app.desk.add("微信","示例联系人","测试消息",Target::Windows {
+            client:Some(crate::messenger::Messenger::Wechat), unread:None, app_id:String::new(), chat:String::new(),
+        }, false);
+        h.app.desk.pending=None;
+        let win = Rect::from_min_size(Pos2::ZERO, egui::vec2(WIN_W, WIN_H));
+        let ppp = 2.;
+        let mut raster = crate::preview_raster::Raster::new((WIN_W*ppp) as usize, (WIN_H*ppp) as usize);
+        let gpu = skin == Skin::Liquid;
+        for frame in 0..65 {
+            let env = Env { t:frame as f64 / 60., clock:"17:00".into(), backdrop:Some([0.21,0.17,0.27]),
+                material_active:gpu, material_appearance:Appearance {ready:gpu,glass_foreground:gpu,..Default::default()}, ..Default::default() };
+            let mut raw = egui::RawInput { screen_rect:Some(win),time:Some(env.t),..Default::default() };
+            raw.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().native_pixels_per_point=Some(ppp);
+            let mut hits = Vec::new();
+            let out = h.ctx.run(raw, |ctx| {
+                egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
+                    hits = h.app.frame(ui, win, &env).source_hits;
+                });
+            });
+            raster.update_textures(&out.textures_delta);
+            if frame == 64 {
+                assert_eq!(hits.len(), 1);
+                let badge = hits[0];
+                let mut rects = Vec::new();
+                fn surfaces(shape:&egui::Shape, rects:&mut Vec<(Rect,egui::Color32)>) {
+                    match shape {
+                        egui::Shape::Rect(r) if r.fill.a() > 0 => rects.push((r.rect,r.fill)),
+                        egui::Shape::Circle(c) if c.fill.a() > 0 => rects.push((Rect::from_center_size(c.center,Vec2::splat(c.radius*2.)),c.fill)),
+                        egui::Shape::Vec(group) => group.iter().for_each(|shape| surfaces(shape,rects)),
+                        _ => {}
+                    }
+                }
+                for item in &out.shapes { surfaces(&item.shape, &mut rects); }
+                let fill = rects.iter().rev().find(|(r,_)| (r.center()-badge.center()).length()<0.1 && (r.width()-badge.width()).abs()<0.1)
+                    .expect("visible source plate").1;
+                assert!(fill.a() < 240);
+                assert!(rects.iter().any(|(r,c)| r.width() > 100. && (r.center().y-badge.center().y).abs()<0.1 && *c==fill),
+                    "the capsule and source should share their surface");
+                if !gpu {
+                    if let Some(dir)=std::env::var_os("CAPSULE_DESK_SHOTS") {
+                        raster.buf.fill([0.23,0.19,0.29,1.]);
+                        raster.draw(&h.ctx.tessellate(out.shapes,ppp),ppp);
+                        let mut rgba=Vec::new();raster.to_rgba8(&mut rgba);
+                        let image=image::RgbaImage::from_raw(raster.w as u32,raster.h as u32,rgba).unwrap();
+                        let h=((badge.bottom()+6.)*ppp).ceil() as u32;
+                        image::imageops::crop_imm(&image,0,0,image.width(),h).to_image()
+                            .save(std::path::Path::new(&dir).join("jino-v103-resident.png")).unwrap();
+                    }
+                }
+            }
+            raster.free_textures(&out.textures_delta);
+        }
+    }
+}

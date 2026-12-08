@@ -38,10 +38,12 @@ mod tests {
             ("params", offset_of!(Frame, params)),
             ("motion", offset_of!(Frame, motion)),
             ("badge", offset_of!(Frame, badge)),
+            ("source_rail", offset_of!(Frame, source_rail)),
+            ("source_disks", offset_of!(Frame, source_disks)),
         ];
         assert_eq!(align_of::<Frame>(), 16);
         assert_eq!(offset_of!(Frame, motion), 1024);
-        assert_eq!(size_of::<Frame>(), 1056);
+        assert_eq!(size_of::<Frame>(), 1088);
         assert_eq!(*span as usize, size_of::<Frame>());
         assert_eq!(members.len(), rust.len());
         for (member, (name, offset)) in members.iter().zip(rust) {
@@ -320,6 +322,54 @@ mod tests {
             assert!(pixels[(32*128+102)*4+3] > 240);
         }
         assert!(dark[(32*128+102)*4].abs_diff(light[(32*128+102)*4]) > 20);
+    }
+
+    #[test]
+    #[ignore = "Requires a Direct3D 12 device"]
+    fn source_disks_share_capsule_optics_without_filling_the_gaps() {
+        use crate::activity_indicators::Circle;
+        use super::super::{Geometry, Layer};
+
+        let state = dx12_state();
+        let mut glass = Pipeline::new(&state, LIQUID_GLASS_SHADER).unwrap();
+        let ctx = egui::Context::default();
+        let canvas = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(256., 128.));
+        let body = egui::Rect::from_center_size(egui::pos2(60., 54.), egui::vec2(80., 36.));
+        for step in [egui::vec2(38., 0.), egui::vec2(0., -38.)] {
+            let first = if step.y == 0. { egui::pos2(126., 54.) } else { egui::pos2(188., 102.) };
+            let circles: Vec<_> = (0..3).map(|index| Circle {
+                bounds: egui::Rect::from_center_size(first + step * index as f32, egui::Vec2::splat(26.)),
+                index, overflow: index == 2,
+            }).collect();
+            let _ = ctx.run(Default::default(), |ctx| {
+                let layer = Layer::reserve(&ctx.layer_painter(egui::LayerId::background()), canvas, body,
+                    None, &circles, 18., 0., None, Dock::Top, None, egui::Shape::Noop);
+                assert!(circles.iter().all(|s| layer.capture.contains_rect(s.bounds)));
+                let geometry = Geometry::from_rects(body, canvas, (0, 0), 1.).unwrap();
+                let frame = layer.uniform(geometry, 1., None, [0.,0.5,1.,1.], [0.;4], [0.;4],
+                    Default::default(), &Default::default());
+                let mut plate = CleanPlate { geometry, bgra: [40,35,35,255].repeat(256*128), brightness: 0.5, revision: 1 };
+                let mut draw = |plate: &CleanPlate| render_pixels(&state, canvas, glass.callback(canvas, frame, plate, Dock::Top).unwrap());
+                let dark = draw(&plate);
+                plate.bgra = [212,224,236,255].repeat(256*128); plate.revision += 1;
+                let light = draw(&plate);
+                let at = |p: egui::Pos2| 4 * (p.y as usize * 256 + p.x as usize);
+                for pixels in [&dark, &light] {
+                    for disk in &circles {
+                        let i = at(disk.bounds.center());
+                        assert!(pixels[i+3] > 245);
+                        for channel in 0..3 {
+                            assert!(pixels[i+channel].abs_diff(pixels[at(body.center())+channel]) < 4);
+                        }
+                    }
+                    for pair in circles.windows(2) {
+                        let gap = pair[0].bounds.center() + step * 0.5;
+                        assert_eq!(pixels[at(gap)+3], 0);
+                    }
+                }
+                assert!(light[at(first)].abs_diff(dark[at(first)]) > 20);
+            });
+        }
     }
 
     #[test]

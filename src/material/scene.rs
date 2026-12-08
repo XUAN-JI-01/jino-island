@@ -8,6 +8,8 @@ pub(crate) struct Layer {
     pub(super) body: Rect,
     pub(super) capture: Rect,
     badge: Option<Rect>,
+    // The visible notification disks form a single, equally spaced row or column.
+    sources: Option<(Rect, egui::Vec2, usize)>,
     pub(super) expansion: f32,
     pub(super) dock: Dock,
     radius: f32,
@@ -20,6 +22,7 @@ impl Layer {
         canvas: Rect,
         body: Rect,
         badge: Option<Rect>,
+        circles: &[crate::activity_indicators::Circle],
         radius: f32,
         expansion: f32,
         notch: Option<(f32, f32)>,
@@ -35,9 +38,17 @@ impl Layer {
             _ => egui::vec2(long, short),
         };
         let art = artwork.map(|pair| (pair.1.id(), pair.0.clone()));
+        let mut bounds = badge.map_or(body, |r| body.union(r));
+        let sources = circles.first().map(|first| {
+            let last = circles.last().unwrap().bounds;
+            bounds = bounds.union(first.bounds).union(last);
+            let stride = circles.get(1).map_or(egui::Vec2::ZERO, |next| next.bounds.center() - first.bounds.center());
+            (first.bounds, stride, circles.len())
+        });
         Self {
+            sources,
             target: (painter.clone(), slot),
-            capture: canvas.intersect(badge.map_or(body, |rect| body.union(rect)).expand2(reach)),
+            capture: canvas.intersect(bounds.expand2(reach)),
             badge,
             body,
             expansion,
@@ -78,7 +89,14 @@ impl Layer {
             .map(|(width, height)| [width * scale, height * scale, 1., 0.])
             .unwrap_or_default();
         let params = std::array::from_fn(|i| std::array::from_fn(|j| options.params[4 * i + j]));
+        let (source_rail, source_disks) = self.sources.map_or(([0.;4], [0.;4]), |(first, step, count)| {
+            let center = (first.center() - self.body.min) * scale;
+            ([geometry.body[0] + center.x, geometry.body[1] + center.y, step.x * scale, step.y * scale],
+             [first.width() * scale * 0.5, (count - 1) as f32, 0., 0.])
+        });
         Frame {
+            source_rail,
+            source_disks,
             capture: [region.x, region.y, region.width, region.height].map(|x| x as f32),
             body: geometry.body,
             badge: self.badge.map_or([0.;4], |rect| [

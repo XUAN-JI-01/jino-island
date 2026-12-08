@@ -136,15 +136,20 @@ impl Summary {
         if display==3 {return self.payday.as_ref().map(|d|d.countdown.clone()).unwrap_or_else(||"发薪日待设".into());}
         if !self.summary.is_empty(){return "待设置".into();}
         if display==1 || display==2 && now.div_euclid(8)%2==1 {self.countdown(now)}
-        else {format!("¥{}",money(self.earned_at(now)))}
+        else {money(self.earned_at(now))}
     }
-    fn pin_width(&self,ctx:&egui::Context,display:u8)->f32 {
+    fn pin_width(&self,ctx:&egui::Context,display:u8,now:i64)->f32 {
         let measure=|text:&str|crate::paint::resident_width(ctx,text);
-        let cash=||measure(&format!("¥{}",money(self.daily.max(0.0))));
+        let cash=||measure(&money(self.daily.max(0.0)));
         let countdown=||measure("00:00:00").max(measure(&self.countdown(self.seconds)));
-        let label=if display==3 || !self.summary.is_empty(){measure(&self.pin_text(display,self.seconds))}
-            else{match display {1=>countdown(),2=>cash().max(countdown()),_=>cash()}};
-        18.0+label
+        if self.summary.is_empty() {
+            match display {
+                1 => return countdown(),
+                2 => return cash().max(countdown()),
+                _ => {}
+            }
+        }
+        measure(&self.pin_text(display,now))
     }
     fn countdown(&self, now: i64) -> String {
         let seconds = (if self.active {
@@ -370,17 +375,15 @@ impl App {
         let display = self.settings.dabai.payroll.display;
         let text = self.payroll.value.pin_text(display, Local::now().timestamp());
         let key = if display == 3 { "resident-payday" }
-            else if text.starts_with('¥') { "resident-earnings" }
+            else if text.as_bytes().first().is_some_and(u8::is_ascii_digit) && !text.contains(':') { "resident-earnings" }
             else { "resident-shift-countdown" };
         (key, text)
     }
     pub(crate) fn payroll_pin_width(&self, ctx: &egui::Context) -> f32 {
-        self.payroll.value.pin_width(ctx,self.settings.dabai.payroll.display)
+        self.payroll.value.pin_width(ctx,self.settings.dabai.payroll.display,Local::now().timestamp())
     }
     pub(crate) fn payroll_bar(&mut self, c: &Card, x: f32, width: f32) {
         let left = x - width / 2.0;
-        // The SVG viewBox includes a one-point transparent inset on the left.
-        crate::desk_ui::icon(c, "coins", left-1.0, crate::paint::RESIDENT_CENTER_Y-7.0, 14.0, ACCENT);
         let (key, text) = self.payroll_pin_readout();
         c.rolling(key).resident_value(
             left + width,
@@ -397,12 +400,11 @@ impl App {
         }
     }
     pub(crate) fn payroll_side(&mut self, c: &Card, x: f32, y: f32) {
-        crate::desk_ui::icon(c, "coins", x - 6.0, y - 14.0, 12.0, ACCENT);
         let (key, text) = self.payroll_pin_readout();
         let size = (10.0 * 32.0 / c.text_w(&text, 10.0, W::Semibold).max(1.0)).min(10.0);
         c.rolling(key).centered_text(
             x,
-            y + 6.0,
+            y,
             &text,
             size,
             W::Semibold,
@@ -781,14 +783,16 @@ mod tests {
                 let state=settings.calculate(at,0).unwrap();
                 let label=state.pin_text(2,at);
                 saw[usize::from(label.contains(':'))]=true;
+                if !label.contains(':') { assert!(label.chars().all(|ch| ch.is_ascii_digit() || ch == '.' || ch == ',')); }
                 let mut layout=Layout::new(false,3,false,false,false,true,false);
                 layout.balance_tail(1,crate::paint::resident_width(ctx,"3.3k"));
                 layout.balance_tail(2,crate::paint::resident_width(ctx,"1.1k"));
-                layout.append_slot(PAYROLL,state.pin_width(ctx,2));
+                layout.append_slot(PAYROLL,state.pin_width(ctx,2,at));
+                assert_eq!(state.pin_width(ctx,0,at),crate::paint::resident_width(ctx,&state.pin_text(0,at)));
                 layout.append_slot(BLUETOOTH,51.0);
                 let mut order=DEFAULT_ORDER.to_vec();order.retain(|s|*s!=CLOCK);order.push(CLOCK);
                 layout.reorder(&order);
-                assert!(crate::paint::resident_width(ctx,&label)+18.0<=layout.widths[PAYROLL]+0.01);
+                assert!(crate::paint::resident_width(ctx,&label)<=layout.widths[PAYROLL]+0.01);
                 let mut bounds:Vec<_>=layout.x.iter().zip(&layout.widths).filter_map(|(x,w)|x.map(|x|(x-w/2.,x+w/2.))).collect();
                 bounds.sort_by(|a,b|a.0.total_cmp(&b.0));
                 assert!(bounds.windows(2).all(|r|(r[1].0-r[0].1-GROUP_GAP).abs()<0.05));

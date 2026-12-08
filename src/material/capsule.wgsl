@@ -45,7 +45,21 @@ fn material(input: MaterialIn) -> vec4<f32> {
     let badge_center = frame.badge.xy + badge_half;
     let badge_distance = rr_sdf(pixel-badge_center, badge_half, min(badge_half.x,badge_half.y));
     let on_badge = all(badge_half > vec2f(0.0)) && badge_distance < body_distance;
-    let distance = select(body_distance, badge_distance, on_badge);
+    var distance = select(body_distance, badge_distance, on_badge);
+    var centre = select(frame.body.xy + 0.5 * frame.body.zw, badge_center, on_badge);
+    var short_side = select(min(frame.body.z, frame.body.w), 2.0 * min(badge_half.x, badge_half.y), on_badge);
+    if (frame.source_disks.x > 0.0) {
+        let stride = frame.source_rail.zw;
+        let first = frame.source_rail.xy;
+        let index = clamp(round(dot(pixel - first, stride) / max(dot(stride, stride), 0.001)), 0.0, frame.source_disks.y);
+        let disk_center = first + index * stride;
+        let disk_distance = length(pixel - disk_center) - frame.source_disks.x;
+        if (disk_distance < distance) {
+            distance = disk_distance;
+            centre = disk_center;
+            short_side = 2.0 * frame.source_disks.x;
+        }
+    }
     // Take derivatives before clipping so adjacent fragments agree on the edge.
     let gradient = vec2<f32>(dpdx(distance), dpdy(distance));
     let coverage = clamp(0.5 - distance / max(0.8, abs(gradient.x) + abs(gradient.y)), 0.0, 1.0);
@@ -54,7 +68,6 @@ fn material(input: MaterialIn) -> vec4<f32> {
     }
 
     let dpi = max(frame.env.z, 0.5);
-    let short_side = select(min(frame.body.z, frame.body.w), 2.0 * min(badge_half.x,badge_half.y), on_badge);
     let opening = clamp(frame.shape.y, 0.0, 1.0);
     let flex = clamp(frame.motion.z, 0.0, 1.0);
     let bevel = max(1.0, min(0.41 * short_side, (8.5 + 12.0 * opening + 4.0 * flex) * dpi));
@@ -66,7 +79,6 @@ fn material(input: MaterialIn) -> vec4<f32> {
     // Retrace a viewing ray through the rounded cap into the planar desktop beneath it.
     let ray = refract(vec3<f32>(0.0, 0.0, -1.0), normal, 1.0 / 1.46);
     let thickness = bevel * (0.74 + 0.53 * sqrt(1.0 - bevel_position));
-    let centre = select(frame.body.xy + 0.5 * frame.body.zw, badge_center, on_badge);
     let focus = (centre - pixel) * (0.028 + 0.012 * flex);
     let button = button_surface(pixel, dpi);
     let sample_pos = pixel + focus + ray.xy * (thickness / max(0.1, -ray.z)) + button.displacement;

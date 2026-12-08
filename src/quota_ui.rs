@@ -154,11 +154,11 @@ impl App {
         let stroke = crate::paint::RESIDENT_RING_STROKE;
         c.ring_centered(x,y,(crate::paint::RESIDENT_RING_SIZE-stroke)*0.5,stroke,ink);
         let id=if let Some(a)=account {
-            account_logo(c,a.provider,self.quota.config.relay_icon(a),x,y-5.1,8.);
+            account_logo(c,a.provider,self.quota.config.relay_icon(a),x,y-6.1,7.);
             a.id.as_str()
         } else {
             if let Some(texture)=jimeng_texture(c.ui.ctx()){
-                c.painter.image(texture.id(),resident_logo_rect(c.pos(x,y-5.1),8.*c.s,c.ui.ctx().pixels_per_point()),egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.,1.)),Color32::WHITE);
+                c.painter.image(texture.id(),resident_logo_rect(c.pos(x,y-6.1),7.*c.s,c.ui.ctx().pixels_per_point()),egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.,1.)),Color32::WHITE);
             }
             "jimeng"
         };

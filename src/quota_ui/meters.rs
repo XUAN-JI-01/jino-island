@@ -121,7 +121,7 @@ pub(super) fn codex_rings(
             Provider::Codex,
             x,
             y,
-            if windows.len() > 1 { 9.5 } else { 12. },
+            if windows.len() > 1 { 9. } else { 11. },
         );
     } else if windows.is_empty() {
         let dash = size * 0.1;

@@ -4,6 +4,7 @@ struct Frame {
     env: vec4f, tint: vec4f, tex: vec4f, count: vec4u,
     ctl_rect: array<vec4f,16>, ctl_shape: array<vec4f,16>,
     ctl_spring: array<vec4f,16>, params: array<vec4f,8>, motion: vec4f, badge: vec4f,
+    source_rail: vec4f, source_disks: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var backdrop: texture_2d<f32>;

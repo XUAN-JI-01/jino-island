@@ -1672,6 +1672,11 @@ impl App {
         }
         let shadow_k = glass::shadow_alpha(0.0, thick) / 0.12 * skin_shadow;
         self.draw_surface(&painter, body, outside_badge, flare, flare_h, radius, pill, pc, shadow_k, feather, glass_skin, env);
+        if !self.glassy() {
+            for source in sources {
+                self.paint_body(&painter, source.bounds, 0., 0., source.bounds.width() * 0.5, feather, true);
+            }
+        }
         #[cfg(all(windows, feature = "sdk-material"))]
         let material_layer = env.material_active.then(|| {
             let radius=if pill {radius.min(body.width().min(body.height())*0.5)} else {radius};
@@ -1684,12 +1689,17 @@ impl App {
                 } else {
                     (Color32::from_black_alpha(33), Color32::from_white_alpha(80))
                 };
-                egui::Shape::Rect(egui::epaint::RectShape::new(
-                    body, radius, fill,
-                    egui::Stroke::new(1.0_f32, rim), egui::StrokeKind::Inside,
-                ))
+                let plate = |rect, radius: f32| egui::Shape::Rect(egui::epaint::RectShape::new(
+                    rect, radius, fill, egui::Stroke::new(1., rim), egui::StrokeKind::Inside,
+                ));
+                let main = plate(body, radius);
+                if sources.is_empty() { main } else {
+                    egui::Shape::Vec(std::iter::once(main).chain(sources.iter().map(|s|
+                        plate(s.bounds, s.bounds.width() * 0.5)
+                    )).collect())
+                }
             } else { egui::Shape::Noop };
-            crate::material::Layer::reserve(&painter, ui.max_rect(), body, outside_badge, radius, pc, notch, dock, self.music_artwork.as_ref(), fallback)
+            crate::material::Layer::reserve(&painter, ui.max_rect(), body, outside_badge, sources, radius, pc, notch, dock, self.music_artwork.as_ref(), fallback)
         });
         if strip_settled {
             // The slim handle needs a visible edge even over a matching desktop color.

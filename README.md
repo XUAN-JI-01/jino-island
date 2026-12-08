@@ -1,10 +1,10 @@
 # Jino的小岛
 
-**V1.0.2 正式版 · Windows 10 / 11 x64 · 作者 XUAN-JI**
+**V1.0.3 正式版 · Windows 10 / 11 x64 · 作者 XUAN-JI**
 
 Jino 是住在桌面边缘的像素伙伴，两只眼睛由独立的方形 LED 点组成。平时收成一条灵动条，悬停后依次展开灵动胶囊与灵动卡片。可以在这里扫一眼歌词、消息、AI 会话和余额，也可以启动专注计时或桌面上的常用软件。
 
-[下载 Windows EXE](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.0.2/Jino-Island-v1.0.2-windows-x64-Setup.exe) · [便携 ZIP 与完整发布说明](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.0.2)
+[下载 Windows EXE](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.0.3/Jino-Island-v1.0.3-windows-x64-Setup.exe) · [便携 ZIP 与完整发布说明](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.0.3)
 
 ## 怎么使用
 

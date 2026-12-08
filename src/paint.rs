@@ -298,14 +298,14 @@ impl<'a> Card<'a> {
     pub(crate) fn points_ring_label(&self, x: f32, y: f32, inner_radius: f32, text: &str, ink: Color32) {
         let center = self.pos(x, y);
         let radius = (inner_radius - 1.) * self.s;
-        let mut size = 8.;
+        let mut size = 9.;
         loop {
             let run = self.tabular_galley(text, size, W::Semibold, ink, f32::INFINITY);
             let bounds = run.mesh_bounds;
             if !bounds.is_positive() { return; }
             let half_height = bounds.height() * 0.5;
             // Keep the top of the number below the icon, even with a tall font fallback.
-            let offset = (2.8 * self.s).max(half_height - self.s);
+            let offset = (2.0 * self.s).max(half_height - 2.3 * self.s);
             let bottom = offset + half_height;
             let half_width = (radius * radius - bottom * bottom).max(0.).sqrt();
             if bounds.width() <= 2. * half_width {
@@ -320,7 +320,7 @@ impl<'a> Card<'a> {
             }
             if size <= 2. { return; }
             let diagonal = (bounds.width() * 0.5).hypot(bottom);
-            size = (size * radius / diagonal).min(size - 0.5).max(2.);
+            size = (size * radius / diagonal).min(size - 0.25).max(2.);
         }
     }
 
