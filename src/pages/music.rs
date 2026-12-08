@@ -23,14 +23,6 @@ impl App {
     pub(crate) fn page_music(&mut self, c: &Card, _env: &Env, commands: &mut Vec<Cmd>) {
         let track = !self.media.title.is_empty();
         let lyrics = track && self.show_lyrics && !self.music_lyrics_limited();
-        let accent = Color32::from_rgb(232,122,162);
-        if lyrics {
-            c.section([30.,31.,197.,76.],accent,true);
-            c.section([233.,31.,155.,76.],accent,false);
-        } else {
-            c.section([30.,31.,358.,51.],accent,true);
-        }
-        c.section([30.,if lyrics {109.} else {84.},358.,if lyrics {24.} else {49.}],accent,false);
         self.track_header(c, track, lyrics);
         if lyrics {
             self.lyric_column(c);

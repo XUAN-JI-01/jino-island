@@ -1769,9 +1769,6 @@ impl App {
         if sorting { base.live = false; }
         base.face_pointer = Some(&face_pointer);
         self.cursor_local = env.cursor.map(|p| base.to_local(p));
-        if reveal > 0.004 && self.notice.is_none() && !self.drag_departing {
-            self.card_backplate(&base,reveal);
-        }
 
         let (mut top_bar_notice, banner, restoring_lyrics) = self.notify_header(&base, panel, pc, minimal_pill, env, resident_day.as_ref(), &mut cmds);
         if let Some(visible) = notice_rect.and_then(|r| self.badge_action(ui, r)) { top_bar_notice = Some(visible); }

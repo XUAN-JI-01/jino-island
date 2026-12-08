@@ -95,7 +95,6 @@ impl App {
         }
     }
     pub(crate) fn page_mail(&mut self, c: &Card, _env: &Env, commands: &mut Vec<Cmd>) {
-        c.section([33.,32.,352.,92.],theme::CYAN,true);
         if self.mail.accounts.is_empty() {
             crate::desk_ui::icon(c,"mail",331.,46.,30.,paint::alpha(theme::CYAN,0.7));
             self.mail_setup_prompt(c);
@@ -264,11 +263,6 @@ impl App {
         }
     }
     fn code_tile(&self, c: &Card, item: &mail::Item) -> Option<String> {
-        if self.glassy() {
-            paint::glass_chip(c, 36., 36., 140., 86., 11., 0.05);
-        } else {
-            c.fill(36., 36., 140., 86., 11., theme::CARD);
-        }
         let value = item.code.as_deref().unwrap_or("••••••");
         let size = 23. * (120. / c.text_w(value, 23., W::Bold)).min(1.);
         c.text(

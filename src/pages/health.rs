@@ -140,9 +140,6 @@ impl App {
     pub(crate) fn page_water(&mut self, c: &Card, header: &Card, env: &Env) {
         let position = self.sit_view_t.pos.clamp(0., 1.);
         let accent = mix(theme::BLUE, theme::SIT_GREEN, position);
-        c.section([32.,31.,170.,61.],accent,true);
-        c.section([32.,96.,170.,31.],accent,false);
-        c.section([210.,31.,175.,96.],accent,false);
         self.health_tabs(header, 15., position);
         let sit = self.sit_mode;
         let active = if sit {

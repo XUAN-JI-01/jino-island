@@ -20,7 +20,7 @@ pub(crate) fn defaults()->Vec<Shortcut>{
 pub(crate) struct State{
     page:usize,
     widgets_page:usize,
-    resizing:Option<(usize, egui::Vec2)>,
+    resizing:Option<tile_layout::Resize>,
     renaming:Option<PathBuf>,
     focus_after_reorder: Option<egui::Id>,
     draft:String,
@@ -123,11 +123,9 @@ impl App {
 
     pub(crate) fn draw_home(&mut self,c:&Card,env:&crate::app::Env,cmds:&mut Vec<Cmd>){
         let mid=209.5;
-        self.home_dashboard(c,env);
+        self.home_dashboard(c,env,cmds);
         let shortcuts=c.shifted(0.,-6.);
         let c=&shortcuts;
-        let width = self.expanded_width();
-        c.section([(419.-width)/2.+20.,148.,width-40.,51.],theme::CYAN,false);
         let count=self.settings.dabai.home_apps.len();
         if count==0{
             let add=c.hit(mid-58.,158.,116.,36.,"home-empty");

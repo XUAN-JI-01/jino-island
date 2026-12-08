@@ -5,7 +5,6 @@ impl App {
         let item = self.display_row(raw);
         let hidden = self.mail_code_hidden(raw);
         let uid = item.uid;
-        c.fill(36., 36., 347., 188., 11., theme::CARD);
         let back = c.hit(330., 42., 44., 14., ("mail-back", uid));
         c.text(
             374.,

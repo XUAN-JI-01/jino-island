@@ -237,12 +237,22 @@ fn task_row(
     }
 }
 impl App {
+    pub(crate) fn toggle_task(&mut self, index: usize, today: &str) {
+        let item = &mut self.todos.items[index];
+        let celebrating = !item.done_for(today);
+        item.toggle(today);
+        self.todos.save();
+        if celebrating {
+            self.todo_pop.vel += 5.;
+            self.react_face(9);
+            self.pet.react(crate::extras::PetState::Happy);
+        }
+    }
+
     pub(crate) fn page_todo(&mut self, c: &Card, env: &Env, _commands: &mut Vec<Cmd>) {
         let order = self.todos.display_order(&env.today);
         let count = order.len();
         let (done, total) = self.todos.progress(&env.today);
-        c.section([32.,31.,157.,62.],theme::GREEN,true);
-        c.section([34.,96.,156.,29.],theme::GREEN,false);
         if total > 0 {
             c.fill(42.,83.,131.,3.,1.5,theme::TRACK);
             if done > 0 { c.fill(42.,83.,131.*done as f32/total as f32,3.,1.5,theme::GREEN); }
@@ -321,7 +331,6 @@ impl App {
         if glass {
             paint::glass_chip(c, 196., 31., 181., 93., 12., 0.05);
         } else {
-            c.section([196.,31.,181.,93.],theme::GREEN,false);
         }
         let mut action = None;
         if count == 0 && !draft {
@@ -417,7 +426,7 @@ impl App {
  Edit::ClearAlarm(i)=>{self.todos.items[i].due=None;self.todos.save();}
  Edit::Remove(i)=>{self.todos.items.remove(i);if let Some(edit)=self.editing.as_mut(){if *edit>i{*edit-=1;}}self.todo_first=self.todo_first.min(self.todos.items.len().saturating_sub(3));self.todos.save();}
  Edit::OtherDay(days)=>self.say(crate::tr!("{repeat}的待办，今天不用做","Not due today ({repeat})";repeat=crate::model::repeat_label(days))),
- Edit::Toggle(i)=>{let value=&mut self.todos.items[i];let celebrating=!value.done_for(today);value.toggle(today);self.todos.save();if celebrating{self.todo_pop.vel+=5.;self.react_face(9);self.pet.react(crate::extras::PetState::Happy);}}
+ Edit::Toggle(i)=>self.toggle_task(i,today),
  }
     }
 }

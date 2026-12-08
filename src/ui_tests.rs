@@ -173,13 +173,13 @@ fn weather_week_keeps_each_forecast_date_visible(){
 fn weather_today_opens_solar_details_and_returns_to_forecast(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());let mut h=H::new();
     h.app.weather.snapshot=Some(crate::weather::Snapshot{place:"杭州".into(),temp:19.0,sunrise:Some("06:52".into()),sunset:Some("17:21".into()),sun_times:None,..Default::default()});
-    h.app.show_page(8);h.hover(H::local(250.0,65.0),1.0);h.click(H::local(100.0,75.0));h.hover(H::local(100.0,75.0),0.3);
+    h.app.show_page(8);h.hover(H::local(250.0,65.0),1.0);h.click_card_control("weather-sun-tile");h.hover(H::local(100.0,75.0),0.3);
     assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text().contains("返回天气"))),"点击当天区域后应进入日出日落视图");
     for phrase in ["日出","日落","06:52","17:21","日照进度待更新"] {
         assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text().contains(phrase))),"旧缓存日照视图缺少 {phrase}");
     }
     assert!(!h.app.weather.loading,"浏览日照视图不应额外发起网络请求");
-    h.click(H::local(80.0,44.0));
+    h.click_card_control("weather-back");
     assert!(!h.app.weather.solar_open);
     h.hover(H::local(80.0,44.0),0.3);
     assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text()=="日出 06:52")),"返回后应显示天气视图的日照入口");
@@ -9535,7 +9535,7 @@ fn shoot_feature(h:&mut H,raster:&mut crate::preview_raster::Raster,dest:&std::p
     let ppp=2.0;let (w,hgt)=(crate::app::CANVAS_W,WIN_H);
     for f in 0..frames {
         h.t+=1.0/60.0;
-        let env=Env{t:h.t,clock:"09:41:00".into(),today:today.into(),date:"11月4日 周三".into(),cursor,bt_ready:true,..Default::default()};
+        let env=Env{t:h.t,clock:"09:41:00".into(),today:today.into(),date:"11月4日 周三".into(),cursor,bt_ready:true,media:h.media.clone(),..Default::default()};
         let raw=egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(w,hgt))),time:Some(h.t),focused:true,
             events:cursor.map(|p|vec![egui::Event::PointerMoved(p)]).unwrap_or_default(),
             viewports:std::iter::once((egui::ViewportId::ROOT,egui::ViewportInfo{native_pixels_per_point:Some(ppp),..Default::default()})).collect(),..Default::default()};
@@ -9725,6 +9725,100 @@ fn home_grid_grows_sideways_and_widgets_open_their_page() {
     assert_eq!(h.app.page(),crate::app::TODO_PAGE);
     h.app.show_page(8);
     assert_eq!(h.app.expanded_height(),height);
+}
+
+#[test]
+#[ignore = "Export release screenshots from the Home, quota and focus renderers"]
+fn release_home_and_quota_gallery() {
+    use crate::{dabai::Tab, model::Skin};
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let dir=std::path::PathBuf::from(std::env::var_os("CAPSULE_DESK_SHOTS").unwrap());
+    for (name,tab,skin) in [("home-controls",Tab::Home,Skin::Classic),("home-glass",Tab::Home,Skin::GlassDark),
+        ("home-liquid",Tab::Home,Skin::Liquid),("wallet",Tab::Page(6),Skin::Classic),("timer",Tab::Page(1),Skin::Classic)] {
+        let mut h=H::new();
+        h.app.settings.visible_pages.fill(true);
+        h.app.settings.skin=skin;
+        h.app.settings.settings_theme=crate::settings_theme::SettingsTheme::Dark;
+        h.app.settings.dabai.home_widgets=vec![8,1,4,2,0];
+        h.app.settings.dabai.home_tile_sizes.insert(0,[142,95]);
+        h.app.weather.snapshot=Some(crate::weather::Snapshot{place:"杭州".into(),temp:19.,day:true,code:2,high:Some(23.),low:Some(15.),..Default::default()});
+        h.app.todos.items.push(crate::model::TodoItem::new("整理会议笔记"));
+        h.media=crate::smtc::NowPlaying{title:"沿途的风".into(),artist:"演示曲目".into(),duration:213.,position:66.,playing:true,..Default::default()};
+        h.app.pomo.remaining=18.*60.+32.; h.app.pomo.running=true;
+        if name=="wallet" {
+            let (wb,_) = side_quota_fixture(&mut h);
+            h.app.quota.config.set_workbuddy_source(Some(&wb),true,"WorkBuddy").unwrap();
+            h.app.quota_event(crate::quota::Event{id:wb.clone(),result:Ok(crate::quota::Snapshot{
+                credits:Some(crate::quota::workbuddy::Credits{remaining:3889.61,packages:Vec::new()}),
+                plan:"钱包截图".into(),at:chrono::Utc::now().timestamp(),..Default::default()
+            })});
+            h.app.quota.config.selected=wb;
+        }
+        h.app.show_page(8); h.app.choose_tab(&tab);h.app.forced_open_until=100.;
+        let mut raster=feature_raster();
+        shoot_feature(&mut h,&mut raster,&dir,name,90,None,"2026-11-04");
+        if name=="home-controls" {
+            let id=egui::Id::new(("card-drag",true,("home-resize",8usize)));
+            let start=h.ctx.read_response(id).unwrap().rect.center();
+            h.hover(start,0.1);
+            h.frame(vec![egui::Event::PointerButton{pos:start,button:egui::PointerButton::Primary,pressed:true,modifiers:Default::default()}]);
+            let end=start+egui::vec2(3.,-2.);
+            h.hover(end+egui::vec2(12.,-5.),0.15);h.hover(end,0.12);
+            shoot_feature(&mut h,&mut raster,&dir,"home-snap",4,Some(end),"2026-11-04");
+        }
+    }
+}
+
+#[test]
+fn home_actions_work_in_place_and_resizing_never_runs_an_action() {
+    use crate::app::{Cmd,FOCUS_PAGE,MUSIC_PAGE,SHELF_PAGE,TODO_PAGE,WATER_PAGE};
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.settings.visible_pages.fill(true);
+    h.media=crate::smtc::NowPlaying {title:"演示曲目".into(),artist:"演示歌手".into(),playback_type:crate::smtc::MediaKind::Music,duration:213.,position:38.,playing:true,..Default::default()};
+    h.app.todos.items=vec![crate::model::TodoItem::new("待办演示")];
+    h.app.settings.dabai.home_widgets=vec![FOCUS_PAGE,MUSIC_PAGE,TODO_PAGE,WATER_PAGE,SHELF_PAGE];
+    h.app.show_page(8); h.app.choose_tab(&crate::dabai::Tab::Home);
+    h.app.forced_open_until=100.;
+    h.hover(H::local(205.,37.),1.);
+    let action = |h:&mut H,page, index:usize| {
+        let rect=h.ctx.read_response(egui::Id::new(("card",true,("home-action",page,index)))).unwrap_or_else(|| panic!("missing Home action {page}/{index}")).rect;
+        let grip=h.ctx.read_response(egui::Id::new(("card-drag",true,("home-resize",page)))).unwrap().rect;
+        assert!(!rect.intersects(grip));
+        h.click(rect.center());
+        assert_eq!(h.app.desk.view,crate::capsule_desk::View::Home);
+    };
+    action(&mut h,FOCUS_PAGE,0); assert!(h.app.pomo.running);
+    action(&mut h,FOCUS_PAGE,0); assert!(!h.app.pomo.running);
+    assert!(!h.app.media.title.is_empty());
+    h.cmds.clear(); action(&mut h,MUSIC_PAGE,0);
+    assert!(h.cmds.contains(&Cmd::Media(crate::smtc::Transport::Toggle)), "Home commands: {:?}", h.cmds);
+    action(&mut h,TODO_PAGE,0); assert!(h.app.todos.items[0].done_on.is_some());
+    let before=h.app.water.drunk_ml; action(&mut h,WATER_PAGE,0); assert!(h.app.water.drunk_ml>before);
+    action(&mut h,SHELF_PAGE,0); assert!(h.cmds.contains(&Cmd::AddFiles));
+}
+
+#[test]
+fn home_resize_snaps_to_the_neighbour_and_releases_when_dragged_past_it() {
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.settings.visible_pages.fill(true);
+    h.app.settings.dabai.home_widgets=vec![8,4,1,0];
+    h.app.settings.dabai.home_tile_sizes.insert(8,[103,45]);
+    h.app.settings.dabai.home_tile_sizes.insert(4,[132,45]);
+    h.app.show_page(8); h.app.choose_tab(&crate::dabai::Tab::Home); h.app.forced_open_until=100.;
+    h.hover(H::local(206.,37.),1.);
+    let id=egui::Id::new(("card-drag",true,("home-resize",8usize)));
+    let start=h.ctx.read_response(id).unwrap().rect.center();
+    let mouse=|pos,pressed|egui::Event::PointerButton {pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()};
+    h.hover(start,0.2); h.frame(vec![mouse(start,true)]);
+    for (delta,expected) in [(26.,132),(35.,132),(42.,145),(28.,132)] {
+        h.hover(start+egui::vec2(delta,0.),0.14);
+        assert_eq!(h.app.settings.dabai.home_tile_sizes[&8][0],expected);
+    }
+    h.frame(vec![mouse(start+egui::vec2(28.,0.),false)]);
+    assert_eq!(crate::model::Settings::load().dabai.home_tile_sizes[&8],[132,45]);
+    assert_eq!(h.app.desk.view,crate::capsule_desk::View::Home);
 }
 
 #[test]

@@ -7,22 +7,6 @@ impl Card<'_> {
     fn pen(&self, w: f32, color: Color32) -> Stroke {
         Stroke::new(self.s * w, color)
     }
-    /// Content groups on expanded cards. Translucent skins keep the desktop material
-    /// visible between and through the groups. The accent follows the feature.
-    pub(crate) fn section(&self, [x, y, w, h]: [f32; 4], accent: Color32, primary: bool) {
-        if w <= 0. || h <= 0. { return; }
-        let glass = self.expanded_glass == Some(true);
-        let radius = 11_f32.min(h * 0.5).min(w * 0.5);
-        let opacity = if glass { 0.24 } else { 0.98 };
-        let base = Color32::from_rgb(29, 27, 25);
-        if primary {
-            let highlight = mix(Color32::from_rgb(44, 39, 36), accent, 0.12);
-            self.hgrad(x, y, w, h, radius, alpha(highlight, opacity), alpha(base, opacity));
-        } else {
-            self.painter.rect_filled(self.rect(x,y,w,h), radius*self.s, alpha(base,opacity));
-        }
-        self.stroke(x,y,w,h,radius,0.65,alpha(Color32::from_rgb(204,188,166),if glass {0.13} else {0.15}));
-    }
     pub fn fill(&self, x: f32, y: f32, w: f32, h: f32, r: f32, color: Color32) {
         let mut fill = color;
         let mut radius = r;

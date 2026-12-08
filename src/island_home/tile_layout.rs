@@ -21,6 +21,65 @@ pub(super) struct Tile {
     pub page: usize,
 }
 
+pub(super) struct Resize {
+    pub id: usize,
+    initial: egui::Vec2,
+    horizontal: SnapAxis,
+    vertical: SnapAxis,
+}
+
+#[derive(Default)]
+struct SnapAxis {
+    stops: Vec<f32>,
+    locked: Option<f32>,
+}
+
+impl SnapAxis {
+    fn apply(&mut self, raw: f32) -> f32 {
+        if let Some(value) = self.locked {
+            if (raw-value).abs() <= 8. { return value; }
+        }
+        self.locked = self.stops.iter().copied().filter(|&value| (raw-value).abs() <= 4.)
+            .min_by(|a,b| (raw-a).abs().total_cmp(&(raw-b).abs()));
+        self.locked.unwrap_or(raw)
+    }
+}
+
+impl Layout {
+    fn tile_rect(&self, id: usize) -> Option<egui::Rect> {
+        if id == CLOCK { return Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.clock)); }
+        self.tiles.iter().find(|tile| tile.id==id)
+            .map(|tile| egui::Rect::from_min_size(egui::pos2(tile.x,tile.y), tile.size))
+    }
+
+    fn start_resize(&self, id:usize, page:usize, rect:egui::Rect) -> Resize {
+        let mut horizontal = SnapAxis::default();
+        let mut vertical = SnapAxis::default();
+        let mut add = |other:egui::Rect| {
+            // Width changes move the following columns. Only stationary edges can anchor a drag.
+            // In a column of its own, a tile can also match the width of a peer.
+            horizontal.stops.push(other.width());
+            if other.left() <= rect.left() + 0.5 {
+                horizontal.stops.push(other.right()-rect.left());
+            }
+            // A row below the handle moves with it, so its top cannot be a stable target.
+            if (other.left()-rect.left()).abs()>0.5 || other.bottom() <= rect.top() {
+                vertical.stops.extend([other.top()-rect.top(), other.bottom()-rect.top()]);
+            }
+        };
+        for tile in self.tiles.iter().filter(|tile|tile.page==page && tile.id!=id) {
+            add(egui::Rect::from_min_size(egui::pos2(tile.x,tile.y),tile.size));
+        }
+        if id!=CLOCK { add(egui::Rect::from_min_size(egui::Pos2::ZERO,self.clock)); }
+        vertical.stops.push(HEIGHT-rect.top());
+        let min=limit(id, egui::Vec2::ZERO);
+        let max=limit(id, egui::Vec2::INFINITY);
+        horizontal.stops.retain(|&v|(min.x..=max.x).contains(&v));
+        vertical.stops.retain(|&v|(min.y..=max.y).contains(&v));
+        Resize {id, initial:rect.size(), horizontal, vertical}
+    }
+}
+
 fn limit(id: usize, size: egui::Vec2) -> egui::Vec2 {
     let (min_w, max_w, min_h) = if id == CLOCK { (84., 240., 68.) } else { (82., 280., 36.) };
     egui::vec2(size.x.clamp(min_w, max_w), size.y.clamp(min_h, HEIGHT))
@@ -77,8 +136,38 @@ impl App {
         Layout { width: (40. + first_x + widest).max(PW), clock, tiles, pages: page + 1 }
     }
 
-    pub(super) fn resize_home_tile(&mut self, c: &Card, id: usize, x: f32, y: f32, size: egui::Vec2) {
+    pub(super) fn draw_home_alignment(&self, c:&Card, left:f32, top:f32, layout:&Layout, page:usize) {
+        let Some(drag)=&self.dabai.home.resizing else {return};
+        let Some(rect)=layout.tile_rect(drag.id) else {return};
+        let ink=self.tab_color(&crate::dabai::Tab::Home);
+        let right=left+rect.right();
+        let bottom=top+rect.bottom();
+        if drag.horizontal.locked.is_some() {
+            let mut start = rect.top();
+            let mut end = rect.bottom();
+            let peers = std::iter::once((CLOCK,egui::Rect::from_min_size(egui::Pos2::ZERO,layout.clock)))
+                .chain(layout.tiles.iter().filter(|tile|tile.page==page).map(|tile|
+                    (tile.id,egui::Rect::from_min_size(egui::pos2(tile.x,tile.y),tile.size))));
+            for (_, other) in peers.filter(|(id,_)| *id!=drag.id) {
+                if (other.right()-rect.right()).abs()<0.6 {
+                    start=start.min(other.top()); end=end.max(other.bottom());
+                } else if (other.width()-rect.width()).abs()<0.6 {
+                    let peer_edge=left+other.right();
+                    c.seg((peer_edge,top+other.top()),(peer_edge,top+other.bottom()),1.,ink);
+                }
+            }
+            c.seg((right,top+start),(right,top+end),1.,ink);
+        }
+        if drag.vertical.locked.is_some() {
+            let edge=layout.tiles.iter().filter(|tile|tile.page==page).map(|tile|tile.x+tile.size.x).fold(layout.clock.x,f32::max);
+            c.seg((left,bottom),(left+edge,bottom),1.,ink);
+        }
+    }
+
+    pub(super) fn resize_home_tile(&mut self, c: &Card, id: usize, left: f32, top: f32, layout:&Layout, page:usize) {
         if !c.live { return; }
+        let Some(rect) = layout.tile_rect(id) else {return};
+        let (x,y,size) = (left+rect.left(), top+rect.top(), rect.size());
         let (right, bottom) = (x + size.x, y + size.y);
         let grip = c.hit_drag(right - 15., bottom - 15., 15., 15., ("home-resize", id))
             .on_hover_cursor(egui::CursorIcon::ResizeNwSe);
@@ -90,13 +179,16 @@ impl App {
         }
         let pointer = c.ui.input(|i| (i.pointer.press_origin(), i.pointer.interact_pos()));
         if grip.drag_started() {
-            self.dabai.home.resizing = Some((id, size));
+            self.dabai.home.resizing = Some(layout.start_resize(id, page, rect));
         }
-        if let Some((active, initial)) = self.dabai.home.resizing {
-            if active != id { return; }
+        if let Some(drag) = self.dabai.home.resizing.as_mut() {
+            if drag.id != id { return; }
             if let (Some(start), Some(now)) = pointer {
-                let desired = limit(id, initial + (now - start) / c.s);
-                let value = [desired.x.round() as u16, desired.y.round() as u16];
+                let delta = (now - start) / c.s;
+                let raw = limit(id, drag.initial + delta);
+                let width = if delta.x.abs()>0.5 {drag.horizontal.apply(raw.x)} else {drag.horizontal.locked=None;raw.x};
+                let height = if delta.y.abs()>0.5 {drag.vertical.apply(raw.y)} else {drag.vertical.locked=None;raw.y};
+                let value = [width.round() as u16, height.round() as u16];
                 self.settings.dabai.home_tile_sizes.insert(id, value);
             }
             self.forced_open_until = self.forced_open_until.max(self.t + 0.5);

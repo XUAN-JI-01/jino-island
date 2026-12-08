@@ -312,8 +312,6 @@ impl App {
             .map_or(crate::jimeng::BRAND,|a|accent_colors(&self.quota.config,a)[0])
     }
     pub(crate) fn page_quota(&mut self,c:&Card,header:&Card){
-        let accent = self.quota_page_tint();
-        c.section([32.,147.,355.,23.],accent,false);
         let page_link = (!self.dabai.jimeng.selected).then(|| self.quota.config.selected_index())
             .flatten().and_then(|i| self.quota.config.accounts[i].official_usage_page());
         if page_link.is_none() {
@@ -339,7 +337,7 @@ impl App {
                 QuotaSource::Jimeng=>("即梦","quota-jimeng".into(),"即梦画布积分".into(),[crate::jimeng::BRAND,crate::jimeng::BRAND]),
             };
             let x=59.0+column as f32*99.0;let on=start+column==pos;let color=colors[0];
-            let(r,b)=crate::paint::capsule(c,x,30.0,94.0,21.0,&hit,if on{Color32::from_rgb(color.r()/5,color.g()/5,color.b()/5)}else{Color32::BLACK},theme::BTN_HOVER);
+            let(r,b)=crate::paint::capsule(c,x,30.0,94.0,21.0,&hit,if on { crate::paint::alpha(color,0.13) } else { Color32::TRANSPARENT },Color32::from_white_alpha(22));
             let text=b.fit(name,10.5,W::Regular,84.0);
             b.text(x+47.0,45.0,&text,10.5,W::Regular,if on{colors[1]}else{theme::GRAY},H::Center);
             if r.on_hover_text(tip).clicked(){picked=Some(start+column);}
@@ -389,11 +387,10 @@ impl App {
             }
         }
         if a.provider == Provider::WorkBuddy {
-            self.workbuddy_credit_card(c, selected);
+            self.workbuddy_credit_card(c, header, selected);
             return;
         }
         if a.provider==Provider::Codex{
-            c.section([34.,61.,183.,81.],colors[0],true);
             let windows=snapshot.map(Snapshot::rings).unwrap_or_default();
             let inks=colors;
             codex_rings(c,76.0,100.0,64.0,&windows,inks);
@@ -436,8 +433,6 @@ impl App {
             }
             return;
         }
-        c.section([32.,61.,223.,82.],colors[0],true);
-        c.section([262.,61.,120.,82.],colors[1],false);
         if a.provider.api_key() || a.provider == Provider::Antigravity {
             let antigravity=a.provider==Provider::Antigravity;
             let label=match snapshot.map(|s|s.plan.as_str()).filter(|s|!s.is_empty()){Some(plan)=>format!("{} · {plan}",a.provider.display_name()),None=>a.provider.display_name().into()};

@@ -13,6 +13,13 @@ fn countdown_dial(c: &Card, remaining: f32, total: f32, ink: Color32) {
     c.centered_text(x,y+17.,crate::tr!("剩余","Left"),9.,W::Regular,theme::GRAY,H::Center);
 }
 impl App {
+    pub(crate) fn toggle_focus_timer(&mut self) {
+        if self.pomo.remaining <= 0. {
+            self.pomo.reset_remaining(self.phase_secs(self.pomo.phase));
+        }
+        self.pomo.running = !self.pomo.running;
+    }
+
     pub(crate) fn page_focus(&mut self, c: &Card, header: &Card, _env: &Env) {
         let settings = header
             .hit(90., 8., 42., 21., "focus-settings")
@@ -35,28 +42,25 @@ impl App {
                 .animate_bool_with_time(egui::Id::new("pomo-run"), self.pomo.running, 0.3);
         let ink = if rest { theme::SOFT_GREEN } else { theme::RED_TOP };
         let total = self.phase_secs(self.pomo.phase);
-        c.section([31.,31.,114.,96.], ink, true);
-        c.section([151.,31.,231.,57.], ink, false);
-        c.section([142.,90.,245.,34.], ink, false);
         countdown_dial(c,self.pomo.remaining,total,ink);
         let status = if self.pomo.running { crate::tr!("计时中","Running") }
             else if self.pomo.remaining < total { crate::tr!("已暂停","Paused") }
             else { crate::tr!("待开始","Ready") };
         let elapsed = (total - self.pomo.remaining).max(0.);
-        c.text(162.,48.,self.pomo.phase.label(),13.,W::Semibold,theme::WHITE,H::Left);
-        c.text(162.,66.,&crate::tr!("已用 {} / {} 分钟","{} / {} min elapsed";(elapsed/60.).floor() as u32,(total/60.).round() as u32),10.,W::Regular,theme::GRAY,H::Left);
+        c.text(148.,48.,self.pomo.phase.label(),13.,W::Semibold,theme::WHITE,H::Left);
+        c.text(148.,66.,&crate::tr!("已用 {} / {} 分钟","{} / {} min elapsed";(elapsed/60.).floor() as u32,(total/60.).round() as u32),10.,W::Regular,theme::GRAY,H::Left);
         let status_width = c.text_w(status,9.,W::Semibold)+13.;
-        c.fill(308.-status_width,37.,status_width,14.,7.,paint::alpha(ink,0.15));
-        c.centered_text(308.-status_width/2.,44.,status,9.,W::Semibold,ink,H::Center);
-        c.fill(162.,75.,204.,3.,1.5,theme::TRACK);
+        c.fill(342.-status_width,37.,status_width,14.,7.,paint::alpha(ink,0.15));
+        c.centered_text(342.-status_width/2.,44.,status,9.,W::Semibold,ink,H::Center);
+        c.fill(148.,75.,232.,3.,1.5,theme::TRACK);
         let fraction = (elapsed/total.max(1.)).clamp(0.,1.);
-        if fraction>0. { c.fill(162.,75.,204.*fraction,3.,1.5,ink); }
-        let reset = c.hit(317., 38., 24., 24., "f-reset");
+        if fraction>0. { c.fill(148.,75.,232.*fraction,3.,1.5,ink); }
+        let reset = c.hit(356., 37., 24., 24., "f-reset");
         let (hover, press) = c.hover_t(&reset);
-        let dial = c.scaled(329., 50., 1. - 0.1 * press);
+        let dial = c.scaled(368., 49., 1. - 0.1 * press);
         dial.circle(
-            329.,
-            50.,
+            368.,
+            49.,
             11.,
             mix(
                 Color32::from_rgb(28, 28, 30),
@@ -66,8 +70,8 @@ impl App {
         );
         paint::reset(
             &dial,
-            329.,
-            50.,
+            368.,
+            49.,
             -self.reset_spin.pos,
             Color32::from_gray(230),
         );
@@ -159,10 +163,7 @@ impl App {
             crate::tr!("开始计时", "Start timer")
         };
         if play.on_hover_text(tip).clicked() {
-            if self.pomo.remaining <= 0. {
-                self.pomo.reset_remaining(self.phase_secs(self.pomo.phase));
-            }
-            self.pomo.running = !self.pomo.running;
+            self.toggle_focus_timer();
         }
     }
 }

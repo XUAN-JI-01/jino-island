@@ -309,7 +309,6 @@ impl App {
 
     }
     pub(crate) fn desk_more(&mut self,c:&Card){
-        c.section([18.,38.,383.,139.],ACCENT,false);
         let mut ui=region(c,"desk-all",43.0,180.0);ui.label(heading("全部功能"));ui.add_space(4.0);
         ScrollArea::vertical().id_salt("desk-feature-grid").show(&mut ui,|ui|{ui.horizontal_wrapped(|ui|{for tab in self.toolbar(false){
             let (name,bytes)=crate::desk_icons::svg(self.tab_icon(&tab));
@@ -369,13 +368,6 @@ impl App {
         let height=self.desk.height();
         if self.desk.connections.is_none(){self.desk.detect_connections();}
         let connections=self.desk.connections.clone().unwrap_or_default();
-        let reading = self.desk.setup || self.desk.composer.is_some() || self.desk.reply_selected.is_some();
-        if reading {
-            c.section([18.,37.,383.,height-49.],ACCENT,true);
-        } else {
-            c.section([18.,36.,383.,50.],ACCENT,true);
-            c.section([18.,91.,383.,height-104.],ACCENT,false);
-        }
         if self.desk.setup{
             let mut ui=region(c,"desk-setup",38.0,height-10.0);
             ui.horizontal(|ui|{
@@ -510,7 +502,7 @@ impl App {
             let id=a.id;let ev=&a.delivery.event;
             ui.horizontal(|ui|{ui.label(heading(format!("{} · {}",ev.agent.name(),ev.activity)));ui.label(small("请求本次授权",AMBER));});
             ui.label(small(format!("{} · {}",ev.workspace,ev.session),theme::GRAY));
-            egui::Frame::new().fill(Color32::from_white_alpha(13)).corner_radius(7.0).inner_margin(7).show(&mut ui,|ui|{
+            egui::Frame::new().inner_margin(7).show(&mut ui,|ui|{
                 ui.set_width((ui.available_width()-1.0).max(20.0));
                 ScrollArea::vertical().id_salt(("approval-details",id)).max_height(71.0).show(ui,|ui|{
                     ui.add(egui::Label::new(RichText::new(request_text(&ev.details)).monospace().size(12.0).color(theme::WHITE)).wrap());
@@ -609,12 +601,6 @@ impl App {
     }
     pub(crate) fn draw_messages(&mut self,c:&Card,cmds:&mut Vec<Cmd>){
         let h=self.desk.height();
-        if self.desk.selected.is_some() {
-            c.section([18.,37.,383.,h-49.],ACCENT,true);
-        } else {
-            c.section([18.,37.,383.,29.],ACCENT,false);
-            c.section([18.,71.,383.,h-83.],ACCENT,true);
-        }
         let mut ui=region(c,"desk-inbox",40.0,h-11.0);
         if let Some(msg)=self.desk.inbox.iter().find(|m|Some(m.id)==self.desk.selected).cloned(){
             let mut open=false;

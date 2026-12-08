@@ -49,7 +49,6 @@ fn confirm_panel(
     response.on_hover_text(tip).clicked()
 }
 fn empty_frame(c: &Card) {
-    c.section([37.,32.,345.,93.],crate::theme::YELLOW,true);
     c.dashed(41.,36.,337.,85.,9.,0.7,Color32::from_white_alpha(57),0.);
 }
 fn empty_text(c: &Card, title: &str, caption: &str) {
@@ -282,7 +281,6 @@ impl App {
         let paths = &self.shelf.items;
         self.icons.retain(paths);
         self.shelf_x.retain(|path, _| paths.contains(path));
-        base.section([34.,32.,351.,77.],theme::YELLOW,true);
         let first_center =
             209.5 - 68. * (self.shelf_scroll.pos + (paths.len().min(5) as f32 - 1.) / 2.);
         let mut remove = None;
@@ -524,7 +522,6 @@ impl App {
                 }
             }
         }
-        c.section([42.,31.,335.,93.],theme::CYAN,false);
         if count > CLIP_ROWS {
             let thumb = (79. * CLIP_ROWS as f32 / count as f32).max(12.);
             let travel = (79. - thumb) * self.clip_first as f32 / (count - CLIP_ROWS) as f32;

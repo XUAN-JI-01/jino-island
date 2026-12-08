@@ -95,7 +95,7 @@ impl App {
         }
     }
 
-    pub(super) fn workbuddy_credit_card(&mut self, c: &Card, index: usize) {
+    pub(super) fn workbuddy_credit_card(&mut self, c: &Card, header: &Card, index: usize) {
         let state = &self.quota;
         let account = &state.config.accounts[index];
         let display = quota::workbuddy::uses_display(account);
@@ -132,16 +132,16 @@ impl App {
         let y = crate::jimeng::FOOTER_Y;
         let busy = state.busy.contains(&account.id);
         let primary = c.hit(211., y - 10., 62., 20., ("workbuddy-credit-action", &account.id));
-        let source = c.hit(275., y - 10., 95., 20., ("workbuddy-credit-source", &account.id));
-        let settings = c.hit(306., 51., 64., 15., ("workbuddy-credit-settings", &account.id));
+        let source = c.hit(275., y - 10., crate::jimeng::RIGHT - 275., 20., ("workbuddy-credit-source", &account.id));
+        let settings = header.hit(81., 8., 55., 21., ("workbuddy-credit-settings", &account.id));
         let label = needs_login.unwrap_or_else(|| if busy {
             crate::tr!("更新中…", "Updating…")
         } else {
             crate::tr!("刷新积分", "Refresh")
         });
         c.centered_text(242., y, label, 10.5, W::Semibold, if primary.hovered() { tint } else { theme::WHITE }, H::Center);
-        c.centered_text(368., y, source_action(display), 10.5, W::Semibold, if source.hovered() { tint } else { theme::WHITE }, H::Right);
-        c.centered_text(368., 58., crate::tr!("接入设置", "Settings"), 10., W::Regular, if settings.hovered() { theme::WHITE } else { theme::GRAY }, H::Right);
+        c.centered_text(crate::jimeng::RIGHT, y, source_action(display), 10.5, W::Semibold, if source.hovered() { tint } else { theme::WHITE }, H::Right);
+        header.centered_text(108.5, 18.5, crate::tr!("接入设置", "Settings"), 10., W::Regular, if settings.hovered() { theme::WHITE } else { theme::GRAY }, H::Center);
         if source.clicked() {
             let id = account.id.clone();
             self.set_workbuddy_source(Some(&id), !display, "");

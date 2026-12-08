@@ -237,7 +237,6 @@ fn no_events(
     } else {
         crate::tr!("当天暂无日程", "No events today")
     };
-    c.fill(187., 59., 189., 58., 9., Color32::from_white_alpha(13));
     c.text(198., 80., reason, 12., W::Semibold, theme::WHITE, H::Left);
     let (add, button) = paint::capsule(
         c,

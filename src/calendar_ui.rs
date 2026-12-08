@@ -85,12 +85,6 @@ pub(crate) fn source_icon(c: &Card, source: Source<'_>, x: f32, y: f32, size: f3
 }
 impl App {
     pub(crate) fn page_calendar(&mut self, body: &Card, header: &Card, env: &Env) {
-        if self.calendar.agenda {
-            body.section([29.,32.,358.,CALENDAR_H-45.],CALENDAR_ACCENT,false);
-        } else {
-            body.section([23.,32.,143.,CALENDAR_H-45.],CALENDAR_ACCENT,false);
-            body.section([172.,32.,217.,CALENDAR_H-45.],CALENDAR_ACCENT,true);
-        }
         let today = calendar_today(env);
         if self.calendar_header(header, today) {
             return;

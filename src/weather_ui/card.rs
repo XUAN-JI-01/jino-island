@@ -254,7 +254,6 @@ impl App {
         if self.weather.snapshot.is_some() {
             self.forecast_layers(c, env);
         } else {
-            c.section([30.,34.,359.,119.],theme::CYAN,true);
             self.weather_empty(c);
         }
         self.forecast_credit(c, cmds);

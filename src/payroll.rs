@@ -27,7 +27,7 @@ use std::time::Duration;
 
 pub(crate) const ACCENT: Color32 = Color32::from_rgb(111, 219, 162);
 const TRACK_LEFT: f32 = 44.;
-const TRACK_RIGHT: f32 = 373.;
+const TRACK_RIGHT: f32 = crate::app::PW - TRACK_LEFT;
 const TRACK_CENTER: f32 = 112.;
 const TRACK_HEIGHT: f32 = 4.5;
 const PET_WIDTH: f32 = 38.;
@@ -332,7 +332,6 @@ impl AmountRoll {
             if ch=='.'{fractional=true;}
             let old=self.previous.as_bytes().len().checked_sub(self.current.len()-i).and_then(|index|self.previous.as_bytes().get(index)).map(|b|*b as char);
             let center=x+step/2.0;
-            if digit {c.fill(x+0.5,cy-size*0.61,step-1.0,size*1.22,4.0,Color32::from_white_alpha(12));}
             if !digit {c.tabular_text(center,cy,&ch.to_string(),size,W::Semibold,ink,H::Center);x+=step;continue;}
             if let Some(old)=old.filter(|old|*old!=ch && old.is_ascii_digit() && digit && progress<1.0) {
                 let clipped=c.clipped(x-0.5,cy-size*0.54,step+1.0,size*1.08);
@@ -463,8 +462,6 @@ impl App {
     pub(crate) fn payroll_page(&mut self, c: &Card) {
         let s = &self.payroll.value;
         if !s.summary.is_empty() || s.phase.is_empty() {
-            c.section([33.,35.,351.,61.],ACCENT,true);
-            c.section([33.,102.,351.,38.],ACCENT,false);
             crate::desk_ui::icon(c,"coins",333.,49.,27.,crate::paint::alpha(ACCENT,0.75));
             c.centered_text(
                 44.0,
@@ -512,10 +509,6 @@ impl App {
             }
             return;
         }
-        c.section([33.,35.,351.,58.],ACCENT,true);
-        c.section([33.,98.,351.,27.],ACCENT,false);
-        c.section([33.,128.,170.,33.],ACCENT,false);
-        c.section([209.,128.,175.,33.],ACCENT,false);
         let now = Local::now().timestamp();
         let rolling=self.payroll.roll.update(money(s.earned_at(now)),self.t,crate::bar_layout::animations_enabled());
         c.centered_text(44.0,48.0,"今日已赚",11.0,W::Regular,theme::GRAY,H::Left);
@@ -529,7 +522,7 @@ impl App {
             _ => theme::GRAY,
         };
         c.centered_text(TRACK_RIGHT, 48., s.state_name(), 11., W::Semibold, state_ink, H::Right);
-        if s.active {c.centered_text(373.,75.,&hourly,11.,W::Regular,theme::GRAY,H::Right);}
+        if s.active {c.centered_text(TRACK_RIGHT,75.,&hourly,11.,W::Regular,theme::GRAY,H::Right);}
         let span=(s.shift_end-s.shift_start).max(1) as f32;
         let progress=if s.phase=="day-off"{0.0}else{((now-s.shift_start) as f32/span).clamp(0.,1.)};
         let (left, right, y, thickness) = (TRACK_LEFT, TRACK_RIGHT, TRACK_CENTER - TRACK_HEIGHT / 2., TRACK_HEIGHT);
@@ -576,9 +569,9 @@ impl App {
             .as_ref()
             .map(|d| ("发薪日", d.countdown.clone()))
             .unwrap_or_else(|| ("周期工作日", format!("{} 天", s.shifts_per_cycle)));
-        c.centered_text(373.0, 130.0, label, 10.5, W::Regular, theme::GRAY, H::Right);
+        c.centered_text(TRACK_RIGHT, 130.0, label, 10.5, W::Regular, theme::GRAY, H::Right);
         c.centered_text(
-            373.0,
+            TRACK_RIGHT,
             148.0,
             &value,
             12.0,

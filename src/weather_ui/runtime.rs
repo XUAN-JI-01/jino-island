@@ -15,7 +15,7 @@ impl App {
         };
         retry && chrono::Utc::now().timestamp().saturating_sub(report.at) > interval * 2
     }
-    pub(super) fn weather_can_refresh(&self) -> bool {
+    pub(crate) fn weather_can_refresh(&self) -> bool {
         if !self.module_on(WEATHER_PAGE) {
             return false;
         }
@@ -32,7 +32,7 @@ impl App {
             }
         }
     }
-    pub(super) fn weather_refresh(&mut self) {
+    pub(crate) fn weather_refresh(&mut self) {
         if !self.module_on(WEATHER_PAGE) {
             return;
         }

@@ -75,8 +75,6 @@ fn week(c: &Card, days: &[weather::Day]) {
 fn extremes(c:&Card, report:&weather::Snapshot) {
     let hot=Color32::from_rgb(255,151,128);
     let cool=Color32::from_rgb(116,201,253);
-    c.fill(211.,31.,176.,46.,11.,Color32::from_rgba_unmultiplied(20,42,74,85));
-    c.stroke(211.,31.,176.,46.,11.,0.8,Color32::from_white_alpha(25));
     c.seg((299.,39.),(299.,69.),0.8,Color32::from_white_alpha(28));
     for (x,label,value,ink) in [(228.,crate::tr!("最高温","High"),report.high,hot),(315.,crate::tr!("最低温","Low"),report.low,cool)] {
         c.text(x,44.,label,10.,W::Regular,theme::GRAY,H::Left);
@@ -98,9 +96,6 @@ fn extremes(c:&Card, report:&weather::Snapshot) {
 pub(super) fn paint_forecast(c:&Card, report:&weather::Snapshot, time:f32, hover:f32, press:f32,
                             now:i64, has_hours:bool, show_week:bool) {
     let condition=weather::kind(report.code,report.day);
-    c.section([29.,30.,176.,47.],tint(condition),true);
-    c.section([29.,80.,358.,21.],theme::CYAN,false);
-    c.section([24.,106.,371.,58.],theme::CYAN,false);
     c.glow(64.,53.,26.,paint::alpha(tint(condition),0.19));
     icon_at(c,64.,53.,40.,condition,Some(time));
     let temp=temp_text(report.temp);

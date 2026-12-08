@@ -349,7 +349,6 @@ fn radio_tile(
     } else {
         Color32::from_white_alpha(if shape.hovered() { 26 } else { 15 })
     };
-    c.section([x,y,169.,43.],ACCENT,on);
     if on || shape.hovered() { c.fill(x,y,169.,43.,11.,fill); }
     if shape.has_focus() || settings.has_focus() {
         c.stroke(x, y, 169.0, 43.0, 7.0, 1.0, ACCENT);
@@ -585,8 +584,6 @@ impl State {
                 state.radio(ctx, index, target);
             }
         }
-        c.section([35.,114.,348.,34.],ACCENT,false);
-        c.section([35.,153.,348.,34.],ACCENT,false);
         if let Some(v) = level(
             c,
             0,
@@ -613,7 +610,6 @@ impl State {
             state.set_brightness(ctx, selected, v);
         }
         if let (Some(client), Some(status)) = (state.proxy.value.selected, state.proxy.value.switch) {
-            c.section([35.,192.,348.,39.],ACCENT,false);
             repaint_text(c, 38.0, 209.0, "系统代理", 12.0, W::Semibold, theme::WHITE);
             let another = state.proxy.value.next();
             let source = c.fit(client.name(), 11.0, W::Regular, 125.0);

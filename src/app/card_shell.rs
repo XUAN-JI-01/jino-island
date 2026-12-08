@@ -1,33 +1,6 @@
 use super::*;
 
 impl App {
-    pub(super) fn card_backplate(&self, c:&Card, reveal:f32) {
-        use crate::{capsule_desk::View,dabai::Tab};
-        let tab = match self.desk.view {
-            View::Home=>Tab::Home, View::Agent=>Tab::Agent, View::Controls=>Tab::Controls,
-            View::Messages=>Tab::Messages, View::Original if self.page==SHELF_PAGE && self.shelf_tab==1=>Tab::Clipboard,
-            View::Original=>Tab::Page(self.page),
-        };
-        let color = self.tab_color(&tab);
-        let c=c.faded(reveal);
-        let width=self.expanded_width();
-        let c=c.shifted((PW-width)*0.5,0.);
-        let height=self.expanded_height()-6.;
-        let glass=self.glassy();
-        // The outer material still supplies refraction. Two inset surfaces
-        // distinguish navigation from content without stealing pointer events.
-        c.fill(4.,2.,width-8.,height,15.,Color32::from_rgba_unmultiplied(66,57,48,if glass {24} else {131}));
-        c.stroke(4.,2.,width-8.,height,15.,0.75,Color32::from_rgba_unmultiplied(213,198,174,if glass {33}else{60}));
-        c.fill(10.,32.,width-20.,height-36.,12.,Color32::from_rgba_unmultiplied(15,14,14,if glass {20}else{208}));
-        // The shoulder and short centre slot belong to the expanded card's seam.
-        let mid = width / 2.;
-        let edge = Color32::from_rgba_unmultiplied(213,198,174,if glass {42} else {60});
-        c.path(&[(20.,32.),(mid-28.,32.),(mid-24.,34.5),(mid-21.,35.),(mid-16.,35.)],0.7,edge);
-        c.path(&[(mid+16.,35.),(mid+21.,35.),(mid+24.,34.5),(mid+28.,32.),(width-20.,32.)],0.7,edge);
-        c.fill(mid-14.,30.5,28.,5.,2.5,Color32::from_black_alpha(if glass {88} else {210}));
-        c.seg((mid-7.,35.5),(mid+7.,35.5),0.65,paint::alpha(color,0.28));
-    }
-
     pub(super) fn shows_hold_open(&self)->bool {
         self.hold_open || (self.page==SHELF_PAGE && self.task_dialog.is_none() && self.calendar.draft.is_none())
     }
