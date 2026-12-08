@@ -37,29 +37,36 @@ impl App {
             layout.tiles.iter().find(|tile| tile.id == resize.id).map(|tile| tile.page)
         }).unwrap_or(self.dabai.home.widgets_page).min(page_count - 1);
         self.dabai.home.widgets_page = current;
-        let clock_bounds=egui::Rect::from_min_size(egui::pos2(left,37.),layout.clock);
-        tile_content::boundary(c,clock_bounds,self.tab_color(&Tab::Home),0.);
-        let eye_height = face_h - 35.;
-        let scale = (eye_height / 104.).min(face_w / 220.).min(0.60);
-        let portrait = c.clipped(left, 37., face_w, eye_height)
-            .shifted(left + face_w / 2. - 209.5, 37. + eye_height / 2. - 89.)
-            .scaled(209.5, 89., scale);
-        self.home_portrait(&portrait, 209.5);
-        let clock = env.clock.get(..5).unwrap_or(&env.clock);
-        c.centered_text(left+face_w/2.,37.+face_h-25.,clock,18.,W::Semibold,theme::WHITE,H::Center);
-        c.centered_text(left+face_w/2.,37.+face_h-10.,&env.date,9.,W::Regular,theme::GRAY,H::Center);
-        self.resize_home_tile(c, tile_layout::CLOCK, left, 37., &layout, current);
+        if layout.clock_page.is_none_or(|page| page==current) {
+            let at=layout.clock_at+egui::vec2(left,37.);
+            let clock_bounds=egui::Rect::from_min_size(at,layout.clock);
+            let clock_hit=c.movable_tile(clock_bounds,("home-widget",tile_layout::CLOCK))
+                .on_hover_cursor(egui::CursorIcon::Grab);
+            tile_content::boundary(c,clock_bounds,self.tab_color(&Tab::Home),0.);
+            let eye_height = face_h - 35.;
+            let scale = (eye_height / 104.).min(face_w / 220.).min(0.60);
+            let portrait = c.clipped(at.x, at.y, face_w, eye_height)
+                .shifted(at.x + face_w / 2. - 209.5, at.y + eye_height / 2. - 89.)
+                .scaled(209.5, 89., scale);
+            let eyes=self.home_portrait(&portrait, 209.5);
+            let clock = env.clock.get(..5).unwrap_or(&env.clock);
+            c.centered_text(at.x+face_w/2.,at.y+face_h-25.,clock,18.,W::Semibold,theme::WHITE,H::Center);
+            c.centered_text(at.x+face_w/2.,at.y+face_h-10.,&env.date,9.,W::Regular,theme::GRAY,H::Center);
+            let drag=if eyes.drag_started() || eyes.dragged() || eyes.drag_stopped() {&eyes} else {&clock_hit};
+            self.move_home_tile(c,tile_layout::CLOCK,drag,&layout,left,current,width);
+            self.resize_home_tile(c, tile_layout::CLOCK, left, 37., &layout, current);
+        }
 
         for entry in layout.tiles.iter().filter(|tile| tile.page == current) {
             let page = entry.id;
             let (x,y,w,h) = (left+entry.x,37.+entry.y,entry.size.x,entry.size.y);
             let tab=widget_tab(page);
             let title=self.tab_name(&tab);
-            let hit=c.hit(x,y,w,h,("home-widget",page)).on_hover_cursor(egui::CursorIcon::PointingHand);
+            let bounds=egui::Rect::from_min_size(egui::pos2(x,y),entry.size);
+            let hit=c.movable_tile(bounds,("home-widget",page)).on_hover_cursor(egui::CursorIcon::Grab);
             hit.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::Button,c.live,title));
             let (over,push)=c.hover_t(&hit);
             let tile=c.scaled(x+w*0.5,y+h*0.5,1.-push*0.018).clipped(x,y,w,h);
-            let bounds=egui::Rect::from_min_size(egui::pos2(x,y),entry.size);
             let tint=self.tab_color(&tab);
             tile_content::boundary(&tile,bounds,tint,over);
             let placement=tile_content::Placement::new(page,bounds);
@@ -67,14 +74,25 @@ impl App {
             let clipped=content.draw(&tile,&placement,title,self.tab_icon(&tab),tint);
             if clipped { hit.clone().on_hover_text(content.description()); }
             self.home_tile_controls(&tile,page,placement.actions.x,placement.actions.y,placement.buttons,env,cmds);
+            self.move_home_tile(c,page,&hit,&layout,left,current,width);
             self.resize_home_tile(c, page, left, 37., &layout, current);
             if hit.clicked(){self.choose_tab(&tab);}
         }
         self.draw_home_alignment(c, left, 37., &layout, current);
         if layout.tiles.is_empty() {
-            let r=c.hit(left+face_w+7.,40.,width-face_w-47.,87.,"home-add-widget");
-            c.centered_text(left+face_w+7.+(width-face_w-47.)/2.,83.,crate::tr!("选择首页板块","Choose Home widgets"),12.,W::Semibold,theme::GRAY,H::Center);
-            if r.clicked(){self.open_home_shortcut_settings();}
+            let board = width - 40.;
+            let clock_right = layout.clock_at.x + face_w;
+            let (start, end) = if layout.clock_at.x > board - clock_right {
+                (0., layout.clock_at.x - 6.)
+            } else {
+                (clock_right + 6., board)
+            };
+            if end - start >= 42. {
+                let r = c.hit(left + start, 40., end - start, 87., "home-add-widget");
+                let label = c.fit(crate::tr!("选择首页板块","Choose Home widgets"), 12., W::Semibold, end - start);
+                c.centered_text(left + (start + end) / 2., 83., &label, 12., W::Semibold, theme::GRAY, H::Center);
+                if r.clicked() { self.open_home_shortcut_settings(); }
+            }
         }
         if page_count>1 {
             let right=left+width-40.;
@@ -150,10 +168,14 @@ impl App {
             let mut options=self.settings.dabai.home_widgets.clone();
             options.retain(|p|WIDGETS.contains(p)); options.dedup();
             for id in WIDGETS {if !options.contains(&id){options.push(id);}}
-            ui.weak(crate::tr!("在首页拖动卡片右下角调整宽高。","Drag the bottom-right corner of a Home tile to resize it."));
+            ui.weak(crate::tr!("拖动板块移动位置，拖右下角调整宽高。拖到分页边缘稍停可换页。","Drag a tile to move it, or its bottom-right corner to resize. Hold at an edge to switch pages."));
             let mut changed=false;
             if ui.add_enabled(!self.settings.dabai.home_tile_sizes.is_empty(), egui::Button::new(crate::tr!("恢复默认尺寸","Reset tile sizes"))).clicked() {
                 self.settings.dabai.home_tile_sizes.clear();
+                changed=true;
+            }
+            if ui.add_enabled(!self.settings.dabai.home_tile_positions.is_empty(), egui::Button::new(crate::tr!("恢复自动排列","Reset positions"))).clicked() {
+                self.settings.dabai.home_tile_positions.clear();
                 changed=true;
             }
             for id in options {
@@ -167,8 +189,20 @@ impl App {
                         if on {selected.push(id);}
                         changed=true;
                     } else if let Some(i)=at {
-                        if ui.add_enabled(i>0,egui::Button::new("↑")).on_hover_text(crate::tr!("上移","Move up")).clicked(){selected.swap(i,i-1);changed=true;}
-                        if ui.add_enabled(i+1<selected.len(),egui::Button::new("↓")).on_hover_text(crate::tr!("下移","Move down")).clicked(){selected.swap(i,i+1);changed=true;}
+                        let up = ui.add_enabled(i > 0, egui::Button::new("↑"))
+                            .on_hover_text(crate::tr!("上移","Move up")).clicked();
+                        let down = ui.add_enabled(i + 1 < selected.len(), egui::Button::new("↓"))
+                            .on_hover_text(crate::tr!("下移","Move down")).clicked();
+                        if up || down {
+                            let next = if up { i - 1 } else { i + 1 };
+                            let other = selected[next];
+                            let positions = &mut self.settings.dabai.home_tile_positions;
+                            let previous = positions.remove(&id);
+                            if let Some(pos) = positions.remove(&other) { positions.insert(id, pos); }
+                            if let Some(pos) = previous { positions.insert(other, pos); }
+                            selected.swap(i, next);
+                            changed = true;
+                        }
                     }
                 }));
             }

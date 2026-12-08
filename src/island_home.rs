@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::dabai_gestures as gestures;
 mod dashboard;
 mod tile_layout;
+mod placement;
 mod tile_content;
 
 #[derive(Clone,Debug,Eq,PartialEq,Serialize,Deserialize)]
@@ -22,6 +23,7 @@ pub(crate) struct State{
     page:usize,
     widgets_page:usize,
     resizing:Option<tile_layout::Resize>,
+    moving:Option<placement::Move>,
     renaming:Option<PathBuf>,
     focus_after_reorder: Option<egui::Id>,
     draft:String,
@@ -36,6 +38,7 @@ impl State {
     }
 
     pub(crate) fn leave_face(&mut self, now: f64) {
+        self.moving = None;
         self.greeting.enter_or_leave(false, now);
         self.portrait = None;
     }
@@ -94,7 +97,7 @@ impl App {
         self.dabai.home.greeting.enter_or_leave(near && can_greet, self.t);
     }
 
-    fn home_portrait(&mut self, c: &Card, mid: f32) {
+    fn home_portrait(&mut self, c: &Card, mid: f32) -> egui::Response {
         let rect = c.rect(mid - 110.0, 37.0, 220.0, 104.0);
         let face_button = c.hit_drag(mid - 110.0, 37.0, 220.0, 104.0, "home-dabai")
             .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -120,6 +123,7 @@ impl App {
         if pose.moving {
             gestures::repaint_motion(c);
         }
+        face_button
     }
 
     pub(crate) fn draw_home(&mut self,c:&Card,env:&crate::app::Env,cmds:&mut Vec<Cmd>){
@@ -138,15 +142,16 @@ impl App {
             if add.clicked(){self.open_home_shortcut_settings();}
             return;
         }
-        let pages=count.div_ceil(5);
+        let per_page=((width-78.)/66.).floor().clamp(1.,5.) as usize;
+        let pages=count.div_ceil(per_page);
         self.dabai.home.page=self.dabai.home.page.min(pages-1);
         if pages>1{
-            for (x,dir,label) in [(14.,-1,"‹"),(382.,1,"›")]{
+            for (x,dir,label) in [(left-8.,-1,"‹"),(mid+width*0.5-37.,1,"›")]{
                 c.centered_text(x+10.,176.,label,18.,W::Semibold,theme::GRAY,H::Center);
                 if c.hit(x,153.,21.,46.,("home-page",dir)).clicked(){self.dabai.home.page=(self.dabai.home.page as isize+dir).rem_euclid(pages as isize) as usize;}
             }
         }
-        let apps=self.settings.dabai.home_apps.iter().skip(self.dabai.home.page*5).take(5).cloned().collect::<Vec<_>>();
+        let apps=self.settings.dabai.home_apps.iter().skip(self.dabai.home.page*per_page).take(per_page).cloned().collect::<Vec<_>>();
         let start=mid-(apps.len() as f32-1.)*33.;
         for (i,app) in apps.iter().enumerate(){
             let x=start+66.*i as f32;

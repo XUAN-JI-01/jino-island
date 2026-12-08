@@ -1354,6 +1354,8 @@ mod resident_spacing_tests;
 mod resident_sources_order;
 
 struct H {
+    home_display: Option<(f32, f32)>, // logical monitor width and left edge in native window coordinates
+    backing_width: f32,
     ctx: egui::Context,
     app: App,
     t: f64,
@@ -1395,12 +1397,17 @@ impl H {
         std::env::set_var("DAOZAI_DATA_DIR", &dir);
         let ctx = egui::Context::default();
         let app = App::new(&ctx, Options { fetch_lyrics: false, pet_idle: 1e9 });
-        Self { ctx, app, t: 0.0, cursor: None,cmds:vec![],region:Rect::NOTHING,hit:Rect::NOTHING,top_bar_notice:None,source_hits:Vec::new(),animating:false,interactive_transition:false,shapes:Vec::new(),preview_textures:None, bt:Vec::new(),receivers:Vec::new(),media:Default::default(),power:(None,false),network:None,system_idle:None,screen_locked:false,fullscreen:false,browser_at_top:None,file_drop_zone:None,hovered_files:vec![],dropped_files:vec![] }
+        Self { home_display: None, backing_width: WIN_W, ctx, app, t: 0.0, cursor: None,cmds:vec![],region:Rect::NOTHING,hit:Rect::NOTHING,top_bar_notice:None,source_hits:Vec::new(),animating:false,interactive_transition:false,shapes:Vec::new(),preview_textures:None, bt:Vec::new(),receivers:Vec::new(),media:Default::default(),power:(None,false),network:None,system_idle:None,screen_locked:false,fullscreen:false,browser_at_top:None,file_drop_zone:None,hovered_files:vec![],dropped_files:vec![] }
     }
     fn frame(&mut self, events: Vec<egui::Event>) {
         self.t += 1.0 / 60.0;
+        if let Some((display, _)) = self.home_display {
+            self.backing_width = crate::display_layout::horizontal_canvas_width(
+                self.app.requested_horizontal_width(), self.backing_width, display);
+        }
+        let width = self.backing_width;
         let raw = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(crate::app::CANVAS_W, WIN_H))),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width + 320., WIN_H))),
             time: Some(self.t),
             events,
             hovered_files:self.hovered_files.clone(),
@@ -1414,6 +1421,7 @@ impl H {
             today: "2026-10-28".into(),
             date: "10月28日 周三".into(),
             cursor: self.cursor,
+            screen: self.home_display.map(|(w,x)| Rect::from_min_size(Pos2::new(x,0.),Vec2::new(w,1080.))),
             bt: self.bt.clone(),
             bt_ready: true,
             receivers: self.receivers.clone(),
@@ -1438,7 +1446,7 @@ impl H {
         let file_drop_zone=&mut self.file_drop_zone;
         let output = self.ctx.run(raw, |ctx| {
             egui::CentralPanel::default().frame(egui::Frame::new()).show(ctx, |ui| {
-                let win = Rect::from_min_size(ui.max_rect().min,Vec2::new(WIN_W,WIN_H));
+                let win = Rect::from_min_size(ui.max_rect().min,Vec2::new(width,WIN_H));
                 let frame=app.frame(ui, win, &env);*region=frame.region;*hit=frame.hit;*source_hits=frame.source_hits;*top_bar_notice=frame.top_bar_notice;*animating=frame.animating;*interactive_transition=frame.interactive_transition;*file_drop_zone=frame.file_drop_zone;cmds.extend(frame.cmds);
             });
         });
@@ -12492,3 +12500,6 @@ fn jino_liquid_navigation_uses_visible_icon_textures() {
         }
     }
 }
+
+#[path = "home_layout_ui_tests.rs"]
+mod home_layout_ui_tests;

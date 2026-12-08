@@ -430,6 +430,14 @@ impl<'a> Card<'a> {
             Sense::click(),
         )
     }
+    pub(crate) fn movable_tile(&self, rect: Rect, key: impl std::hash::Hash) -> Response {
+        self.control_response(
+            self.rect(rect.left(), rect.top(), rect.width(), rect.height()),
+            Id::new(("card", self.live, key)),
+            Sense::click_and_drag(),
+        )
+    }
+
     pub fn hit_drag(&self, x: f32, y: f32, w: f32, h: f32, key: impl std::hash::Hash) -> Response {
         self.control_response(
             self.rect(x, y, w, h),

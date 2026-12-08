@@ -2,13 +2,15 @@ use super::{egui, App, Card};
 use crate::app::PW;
 
 pub(super) const CLOCK: usize = 100;
-const HEIGHT: f32 = 95.;
+pub(super) const HEIGHT: f32 = 95.;
 const COLUMN_GAP: f32 = 6.;
 const ROW_GAP: f32 = 5.;
 
 pub(crate) struct Layout {
     pub(crate) width: f32,
     pub(super) clock: egui::Vec2,
+    pub(super) clock_at: egui::Pos2,
+    pub(super) clock_page: Option<usize>,
     pub(super) tiles: Vec<Tile>,
     pub(super) pages: usize,
 }
@@ -46,8 +48,8 @@ impl SnapAxis {
 }
 
 impl Layout {
-    fn tile_rect(&self, id: usize) -> Option<egui::Rect> {
-        if id == CLOCK { return Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.clock)); }
+    pub(super) fn tile_rect(&self, id: usize) -> Option<egui::Rect> {
+        if id == CLOCK { return Some(egui::Rect::from_min_size(self.clock_at, self.clock)); }
         self.tiles.iter().find(|tile| tile.id==id)
             .map(|tile| egui::Rect::from_min_size(egui::pos2(tile.x,tile.y), tile.size))
     }
@@ -70,7 +72,7 @@ impl Layout {
         for tile in self.tiles.iter().filter(|tile|tile.page==page && tile.id!=id) {
             add(egui::Rect::from_min_size(egui::pos2(tile.x,tile.y),tile.size));
         }
-        if id!=CLOCK { add(egui::Rect::from_min_size(egui::Pos2::ZERO,self.clock)); }
+        if id!=CLOCK && self.clock_page.is_none_or(|p|p==page) { add(egui::Rect::from_min_size(self.clock_at,self.clock)); }
         vertical.stops.push(HEIGHT-rect.top());
         let min=limit(id, egui::Vec2::ZERO);
         let max=limit(id, egui::Vec2::INFINITY);
@@ -80,13 +82,13 @@ impl Layout {
     }
 }
 
-fn limit(id: usize, size: egui::Vec2) -> egui::Vec2 {
+pub(super) fn limit(id: usize, size: egui::Vec2) -> egui::Vec2 {
     let (min_w, max_w, min_h) = if id == CLOCK { (84., 240., 68.) } else { (82., 280., 36.) };
     egui::vec2(size.x.clamp(min_w, max_w), size.y.clamp(min_h, HEIGHT))
 }
 
 impl App {
-    pub(crate) fn home_tile_layout(&self, available: f32) -> Layout {
+    pub(super) fn automatic_tile_layout(&self, available: f32) -> Layout {
         let prefs = &self.settings.dabai;
         let mut tiles = Vec::<Tile>::with_capacity(prefs.home_widgets.len().min(super::dashboard::WIDGETS.len()));
         for &id in &prefs.home_widgets {
@@ -96,7 +98,8 @@ impl App {
         }
         let size_for = |id, default| prefs.home_tile_sizes.get(&id)
             .map_or(default, |&[w, h]| limit(id, egui::vec2(f32::from(w), f32::from(h))));
-        let clock = size_for(CLOCK, egui::vec2(122., HEIGHT));
+        let mut clock = size_for(CLOCK, egui::vec2(122., HEIGHT));
+        clock.x=clock.x.min((available-40.-7.-82.).max(56.));
         let count = tiles.len();
         let columns = count.div_ceil(2).max(1);
         let default_width = PW + count.saturating_sub(4).div_ceil(2) as f32 * 99.;
@@ -143,7 +146,7 @@ impl App {
             widest = widest.max(x + col_width);
             x += col_width + COLUMN_GAP;
         }
-        Layout { width: (40. + first_x + widest).max(PW), clock, tiles, pages: page + 1 }
+        Layout { width: (40. + first_x + widest).max(PW), clock, clock_at:egui::Pos2::ZERO, clock_page:None, tiles, pages: page + 1 }
     }
 
     pub(super) fn draw_home_alignment(&self, c:&Card, left:f32, top:f32, layout:&Layout, page:usize) {
@@ -155,7 +158,7 @@ impl App {
         if drag.horizontal.locked.is_some() {
             let mut start = rect.top();
             let mut end = rect.bottom();
-            let peers = std::iter::once((CLOCK,egui::Rect::from_min_size(egui::Pos2::ZERO,layout.clock)))
+            let peers = std::iter::once((CLOCK,egui::Rect::from_min_size(layout.clock_at,layout.clock)))
                 .chain(layout.tiles.iter().filter(|tile|tile.page==page).map(|tile|
                     (tile.id,egui::Rect::from_min_size(egui::pos2(tile.x,tile.y),tile.size))));
             for (_, other) in peers.filter(|(id,_)| *id!=drag.id) {

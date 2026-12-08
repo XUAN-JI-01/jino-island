@@ -103,7 +103,7 @@ fn capsule_desk_v301_home_face_on_glass_and_gestures() {
             "the portrait must sit directly on the glass");
         painted = painted.union(bounds);
     }
-    assert!(painted.width() > 100.0 && (painted.center().x - hit.center().x).abs() < 12.0,
+    assert!(painted.width() > hit.width() * 0.50 && (painted.center().x - hit.center().x).abs() < hit.width() * 0.10,
         "the eyes should be large and centered, got {painted:?} within {hit:?}");
     let mut raster = crate::preview_raster::Raster::new(WIN_W as usize, WIN_H as usize);
     let save = |h: &mut H, raster: &mut crate::preview_raster::Raster, name: &str| {

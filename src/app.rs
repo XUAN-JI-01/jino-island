@@ -1370,7 +1370,10 @@ impl App {
         let clipped_anchor = self.horizontal_width <= WIN_W
             && self.screen.is_some_and(|screen| screen.width() > WIN_W)
             && self.horizontal_body_limit() < with_hover;
-        with_hover.max(if clipped_anchor { WIN_W + 1. } else { WIN_W })
+        let home = if self.open && !self.side() && self.desk.view == crate::capsule_desk::View::Home {
+            self.preferred_home_width() + 12.
+        } else { 0. };
+        home.max(with_hover).max(if clipped_anchor { WIN_W + 1. } else { WIN_W })
     }
 
     fn horizontal_body_limit(&self) -> f32 {
@@ -1405,10 +1408,7 @@ impl App {
 
     pub(crate) fn expanded_width(&self) -> f32 {
         if self.desk.view!=crate::capsule_desk::View::Home || self.side() || self.desk.overflow {return PW;}
-        let wanted=self.home_tile_layout(f32::INFINITY).width;
-        let cx=self.horizontal_width*0.5;
-        let span=self.screen.map_or(self.horizontal_width,|s|2.*(cx-s.left()).min(s.right()-cx));
-        wanted.min((span-12.).max(PW))
+        self.preferred_home_width().min((self.horizontal_body_limit() - 12.).max(200.))
     }
 
     pub(crate) fn expanded_height(&self)->f32 {
