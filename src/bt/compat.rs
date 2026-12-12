@@ -133,6 +133,7 @@ impl Package {
     }
 }
 
+#[derive(Clone)]
 struct Record {
     id: (u16, u16),
     name: Box<str>,
@@ -227,9 +228,22 @@ impl Store {
         static SHIPPED: OnceLock<Store> = OnceLock::new();
         SHIPPED
             .get_or_init(|| {
-                let package =
+                let mut package =
                     Package::parse(include_bytes!("../../assets/usb-receiver-compat.json"))
                         .expect("bundled USB catalogue");
+                // Show exactly the same identities and precedence as the scanner.
+                // A local override can refine a name without replacing a reader.
+                let mut all = package.devices.0.into_vec();
+                for row in builtin_receivers().0.iter() {
+                    match all.binary_search_by_key(&row.id, |device| device.id) {
+                        Ok(i) => {
+                            all[i].name = row.name.clone();
+                            all[i].reader = row.reader.or(all[i].reader);
+                        }
+                        Err(i) => all.insert(i, row.clone()),
+                    }
+                }
+                package.devices = ReceiverTable(all.into_boxed_slice());
                 Self {
                     devices: Arc::new(RwLock::new(Some(Arc::new(package)))),
                     component: None,
@@ -317,11 +331,19 @@ mod tests {
     }
     #[cfg(windows)]
     #[test]
-    fn bundled_inventory_keeps_the_199_unique_skus_and_their_identification() {
+    fn bundled_inventory_is_the_union_of_both_tables_and_uses_local_overrides() {
         let first = Store::shipped().package().unwrap();
         assert!(Arc::ptr_eq(&first, &Store::shipped().package().unwrap()));
         assert_eq!(first.version(), "1.5.5");
-        assert_eq!(first.receivers().len(), 199);
+        let base = Package::parse(include_bytes!("../../assets/usb-receiver-compat.json")).unwrap();
+        let ids: std::collections::BTreeSet<_> = base.receivers().map(|(id, _)| id)
+            .chain(builtin_receivers().0.iter().map(|r| r.id)).collect();
+        assert_eq!(first.receivers().len(), ids.len());
+        assert_eq!(first.battery_protocol("VID_249A&PID_5C2F"),
+            Some(BatteryProtocol::Mouse(MouseReader::XichenInfo)));
+        assert!(first.receiver_name("VID_1532&PID_00C5").unwrap().contains("鼠标"));
+        assert!(first.receiver_name("VID_1532&PID_0271").unwrap().contains("键盘"));
+        assert!(first.battery_protocol("VID_1532&PID_0271").is_none());
         for ((v, p), name) in first.receivers() {
             assert_eq!(
                 first.receiver_name(&format!("VID_{v:04X}&PID_{p:04X}")),

@@ -11,16 +11,39 @@ pub(crate) fn charging_mouse_ring(c:&Card,x:f32,y:f32,radius:f32,width:f32,symbo
     let green=Color32::from_rgb(37,199,91);
     c.arc(x,y,middle,start,start+length,width,green);
     let animate=c.live && crate::bar_layout::animations_enabled() && c.ui.style().animation_time>0.;
-    let phase=if animate {(time/2.1).rem_euclid(1.) as f32}else{0.5};
-    let end=start+length*phase;
-    for (span,tint) in [(0.85,Color32::from_rgb(70,221,106)),(0.49,Color32::from_rgb(111,240,146)),(0.19,Color32::from_rgb(194,255,207))]{
-        let tail=end-span;
-        if end>start {c.arc(x,y,middle,tail.max(start),end,width,tint);}
-        if tail<start {c.arc(x,y,middle,tail+length,start+length,width,tint);}
+    if animate {
+        // Interpolate colour across a single strip. Head and tail wrap together
+        // over the visible arc without painting through the lightning cut-out.
+        let phase = (time / 2.4).rem_euclid(1.) as f32;
+        let steps = if radius > 15. { 80_u32 } else { 40 };
+        let mut mesh = egui::Mesh::default();
+        mesh.vertices.reserve_exact(4 * (steps as usize + 1));
+        mesh.indices.reserve_exact(18 * steps as usize);
+        let feather = (0.52 / (c.ui.ctx().pixels_per_point() * c.s).max(0.1)).min(width * 0.4);
+        for i in 0..=steps {
+            let t = i as f32 / steps as f32;
+            let (sn, cs) = (start + t * length).sin_cos();
+            let lag = (phase - t + 0.5).rem_euclid(1.) - 0.5;
+            let fade = if lag >= 0. { 0.25 } else { 0.055 };
+            let intensity = 1. - anim::smoothstep(0., fade, lag.abs());
+            let tint = paint::alpha(Color32::from_rgb(203, 255, 217), 0.94 * intensity);
+            for (r, color) in [(radius - width, Color32::TRANSPARENT),
+                (radius - width + feather, tint), (radius - feather, tint),
+                (radius, Color32::TRANSPARENT)] {
+                mesh.colored_vertex(c.pos(x + r * cs, y + r * sn), color);
+            }
+            if i != 0 {
+                for j in 0..3 {
+                    let k = (i - 1) * 4 + j;
+                    mesh.indices.extend_from_slice(&[k, k+1, k+4, k+1, k+5, k+4]);
+                }
+            }
+        }
+        c.painter.add(egui::Shape::mesh(mesh));
+        c.ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
     }
     crate::extras::device_icon_tinted(c,DeviceKind::Mouse,x-symbol/2.,y-symbol/2.,symbol,theme::WHITE);
     lightning(c,x+middle*angle.cos(),y+middle*angle.sin(),radius*0.76,theme::WHITE);
-    if animate {c.ui.ctx().request_repaint_after(std::time::Duration::from_millis(70));}
 }
 #[derive(Copy, Clone)]
 pub(super) struct Meter<'a> {
@@ -108,18 +131,8 @@ impl<'a> Meter<'a> {
         if self.live && low(self.d, self.fx) && ink == theme::RED {
             track = paint::mix(track, theme::RED, 0.22)
         }
-        if self.d.battery.is_none() && !self.linked {
-            let step = TAU / 24.;
-            for n in 0..24 {
-                let a = step * n as f32;
-                c.arc(x, y, middle, a, a + step * 0.42, width * 0.8, track)
-            }
-        } else {
-            c.ring_centered(x, y, middle, width, track);
-            if self.d.battery.is_none() {
-                c.ring_centered(x, y, middle, width / 2., theme::LINK);
-            }
-        }
+        let base = if self.d.battery.is_none() && self.linked { theme::LINK } else { track };
+        c.ring_centered(x, y, middle, width, base);
         if !self.d.stale_at(Instant::now()) {
             if let Some(from) = self.fx.filter(|_| self.live).and_then(|f| f.start_color) {
                 ink = paint::mix(from, ink, self.transition());
@@ -133,10 +146,10 @@ impl<'a> Meter<'a> {
         let progress=(self.level()*0.01).clamp(0.,1.)*anim::ease_out_cubic(self.enter);
         let start=-FRAC_PI_2;
         let angle=progress*TAU;
-        if radius>=23. && self.d.battery.is_some() {
-            crate::paint::instrument_arc(c,(x,y),middle,width,-FRAC_PI_2,TAU,progress,24,track,ink);
-        } else if progress>0.001 {
-            c.arc(x,y,middle,-FRAC_PI_2,-FRAC_PI_2+progress*TAU,width,ink);
+        if progress >= 0.9999 {
+            c.ring_centered(x, y, middle, width, ink);
+        } else if progress > 0.001 {
+            c.arc(x, y, middle, start, start + angle, width, ink);
         }
         if self.live {
             if let Some(fx) = self.fx {

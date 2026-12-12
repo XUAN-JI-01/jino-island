@@ -64,6 +64,11 @@ assets/usb-receiver-compat.json · daozai.wireless-receivers 1.5.5
 https://github.com/Renly1994/xiaotang-daozai-plugins/tree/cd695e0d28b774d0549b852e32383ed99d09fc49/plugins/daozai.wireless-receivers
 MIT License. Copyright (c) 2026 小唐的Token and Daozai contributors. 完整许可见随附 LICENSE。
 
+新增接收器硬件编号核对来源（仅使用 VID、PID 和产品型号，未引入代码或驱动）
+https://github.com/pwr-Solaar/Solaar/blob/master/lib/logitech_receiver/base_usb.py
+https://github.com/openrazer/openrazer/blob/master/driver/razermouse_driver.h
+https://github.com/openrazer/openrazer/blob/master/driver/razerkbd_driver.h
+
 无线设备电量协议
 CompX、HyperX、SteelSeries、XM2we、LAMZU、WLmouse、VAXEE、迈从、英菲克 IN10 和 CompX 键盘电量读取参考下列项目的协议说明与样本。
 可选电量组件使用 HaloBattery v1.18.0（3c2a07260ee0946879dbf4851939506ee20ef72f）的采集代码。

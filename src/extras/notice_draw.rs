@@ -145,27 +145,34 @@ fn bluetooth_hud(c: &Card, notice: &Alert, time:f64, app:&App) {
     let status=event.map_or_else(||bluetooth_hud_status(raw),|e|e.status());
     let separator=if crate::locale::is_english() {" · "} else {""};
     let suffix=format!("{separator}{status}");
-    let device=notice.wireless_id.as_deref().and_then(|id|app.wireless_devices.iter().find(|d|d.id==id));
+    let device=notice.wireless_device(&app.wireless_devices);
     let live=device.filter(|d|!disconnected && d.peer_online!=Some(false) && !d.stale_at(std::time::Instant::now()));
     let level=if !disconnected && device.is_some(){live.and_then(|d|d.battery)}else{battery.or(notice.last_wireless_battery)};
-    let kind=notice.bluetooth.map_or(Other,|v| v.0);
+    let kind=live.map_or_else(|| notice.bluetooth.map_or(Other,|v| v.0), |d| d.icon_kind());
     let charging=kind==Mouse && !disconnected &&
         (event==Some(crate::extras::WirelessEvent::Charging) || live.is_some_and(|d|crate::bluetooth_ui::charge(d,None)==Some(true)));
-    let show_value=!charging && matches!(event,Some(crate::extras::WirelessEvent::ReceiverInserted|crate::extras::WirelessEvent::Connected)) && notice.wireless_id.is_some();
-    let reading=if show_value{level.map_or_else(||"—".to_owned(),|n|format!("{n}%"))}else{String::new()};
+    let power_slot=!charging && matches!(event,Some(crate::extras::WirelessEvent::ReceiverInserted|crate::extras::WirelessEvent::Connected)) && notice.wireless_id.is_some();
+    let show_value=power_slot && level.is_some();
+    let reading=level.filter(|_| show_value).map(|n|format!("{n}%")).unwrap_or_default();
+    const LABEL: f32 = 11.;
     let trailing=36.+if show_value{c.text_w(&reading,10.,W::Semibold)+4.}else{0.};
     let label_width=(HUD_W-trailing-6.).max(0.);
-    let available=(label_width-c.text_w(&suffix,12.,W::Semibold)).max(0.);
-    let display=if event==Some(crate::extras::WirelessEvent::ReceiverInserted) {
-        device.map_or(name,|d|app.settings.dabai.wireless_name(&d.id,&d.name))
+    let available=(label_width-c.text_w(&suffix,LABEL,W::Semibold)).max(0.);
+    let display=if disconnected {
+        name.strip_suffix("（有线）").unwrap_or(name)
+    }else if matches!(event, Some(crate::extras::WirelessEvent::ReceiverInserted | crate::extras::WirelessEvent::Connected))
+        && notice.wireless_id.as_deref().is_some_and(|id|id.starts_with("usb:")) {
+        device.map_or(name,|d|app.settings.dabai.wireless_name(&d.id,d.compact_name()))
     }else{name};
-    let short=if event==Some(crate::extras::WirelessEvent::ReceiverInserted) && c.text_w(display,12.,W::Semibold)>available {
+    let short=if event==Some(crate::extras::WirelessEvent::ReceiverInserted)
+        && c.text_w(display,LABEL,W::Semibold)>available
+        && !notice.wireless_id.as_ref().is_some_and(|id|app.settings.dabai.wireless_aliases.contains_key(id)) {
         display.strip_suffix("接收器").map(str::trim_end).filter(|s|!s.is_empty()).unwrap_or(display)
     }else{display};
-    let name=c.fit(short,12.,W::Semibold,available);
+    let name=c.fit(short,LABEL,W::Semibold,available);
     let label=format!("{name}{suffix}");
     let text_color=if disconnected {Color32::from_gray(178)}else{theme::WHITE};
-    c.centered_status_line((HUD_W-trailing)/2.,BAR_H/2.,&label,12.,text_color);
+    c.centered_status_line((HUD_W-trailing)/2.,BAR_H/2.,&label,LABEL,text_color);
     let battery=level;
     if charging {
         crate::bluetooth_ui::charging_mouse_ring(c,HUD_W-18.,BAR_H/2.,10.1,2.6,11.,time);
@@ -177,7 +184,7 @@ fn bluetooth_hud(c: &Card, notice: &Alert, time:f64, app:&App) {
     }
     let hint=match (disconnected, battery) {
         (true,Some(p))=>format!("{} · {} {p}%",notice.display_body(),crate::tr!("上次电量","Last battery level")),
-        _ if show_value && level.is_none()=>format!("{} · {}",notice.display_body(),crate::tr!("电量未知","Battery unknown")),
+        _ if power_slot && level.is_none()=>format!("{} · {}",notice.display_body(),crate::tr!("电量未知","Battery unknown")),
         _=>notice.display_body().into_owned(),
     };
     c.hit(HUD_W-32.,0.,32.,BAR_H,"wireless-power").on_hover_text(hint);

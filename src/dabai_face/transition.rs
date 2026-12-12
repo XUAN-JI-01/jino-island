@@ -276,6 +276,14 @@ impl Action{
         if m.xs()==0{return;}
         let s=progress.clamp(0.,1.);
         let d=1.-s;
+        if m.xs().count_ones() >= 11 && !matches!(self, Listen | Cry) {
+            // An enclosing shape opens around the eyes, never into a centre dot.
+            if s>0.02 {
+                let open = s * (2. - s);
+                place(out,m,0.68+0.32*open,0.,-1.2*(1.-open),0.);
+            }
+            return;
+        }
         let (scale,dx,dy,angle)=match self{
             Listen=>(0.52+0.48*s,2.8*d,-1.1*d,-0.72*d),
             Connect=>(0.75+0.25*s,2.7*d,0.,0.),
@@ -296,21 +304,7 @@ pub(super) fn frame(from:&CellPose,prev:&Lights,to:&CellPose,next:&Lights,t:f32,
     let mut out=[Color32::TRANSPARENT;150];
     let enter=action(next.id);let exit=action(prev.id);
     let eye_t=if matches!(enter,Listen){((t-0.14)/0.86).clamp(0.,1.)}else{t};
-    // Facial details keep continuity even when one of the drawings has no mouth.
-    contour(&mut out,&a[2],&b[2],t);
-    for i in 0..2{
-        if a[i].xs()==0 || b[i].xs()==0{contour(&mut out,&a[i],&b[i],eye_t);continue;}
-        let mut key=enter.key(&a[i],&b[i],i==1,dark);
-        let lid=from.lids[i]+(to.lids[i]-from.lids[i])*eye_t;
-        if lid>0. {let (_,cy)=key.center();let mut pressed=Mask::default();
-            for (x,&bits) in key.columns.iter().enumerate(){for y in 0..10{
-                if bits & (1<<y)!=0 {pressed.add(x,(cy+(y as f32-cy)*(1.-lid)).round() as usize,key.ink);}
-            }}
-            key=pressed;
-        }
-        if eye_t<0.45 {contour(&mut out,&a[i],&key,eye_t/0.45);}
-        else {contour(&mut out,&key,&b[i],(eye_t-0.45)/0.55);}
-    }
+    // Draw accessories underneath the expression throughout the turn.
     for i in 3..8{
         if a[i].columns==b[i].columns && a[i].ink==b[i].ink {place(&mut out,&a[i],1.,0.,0.,0.);continue;}
         exit.prop(&mut out,&a[i],1.-t/0.42,false);
@@ -328,6 +322,21 @@ pub(super) fn frame(from:&CellPose,prev:&Lights,to:&CellPose,next:&Lights,t:f32,
                 }
             }
         } else {enter.prop(&mut out,&b[i],progress,true);}
+    }
+    // Facial details keep continuity even when one of the drawings has no mouth.
+    contour(&mut out,&a[2],&b[2],t);
+    for i in 0..2{
+        if a[i].xs()==0 || b[i].xs()==0{contour(&mut out,&a[i],&b[i],eye_t);continue;}
+        let mut key=enter.key(&a[i],&b[i],i==1,dark);
+        let lid=from.lids[i]+(to.lids[i]-from.lids[i])*eye_t;
+        if lid>0. {let (_,cy)=key.center();let mut pressed=Mask::default();
+            for (x,&bits) in key.columns.iter().enumerate(){for y in 0..10{
+                if bits & (1<<y)!=0 {pressed.add(x,(cy+(y as f32-cy)*(1.-lid)).round() as usize,key.ink);}
+            }}
+            key=pressed;
+        }
+        if eye_t<0.45 {contour(&mut out,&a[i],&key,eye_t/0.45);}
+        else {contour(&mut out,&key,&b[i],(eye_t-0.45)/0.55);}
     }
     out
 }

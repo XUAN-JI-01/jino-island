@@ -102,7 +102,7 @@ impl App {
                 format!("内置接收器名单 · {count} 组硬件 ID"),
                 |ui| {
                     ui.weak(format!(
-                        "识别表 v{}。电量以设备实际报告为准。",
+                        "基础表 v{}，名单随软件更新。电量以设备上报为准。",
                         package.version()
                     ));
                     egui::ScrollArea::vertical()
@@ -114,7 +114,7 @@ impl App {
                             {
                                 ui.horizontal(|ui| {
                                     ui.monospace(format!("{vendor:04X}:{product:04X}"));
-                                    ui.label(label);
+                                    ui.add(egui::Label::new(label).truncate()).on_hover_text(label);
                                 });
                             }
                         });

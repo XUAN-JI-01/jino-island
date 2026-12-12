@@ -154,8 +154,21 @@ pub(crate) struct Alert {
     pub bluetooth: Option<(crate::bt::DeviceKind, WirelessEvent)>,
     pub wireless_id:Option<String>,
     pub last_wireless_battery: Option<u8>,
+    pub awaiting_power: bool,
 }
 impl Alert {
+    /// Helpers may refine a USB parent into one or several receiver members.
+    /// Only a single member can safely supply a parent notification's reading.
+    pub(super) fn wireless_device<'a>(&self, devices: &'a [crate::bt::Device]) -> Option<&'a crate::bt::Device> {
+        let id = self.wireless_id.as_deref()?;
+        if let Some(d) = devices.iter().find(|d| d.id == id) {
+            return Some(d);
+        }
+        if !id.starts_with("usb:") || id.contains('#') { return None; }
+        let mut members = devices.iter().filter(|d| d.id.split_once('#').is_some_and(|(base, _)| base == id));
+        let single = members.next()?;
+        members.next().is_none().then_some(single)
+    }
     pub(crate) fn health(&self) -> Option<HealthReminder> {
         match self.source {
             AlertSource::Internal => HealthReminder::ALL

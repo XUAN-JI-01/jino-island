@@ -27,12 +27,15 @@ impl Alert {
             meeting: None,
             unread: None,
             bluetooth: None,
-            wireless_id:None,last_wireless_battery:None,
+            wireless_id:None,last_wireless_battery:None,awaiting_power:false,
         }
     }
     fn replaces(&self, earlier: &Self) -> bool {
         if self.hud() == Some(SystemHud::Bluetooth) {
-            return false;
+            // A new link state supersedes an obsolete one for that device only.
+            return self.wireless_id.is_some() && self.wireless_id == earlier.wireless_id
+                && self.bluetooth.zip(earlier.bluetooth).is_some_and(|((_, new), (_, old))|
+                    new.disconnected() != old.disconnected());
         }
         if self.input_feedback() && earlier.input_feedback() {
             return true;
@@ -110,7 +113,7 @@ impl App {
         let mut device = device.clone();
         device.name = self.settings.dabai.wireless_name(&device.id, &device.name).to_owned();
         if !connected {
-            self.bluetooth_disconnection(&device.name, device.kind, device.battery);
+            self.bluetooth_disconnection(&device.id, &device.name, device.kind, device.battery);
             return;
         }
         if !self.settings.bluetooth_notifications {
@@ -122,13 +125,13 @@ impl App {
         }
         self.bluetooth_link_notice(device.kind, WirelessEvent::Connected, device.summary(), None,Some(&device.id));
     }
-    pub(crate) fn bluetooth_disconnection(&mut self, name: &str, device: crate::bt::DeviceKind, last_battery: Option<u8>) {
+    pub(crate) fn bluetooth_disconnection(&mut self, id: &str, name: &str, device: crate::bt::DeviceKind, last_battery: Option<u8>) {
         if self.settings.bluetooth_notifications {
             self.bluetooth_link_notice(
                 device,
                 WirelessEvent::Disconnected,
                 format!("{name} · 已断开"),
-                last_battery,None,
+                last_battery,Some(id),
             );
         }
     }
@@ -147,6 +150,9 @@ impl App {
             self.t,
         );
         notice.bluetooth = Some((device, event));
+        notice.duration = if event.disconnected() { 3.5 } else { 5.0 };
+        notice.awaiting_power = matches!(event, WirelessEvent::ReceiverInserted | WirelessEvent::Connected)
+            && id.is_some() && last_battery.is_none();
         notice.last_wireless_battery = last_battery;
         notice.wireless_id=id.map(str::to_owned);
         self.enqueue_alert(notice, false);
@@ -281,6 +287,17 @@ impl App {
         self.alerts.retain_mut(retain);
         for display in [&mut self.notice, &mut self.hud_notice] {
             display.take_if(|n| !retain(n));
+        }
+        if let Some(n) = self.notice.as_mut().filter(|n| n.awaiting_power) {
+            let age = self.t - n.at;
+            if age <= n.duration && n.wireless_device(&self.wireless_devices).is_some_and(|d| {
+                d.peer_online != Some(false) && !d.stale_at(std::time::Instant::now())
+                    && (d.battery.is_some() || crate::bluetooth_ui::charge(d, None) == Some(true))
+            }) {
+                // Extend once, without restarting the expression or pinning the HUD on each sample.
+                n.duration = n.duration.max(age + 3.5);
+                n.awaiting_power = false;
+            }
         }
         self.notice.take_if(|n| self.t > n.at + n.duration);
         if self.notice.is_none() {

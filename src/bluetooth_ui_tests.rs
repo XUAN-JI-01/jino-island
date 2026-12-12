@@ -124,7 +124,7 @@ fn capsule_desk_v302_notice_wireless_events_reach_the_native_face() {
     headset.reading.as_mut().unwrap().charging = Some(false);
     h.bt.push(headset);
     let check = |h: &mut H, expected: WirelessEvent, face| {
-        h.t += 3.0;
+        h.t += 5.1;
         h.frame(vec![]);
         let alert = h.app.notice.as_ref().unwrap();
         assert_eq!(alert.bluetooth, Some((DeviceKind::Headphones, expected)));
@@ -679,4 +679,41 @@ fn receiver_peer_power_changes_survive_unknown_samples_without_duplicate_alerts(
     for event in [crate::extras::WirelessEvent::Connected,crate::extras::WirelessEvent::Disconnected] {
         assert_eq!(h.app.history.iter().filter(|a|a.bluetooth==Some((DeviceKind::Mouse,event)) && a.wireless_id.as_deref()==Some("usb:test")).count(),1);
     }
+}
+
+#[test]
+fn cable_takes_over_only_one_idle_receiver_with_the_same_verified_model() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = H::new();
+    h.app.settings.bluetooth_notifications = true;
+    h.app.settings.visible_pages.fill(true);
+    let radio = Device { id:"usb:radio".into(), name:"英菲克 IN9 接收器".into(),
+        usb_model:Some(*b"M909"), peer_online:Some(true), kind:DeviceKind::Receiver24G,
+        receiver_icon_kind:Some(DeviceKind::Mouse), ..Default::default() };
+    let wire = Device { id:"usb:wire".into(), name:"英菲克 IN9（有线）".into(),
+        kind:DeviceKind::Mouse, usb_model:Some(*b"M909"), battery:Some(100),
+        reading:Some(BatteryReading::new(100,BatterySource::UsbCable,std::time::Instant::now(),Some(true))),
+        ..Default::default() };
+    let mut env = Env { receivers_ready:true, receivers:vec![radio], ..Default::default() };
+    h.app.sync_wireless(&env);
+    env.receivers[0].peer_online = Some(false);
+    env.receivers.push(wire.clone());
+    h.app.sync_wireless(&env);
+    assert_eq!(h.app.wireless_devices, [wire.clone()]);
+    assert!(!h.app.history.iter().any(|a|a.body.contains("已断开")));
+    for (code,peer) in [(Some(*b"M909"),Some(true)),(Some(*b"M910"),Some(false)),(None,None)] {
+        env.receivers[0].usb_model=code;
+        env.receivers[0].peer_online=peer;
+        h.app.sync_wireless(&env);
+        assert_eq!(h.app.wireless_devices.len(),2);
+    }
+    env.receivers[0].usb_model=Some(*b"M909");
+    env.receivers[0].peer_online=Some(false);
+    env.receivers.push(Device { id:"usb:wire2".into(), ..wire });
+    h.app.sync_wireless(&env);
+    assert_eq!(h.app.wireless_devices.len(),3);
+    env.receivers.truncate(1);
+    env.receivers[0].peer_online=Some(true);
+    h.app.sync_wireless(&env);
+    assert_eq!(h.app.wireless_devices,env.receivers);
 }

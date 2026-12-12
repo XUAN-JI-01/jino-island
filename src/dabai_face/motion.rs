@@ -9,6 +9,8 @@ fn timing(id: usize) -> Option<(f32, f32)> {
         7 => (2.1, 1.65),
         13 => (2.8, 1.10),
         11 | 18 | 22 | 33 => (3.7, 0.85),
+        80..=83 | 88 => (3.6, 2.45),
+        25 | 27 | 29 | 43..=45 | 51 | 74 | 77 | 84 | 103 | 111 | 121 | 123 | 143 | 153 | 158 => (4.2, 1.9),
         _ => super::transition::idle_timing(id),
     })
 }
@@ -142,13 +144,92 @@ impl Lights {
                 }
                 return palette(255, if t < 0.36 { 84 } else { 113 }, 84);
             }
-            11 | 18 | 22 | 33
-                if cell > b'1' && t < 0.85 && (x + 2 * y) % 7 == (t * 10.) as usize % 7 =>
-            {
-                return off
+            11 | 18 | 22 | 33 if cell > b'1' && t < 0.85 => {
+                // Keep the silhouette solid while the coloured accents brighten.
+                let beat = (std::f32::consts::PI * t / 0.85).sin().powi(2);
+                return crate::paint::mix(base, palette(255, 244, 205), 0.54 * beat);
             }
             _ => {}
         }
         base
+    }
+}
+
+/// Animate the object on the same fixed grid. Changes here are confined to
+/// accessory cells, so blinking can't erase a symbol or move the whole face.
+pub(super) fn accessories(frame: &mut super::transition::Frame, id: usize, time: f64, dark: bool) {
+    let Some((period, active)) = timing(id) else { return };
+    let phase = time.rem_euclid(f64::from(period)) as f32;
+    if phase >= active { return; }
+    let t = phase / active;
+    let clear = Color32::TRANSPARENT;
+    let sky = if dark { Color32::from_rgb(70,109,123) } else { Color32::from_rgb(141,218,247) };
+    let light = if dark { Color32::from_rgb(120,110,91) } else { Color32::from_rgb(255,241,175) };
+    match id {
+        80 | 81 | 83 | 88 => {
+            // Drizzle falls in drops, heavy rain slants, flakes drift, hail bounces.
+            frame[7*15..].fill(clear);
+            let tick = (phase * match id { 80=>5.,81=>9.,83=>3.,_=>6. }) as usize;
+            for (k, x) in [2, 5, 8, 12].into_iter().enumerate() {
+                let row = (tick + k*2) % 4;
+                match id {
+                    80 if row < 3 => frame[(7+row)*15+x]=sky,
+                    81 => {
+                        for dy in 0..3 {
+                            if (dy+4-row)%4 < 2 {frame[(7+dy)*15 + x+1-dy/2]=sky;}
+                        }
+                    }
+                    83 => {
+                        let y=7+row.min(2);
+                        let x=x+usize::from((tick+k)%4<2);
+                        frame[y*15+x]=sky;
+                        if row==1 {
+                            for offset in [1,15] { frame[y*15+x-offset]=sky; frame[y*15+x+offset]=sky; }
+                        }
+                    }
+                    88 => {
+                        let y=7+[0,1,2,1][row];
+                        frame[y*15+x]=sky;
+                        frame[y*15+x+1]=sky;
+                    }
+                    _=>{}
+                }
+            }
+        }
+        82 => {
+            let flash=(0.22..0.31).contains(&t) || (0.36..0.41).contains(&t);
+            if flash {
+                for p in &mut frame[5*15..] {
+                    if p.a()!=0 && *p!=sky { *p=light; }
+                }
+            }
+        }
+        84 => {
+            for (y, delta) in [(0,1), (6,14), (8,1)] {
+                frame[y*15..(y+1)*15].rotate_right((delta*(t*5.) as usize)%15);
+            }
+        }
+        25 | 27 | 29 | 43..=45 | 51 | 74 | 77 | 103 | 111 | 121 | 123 | 143 | 153 | 158 => {
+            let white=if dark { Color32::from_gray(32) } else { Color32::WHITE };
+            for (i,c) in frame.iter_mut().enumerate() {
+                if *c==white || c.a()==0 { continue; }
+                let (x,y)=((i%15) as f32,(i/15) as f32);
+                let wave = match id {
+                    27 => 1.-((x-18.*t).abs()/3.).min(1.),
+                    29 | 51 | 111 => 1.-((y-10.+13.*t).abs()/2.8).min(1.),
+                    43..=45 => 1.-((x-7.-10.*(t*2.).fract()).abs()/2.).min(1.),
+                    103 | 153 => {
+                        let a=(y-4.).atan2(x-6.)/std::f32::consts::TAU;
+                        1.-(7.*((a-t+0.5).rem_euclid(1.)-0.5).abs()).min(1.)
+                    }
+                    121 => 1.-((y-10.*t).abs()/2.).min(1.),
+                    158 => 1.-((y-9.+t*6.).abs()/2.).min(1.),
+                    74 => if (x<7.) == ((t*8.) as usize%2==0) { 1. } else { 0. },
+                    _ => (t*2.*std::f32::consts::PI).sin().powi(2),
+                };
+                *c=crate::paint::mix(*c,light,wave*0.74);
+            }
+        }
+        _=>{}
     }
 }

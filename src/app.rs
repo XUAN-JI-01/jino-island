@@ -1334,7 +1334,9 @@ impl App {
         false
     }
     pub(crate) fn pet_enabled(&self)->bool {self.settings.pet && !self.effective_minimal() && !self.side()}
-    pub(crate) fn pet_space(&self)->f32 {if self.settings.pet && !self.effective_minimal(){44.0}else{0.0}}
+    /// Leave room for the round end cap beside the 15-column face.
+    pub(crate) fn pet_space(&self)->f32 {if self.settings.pet && !self.effective_minimal(){50.0}else{0.0}}
+    fn notice_pet_center(&self) -> f32 { (self.pet_space() - 22.).max(0.) }
     fn base_size(&self) -> (f32, f32) {
         if !self.open && self.dabai.peek.is_some(){return crate::desk_ui::MESSAGE_BANNER;}
         if !self.compact_notices()&&!self.open {
@@ -1794,7 +1796,7 @@ impl App {
             // belongs in the same leading slot as on the top and bottom docks.
             let face = base.shifted(panel.left()-origin.x, panel.center().y-origin.y-15.5).faded(self.hud_alpha);
             self.pet.dabai_face = self.face_index();
-            self.pet.draw(&face, self.pet_space()/2.0, self.t, palette);
+            self.pet.draw(&face, self.notice_pet_center(), self.t, palette);
         } else if pet_alpha>0.004 && !minimal_pill && self.dabai.peek.is_none()
             && (!self.folding_residents() || self.resident.target.x[bar::PET].is_some()) {
             let y=(h.min(self.base_size().1)-BAR_H).max(0.0)/2.0;
@@ -1803,7 +1805,7 @@ impl App {
             let face_card=base.scaled(cx-origin.x,15.0,fit).shifted(0.0,y);
             let resident_x=cx-origin.x+self.resident.position(bar::PET);
             let pet_x=if !self.compact_notices() && !self.open && self.hud_notice.is_some(){
-                lerp(resident_x,panel.left()-origin.x+self.pet_space()/2.0,self.hud_alpha)
+                lerp(resident_x,panel.left()-origin.x+self.notice_pet_center(),self.hud_alpha)
             }else{resident_x};
             if !self.open && self.notice.is_none(){
                 let tap=face_card.hit(pet_x-22.0,1.0,44.0,28.0,"dabai-pet-touch").on_hover_cursor(egui::CursorIcon::PointingHand)

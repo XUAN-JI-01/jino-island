@@ -294,9 +294,15 @@ fn receiver_popup_follows_its_own_live_battery_and_charging_ring(){
     h.app.bluetooth_link_notice(DeviceKind::Mouse,ReceiverInserted,"2.4G 鼠标接收器 · 已接入".into(),None,Some(id));
     for _ in 0..25 {h.frame(vec![]);}
     let text=|h:&H,expected:&str|h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==expected));
-    assert!(text(&h,"—"));
-    h.receivers[0].battery=Some(96);
+    assert!(!text(&h,"—"));
     let mut raster=feature_raster();
+    if let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS"){
+        shoot_feature(&mut h,&mut raster,std::path::Path::new(&dir),"receiver-pending",6,None,"2026-12-12");
+    }
+    h.t += 3.6;
+    h.frame(vec![]);
+    assert!(h.app.notice.as_ref().unwrap().awaiting_power);
+    h.receivers[0].battery=Some(96);
     for (charging,shot) in [(false,"receiver-96"),(true,"mouse-charge")] {
         h.receivers[0].reading=Some(BatteryReading::new(96,BatterySource::UsbReceiver,std::time::Instant::now(),Some(charging)));
         h.frame(vec![]);
@@ -305,5 +311,130 @@ fn receiver_popup_follows_its_own_live_battery_and_charging_ring(){
         if let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS"){
             shoot_feature(&mut h,&mut raster,std::path::Path::new(&dir),shot,6,None,"2026-12-12");
         }
+    }
+    let n = h.app.notice.as_ref().unwrap();
+    assert!(!n.awaiting_power && n.duration > 7.5 && n.duration < 8.5);
+    let until = n.at + n.duration;
+    h.t = until - 0.2;
+    h.frame(vec![]);
+    assert!(h.app.notice.is_some());
+    h.t = until + 0.1;
+    h.frame(vec![]);
+    assert!(h.app.notice.is_none());
+}
+
+#[test]
+fn device_capsule_wait_is_bounded_and_only_single_members_supply_power() {
+    use crate::bt::{Device,DeviceKind};
+    use crate::extras::WirelessEvent::{Connected,ReceiverInserted,ReceiverRemoved};
+    let _lock=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.settings.island_shape=crate::model::IslandShape::Pill;
+    h.app.settings.pet=true;
+    h.app.settings.bluetooth_notifications=true;
+    h.app.settings.bluetooth_battery_notifications=false;
+    h.app.settings.notifications=true;
+    h.app.settings.visible_pages.fill(true);
+    h.frame(vec![]);
+    let id = "usb:fixture";
+    h.app.bluetooth_link_notice(DeviceKind::Mouse,Connected,"USB 有线鼠标 · 已连接".into(),None,Some(id));
+    for _ in 0..40 {h.frame(vec![]);}
+    if let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS"){
+        shoot_feature(&mut h,&mut feature_raster(),std::path::Path::new(&dir),"wired-pending",8,None,"2026-12-12");
+    }
+    assert!(h.app.notice.is_some());
+    h.t += 5.1;
+    h.frame(vec![]);
+    assert!(h.app.notice.is_none());
+    h.app.bluetooth_link_notice(DeviceKind::Receiver24G,ReceiverInserted,"接收器 · 已接入".into(),None,Some(id));
+    h.frame(vec![]);
+    h.receivers.push(Device{id:format!("{id}#mouse"),battery:Some(0),kind:DeviceKind::Receiver24G,..Default::default()});
+    h.receivers.push(Device{id:format!("{id}#keyboard"),battery:Some(72),kind:DeviceKind::Receiver24G,..Default::default()});
+    h.frame(vec![]);
+    assert!(h.app.notice.as_ref().unwrap().awaiting_power);
+    h.receivers.pop();
+    h.frame(vec![]);
+    assert!(!h.app.notice.as_ref().unwrap().awaiting_power);
+    h.app.bluetooth_link_notice(DeviceKind::Mouse,ReceiverRemoved,"接收器 · 已拔出".into(),Some(0),Some(id));
+    h.frame(vec![]);
+    assert_eq!(h.app.notice.as_ref().unwrap().bluetooth,Some((DeviceKind::Mouse,ReceiverRemoved)));
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "read-only local USB inventory and device page"]
+fn live_receiver_card_capture() {
+    use std::time::{Duration, Instant};
+    let _lock=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.settings.skin=crate::model::Skin::Classic;
+    h.app.settings.pet=true;
+    h.app.settings.minimal=false;
+    h.app.settings.notifications=true;
+    h.app.settings.island_shape=crate::model::IslandShape::Pill;
+    h.app.settings.pet=true;
+    h.app.settings.bluetooth_notifications=true;
+    h.app.settings.bluetooth_battery_notifications=false;
+    h.app.settings.visible_pages.fill(true);
+    let start = Instant::now();
+    let service=crate::bt::spawn_receivers(crate::bt::compat::Store::shipped(),||{});
+    let mut raster=feature_raster();
+    let dest=std::env::var_os("JINO_STATUS_SHOTS").unwrap();
+    let dir=std::path::Path::new(&dest);
+    std::fs::create_dir_all(dir).unwrap();
+    while start.elapsed()<Duration::from_secs(4) {
+        if let Ok(rows)=service.rx.recv_timeout(Duration::from_millis(150)) {
+            eprintln!("USB at {:?}: {:?}",start.elapsed(),rows.iter().map(|d|(&d.name,d.usb_model,d.peer_online,d.battery,crate::bluetooth_ui::charge(d,None))).collect::<Vec<_>>());
+            h.receivers=rows;
+        }
+    }
+    h.frame(vec![]);
+    eprintln!("Visible UI rows: {:?}",h.app.wireless_devices.iter().map(|d|&d.name).collect::<Vec<_>>());
+    if let Some(d)=h.app.wireless_devices.iter().find(|d|d.icon_kind()==crate::bt::DeviceKind::Mouse).cloned(){
+        h.app.bluetooth_link_notice(d.icon_kind(),crate::extras::WirelessEvent::Connected,format!("{} · 已连接",d.name),None,Some(&d.id));
+        shoot_feature(&mut h,&mut raster,dir,"live-mouse",44,None,"2026-12-12");
+    }
+    h.app.show_page(crate::app::BLUETOOTH_PAGE);
+    h.app.forced_open_until = h.t + 5.;
+    shoot_feature(&mut h,&mut raster,dir,"live-card",90,None,"2026-12-12");
+    for frame in 0..144 {
+        shoot_feature(&mut h,&mut raster,dir,&format!("live-charge-{frame:03}"),1,None,"2026-12-12");
+    }
+}
+
+#[test]
+fn device_rings_share_one_geometry_for_usb_charging_and_full() {
+    use crate::bt::{Device,DeviceKind,BatteryReading,BatterySource};
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.settings.skin=crate::model::Skin::Classic;
+    h.app.settings.island_shape=crate::model::IslandShape::Pill;
+    h.app.settings.visible_pages.fill(true);
+    h.app.settings.bluetooth_notifications=false;
+    h.app.settings.bluetooth_battery_notifications=false;
+    h.receivers.push(Device {id:"usb:keyboard".into(),name:"XS98T".into(),kind:DeviceKind::Keyboard,..Default::default()});
+    for (id, name, code, charging) in [
+        ("usb:wired","英菲克 IN9（有线）",*b"M909",true),
+        ("usb:other","英菲克 A9 接收器",*b"M900",false)
+    ] {
+        let source=if charging { BatterySource::UsbCable } else { BatterySource::UsbReceiver };
+        h.receivers.push(Device { id:id.into(), name:name.into(), usb_model:Some(code),
+            kind:if charging { DeviceKind::Mouse } else { DeviceKind::Receiver24G },
+            receiver_icon_kind:Some(DeviceKind::Mouse), battery:Some(100),
+            reading:Some(BatteryReading::new(100,source,std::time::Instant::now(),Some(charging))),
+            ..Default::default() });
+    }
+    h.app.show_page(crate::app::BLUETOOTH_PAGE);
+    h.hover(H::local(208.,171.),1.6);
+    for label in ["已连接","充电中","100%","英菲克 IN9","英菲克 A9"] {
+        assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==label)), "{label}");
+    }
+    let rings=h.shapes.iter().filter_map(|s| match &s.shape {
+        egui::Shape::Path(p) if p.points.len()>=80 && p.stroke.width==4. => Some(p),
+        _=>None,
+    }).collect::<Vec<_>>();
+    assert!(rings.len()>=3);
+    if let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS"){
+        shoot_feature(&mut h,&mut feature_raster(),std::path::Path::new(&dir),"device-rings",12,None,"2026-12-12");
     }
 }

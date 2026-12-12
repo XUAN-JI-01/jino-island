@@ -183,7 +183,7 @@ impl App {
         self.order_resident_layout(&mut row);
         self.fold_horizontal(ctx, &mut row);
         if !self.open && !self.compact_notices() && self.pet_enabled() {
-            if let Some(alert) = &self.notice { row.x[bar::PET] = Some(22. - 0.5 * (self.notice_size(alert).0 + self.pet_space())); }
+            if let Some(alert) = &self.notice { row.x[bar::PET] = Some(self.notice_pet_center() - 0.5 * (self.notice_size(alert).0 + self.pet_space())); }
         }
         // The rotating lane already accounts for its widest occupant. Centering again
         // on the currently painted glyphs would shift fixed items on every turn.

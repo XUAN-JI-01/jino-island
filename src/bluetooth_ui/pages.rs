@@ -156,7 +156,7 @@ impl App {
                 tile.number.1,
                 H::Center,
             );
-            let fitted = captions.fit(self.settings.dabai.wireless_name(&d.id, &d.name), tile.name.1, W::Regular, cell - 2.);
+            let fitted = captions.fit(self.settings.dabai.wireless_name(&d.id, d.compact_name()), tile.name.1, W::Regular, cell - 2.);
             captions.centered_text(
                 center,
                 tile.name.0 + rise,
@@ -248,7 +248,7 @@ impl App {
         if d.kind == DeviceKind::Receiver24G && d.reading.is_none() {
             meter.linked = true;
             meter.value(c, x, 101., 26., H::Left);
-            if charge(d,meter.fx)==Some(true) { c.text(x,125.,crate::tr!("充电中","Charging"),10.5,W::Semibold,theme::GREEN,H::Left); }
+            if d.icon_kind()!=DeviceKind::Mouse && charge(d,meter.fx)==Some(true) { c.text(x,125.,crate::tr!("充电中","Charging"),10.5,W::Semibold,theme::GREEN,H::Left); }
             c.text(
                 x,
                 140.,
@@ -310,7 +310,7 @@ impl App {
         } else {
             meter.value(c, x, 101., if meter.linked { 26. } else { 34. }, H::Left);
             match charge(d, meter.fx) {
-                Some(true) => {
+                Some(true) if d.icon_kind()!=DeviceKind::Mouse => {
                     marker += 10.
                         + c.text(
                             marker,

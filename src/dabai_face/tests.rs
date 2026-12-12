@@ -176,6 +176,7 @@ fn neutral_eyes_have_two_columns_of_five_separate_square_leds_at_each_dpi() {
                     .find(|&(x,y)|lit(x,y)).expect("left eye must be visible");
                 let cols=runs((0..w).map(|i|lit(i,y)));
                 let rows=runs((0..h).map(|i|lit(x,i)));
+                if size==vec2(47.,28.) && ppp==1. { assert_eq!(rows,[2;5]); }
                 assert_eq!(cols.len(),4,"two separate columns in each eye at {size:?} × {ppp}");
                 assert_eq!(rows.len(),5,"five separated rows at {size:?} × {ppp}");
                 assert!(cols.iter().chain(&rows).all(|width|*width==rows[0]));
@@ -315,5 +316,24 @@ fn gallery_motion_sheet() {
             }
         }
         img.save(dir.join(format!("{from}-{to}.png"))).unwrap();
+    }
+}
+
+#[test]
+fn every_face_retains_two_visible_eyes_during_gaze_and_blinks() {
+    let mut unique=std::collections::HashSet::new();
+    for id in GALLERY {
+        let index=atlas::PATTERN_IDS[id];
+        assert!(unique.insert(atlas::PATTERNS[index]), "{}", NAMES[id]);
+        for gaze in [Vec2::ZERO,vec2(-1.,0.8),vec2(1.,-1.),vec2(0.,1.),vec2(-1.,0.)] {
+            for lid in [0.,0.45,0.75,1.] {
+                let pose=CellPose::new(id,gaze,[lid,lid],0.,0.);
+                for [l,t,r,b] in pose.eyes {
+                    let count=(t..=b).flat_map(|y| (l..=r).map(move |x|(x,y)))
+                        .filter(|&(x,y)|pose.pixel(x as usize,y as usize,false)==Color32::WHITE).count();
+                    assert!(count>0, "{} {gaze:?} lid {lid}",NAMES[id]);
+                }
+            }
+        }
     }
 }

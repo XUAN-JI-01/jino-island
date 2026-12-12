@@ -481,7 +481,8 @@ pub(super) fn run(
         if !scan.publish(now, &mut last, &tx, &wake) {
             break;
         }
-        if events.recv_timeout(Duration::from_millis(200)).is_ok() {
+        let tick = if scan.native.acquiring() { 50 } else { 200 };
+        if events.recv_timeout(Duration::from_millis(tick)).is_ok() {
             next = Instant::now();
         }
     }

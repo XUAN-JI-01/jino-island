@@ -128,6 +128,7 @@ struct CellPose {
     eyes: [[u8;4];2],
     gaze: Vec2,
     trailing: [Option<(usize,usize)>;2],
+    stretch: [bool;2],
     lids: [f32;2],
     peek: f32,
 }
@@ -139,6 +140,9 @@ impl CellPose {
         let eyes=eye_regions::EYES[index];
         let pattern=&atlas::PATTERNS[index];
         let gaze=gaze.clamp(Vec2::splat(-1.),Vec2::splat(1.));
+        let stretch = eyes.map(|[l,t,r,b]| b-t>=2 && r-l<=2 &&
+            pattern[t as usize..=b as usize].iter()
+                .all(|row| row[l as usize..=r as usize].iter().all(|&p|p==b'1')));
         let trailing=eyes.map(|[l,t,r,b]|{
             if gaze.length_sq()<0.35{return None;}
             let mut best=None;let mut score=f32::INFINITY;let mut lit=0;
@@ -148,9 +152,9 @@ impl CellPose {
                 let projection=x as f32*gaze.x+y as f32*gaze.y;
                 if projection<score {score=projection;best=Some((x,y));}
             }}
-            best.filter(|_|lit>=2)
+            best.filter(|_|lit>=3)
         });
-        Self {pattern,eyes,gaze,trailing,
+        Self {pattern,eyes,gaze,trailing,stretch,
             lids:blink.map(|b| b+squeeze*(1.-b)), peek:if id==14 {peek}else{0.}}
     }
 
@@ -175,17 +179,27 @@ impl CellPose {
             // highlight may light an empty cell inside a hollow eye.
             let toward=local.dot(self.gaze);
             let mut on=lit;
-            if self.gaze.length_sq()>0.16 && bottom>top {
+            // Preserve small arches, crosses and half-lids. They have no spare
+            // row for a gaze cutout, so a blink reshapes their whole contour.
+            if self.gaze.length_sq()>0.16 && self.stretch[i] {
                 // Keep the eye anchored. Extend a leading inside corner and
                 // trim one trailing section using whole, opaque LEDs.
                 if lit && toward < -0.46 && (local.y<0.15 || right-left>2) {on=false;}
                 if !lit && toward>0.58 && (local.y.abs()<0.8 || bottom-top<=2){on=true;}
             }
-            if self.trailing[i]==Some((usize::from(x),usize::from(y))){on=false;}
+            if self.trailing[i]==Some((usize::from(x),usize::from(y))){
+                // A small curved lid gains a neighbouring cell on the leading
+                // side instead of losing its two end points.
+                on=false;
+            }
+            if !lit && !self.stretch[i] && self.trailing[i].is_some() && bottom > top && toward>0.85
+                && (x==left || x==right) && y==top {on=true;}
             let lid=self.lids[i].clamp(0.,1.);
             let height=f32::from(bottom-top);
             if height<=1. {
-                if lid>0.52 && x==left && (y==top || bottom==top){on=false;}
+                if lid>0.5 {
+                    on = y==bottom && (lid>0.82 || x>left);
+                }
                 if self.peek>0.55 && y==top && x==right {on=true;}
             } else if lid>0. {
                 let seam=(f32::from(top)+height*0.60).round();
@@ -212,7 +226,11 @@ impl MatrixPose {
             let id=if t==0. {self.from}else{self.to};
             let p=pose(id);
             let lights=Lights::new(id,self.time);
-            return std::array::from_fn(|i| lights.pixel(&p,i%15,i/15,dark));
+            let mut frame = std::array::from_fn(|i| lights.pixel(&p,i%15,i/15,dark));
+            if let Some(time) = self.time {
+                motion::accessories(&mut frame, id, time, dark);
+            }
+            return frame;
         }
         transition::frame(&pose(self.from),&Lights::new(self.from,self.time),
             &pose(self.to),&Lights::new(self.to,self.time),t,dark)
@@ -223,16 +241,27 @@ impl MatrixPose {
         let pitch=(2.5*unit*ppp*ENLARGEMENT).round().max(1.).min(space.x/15.).min(space.y/10.);
         let pitch=if pitch>=1. {pitch.floor()}else{pitch};
         if pitch<=0. {return;}
-        // Whole physical pixels, with the smallest available unlit seam.
-        let side=(pitch-1.).max(1.).min(pitch);
-        let origin=bounds.center()*ppp-vec2(7.*pitch+0.5*side,4.5*pitch+0.5*side);
+        // At 100% DPI the 47 × 28 slot narrowly misses a regular 3 px pitch.
+        // Keep the centres fixed between frames, sharing seams near the rim
+        // rather than reducing the entire face to 1 px dots.
+        const SMALL_X: [u8;15] = [0,2,5,8,11,14,16,19,22,24,27,30,33,36,38];
+        const SMALL_Y: [u8;10] = [0,2,5,8,11,14,17,20,22,24];
+        let small = pitch == 2. && space.x >= 41. && space.y >= 27.;
+        let side = if small { 2. } else { (pitch-1.).max(1.).min(pitch) };
+        let half = if small { vec2(20.,13.) } else { vec2(7.*pitch+0.5*side,4.5*pitch+0.5*side) };
+        let origin=bounds.center()*ppp-half;
         let frame=self.colors(dark);
         for row in 0..10 {
             for col in 0..15 {
                 let color=frame[row*15+col];
                 if color.a()==0 {continue;}
-                let x=(origin.x+col as f32*pitch).round()/ppp;
-                let y=(origin.y+row as f32*pitch).round()/ppp;
+                let offset = if small {
+                    vec2(f32::from(SMALL_X[col]), f32::from(SMALL_Y[row]))
+                } else {
+                    vec2(col as f32, row as f32)*pitch
+                };
+                let x=(origin.x+offset.x).round()/ppp;
+                let y=(origin.y+offset.y).round()/ppp;
                 let dot=Rect::from_min_size(Pos2::new(x,y),Vec2::splat(side/ppp)).intersect(bounds);
                 if dot.is_positive(){emit(dot,color);}
 

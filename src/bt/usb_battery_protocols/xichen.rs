@@ -11,7 +11,7 @@ pub(in crate::bt) fn wired_model(model: &str) -> bool {
 pub(in crate::bt) fn interface_model(model: &str) -> bool {
     wired_model(model) || matches!(model, "VID_248A&PID_5C2F" | "VID_249A&PID_5C2F")
 }
-type Status = (&'static str, Option<Reading>, Option<bool>);
+type Status = (&'static str, Option<Reading>, Option<bool>, [u8; 4]);
 fn decode(data: &[u8], wired: bool) -> Option<Status> {
     let f = data.strip_prefix(&[0]).unwrap_or(data);
     if f.len() != 32 || f[..4] != [16, 0, 1, 11] || byte_sum(&f[4..31]) != f[31] {
@@ -37,7 +37,7 @@ fn decode(data: &[u8], wired: bool) -> Option<Status> {
         };
         Some((f[13], charging))
     };
-    Some((name, power, if wired {None} else {match f[14] {0=>Some(false),1=>Some(true),_=>None}}))
+    Some((name, power, if wired {None} else {match f[14] {0=>Some(false),1=>Some(true),_=>None}}, f[4..8].try_into().ok()?))
 }
 pub(in crate::bt) fn sample(id: &str) -> Option<Status> {
     let model = id.split('\\').nth(1)?;
@@ -74,25 +74,29 @@ pub(in crate::bt) fn listen(id:&str,live:&std::sync::atomic::AtomicBool,mut emit
     let mut label=None;
     let mut next=Instant::now();
     let mut missed=0;
+    let mut warmup = 2;
     while live.load(Ordering::Acquire){
         if Instant::now()>=next{
             let stop=deadline(650);
             if !dev.write(&[0,16],stop){return;}
-            next=Instant::now()+Duration::from_secs(8);
+            // A newly enumerated receiver may still report its pre-switch state.
+            let interval = match warmup { 2 => 650, 1 => 1400, _ => 8000 };
+            warmup = (warmup - 1).max(0);
+            next = Instant::now() + Duration::from_millis(interval);
             missed+=1;
             if missed>3{return;}
         }
-        let stop=deadline(600);
+        let stop=deadline(600).min(next);
         let Some(raw)=dev.read(stop)else{
             // A removed HID handle can fail immediately. Allow the owner to cancel.
             if Instant::now()+Duration::from_millis(100)<stop{return;}
             continue;
         };
         if let Some(status)=decode(&raw,false){
-            label=Some(status.0);missed=0;
+            label=Some((status.0,status.3));missed=0;
             if !emit(status){return;}
-        }else if let (Some(name),Some((on,reading)))=(label,announcement(&raw)){
-            if !emit((name,reading,Some(on))){return;}
+        }else if let (Some((name,model)),Some((on,reading)))=(label,announcement(&raw)){
+            if !emit((name,reading,Some(on),model)){return;}
         }
     }
 }

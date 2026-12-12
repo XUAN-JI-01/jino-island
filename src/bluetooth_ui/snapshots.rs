@@ -14,6 +14,23 @@ impl ConnectedDevice {
         self.id == d.id && self.name == d.name && self.kind == d.kind
     }
 }
+/// Keep physical USB links intact for hotplug, but don't count an idle
+/// transceiver as a second mouse. Never collapse two live peers, two ports
+/// of the same type, or a pair identified only by a product/display name.
+fn cable_for<'a>(radio: &Device, devices: &'a [Device]) -> Option<&'a Device> {
+    let model = radio.usb_model?;
+    if radio.kind != DeviceKind::Receiver24G || radio.icon_kind() != DeviceKind::Mouse
+        || radio.peer_online == Some(true) || radio.id.contains('#') {
+        return None;
+    }
+    let mut cable = None;
+    for d in devices.iter().filter(|d| d.connected && d.usb_model == Some(model) && d.id != radio.id) {
+        if d.kind != DeviceKind::Mouse || cable.is_some() { return None; }
+        cable = Some(d);
+    }
+    cable
+}
+
 impl App {
     fn sync_receiver_links(&mut self, devices: &[Device]) {
         use crate::extras::WirelessEvent::{Connected, Disconnected, ReceiverInserted, ReceiverRemoved};
@@ -93,6 +110,8 @@ impl App {
             if let Some(previous)=self.radio_peers.get_mut(&d.id) {
                 if *previous==online {continue;}
                 *previous=online;
+                // Switching to a cable is not a wireless power-off.
+                if !online && cable_for(d, devices).is_some() { continue; }
                 let event=if online {Connected}else{Disconnected};
                 let system=d.name.trim_end_matches("接收器").trim_end();
                 let label=self.settings.dabai.wireless_name(&d.id,system);
@@ -112,13 +131,11 @@ impl App {
             &[]
         };
         let devices = &env.bt;
-        let changed = !self
-            .wireless_devices
-            .iter()
-            .eq(devices.iter().chain(receivers));
+        let visible = receivers.iter().filter(|d| cable_for(d, receivers).is_none());
+        let changed = !self.wireless_devices.iter().eq(devices.iter().chain(visible.clone()));
         if changed {
             self.wireless_devices.clone_from(devices);
-            self.wireless_devices.extend_from_slice(receivers);
+            self.wireless_devices.extend(visible.cloned());
             let all = std::mem::take(&mut self.wireless_devices);
             self.track_wireless_changes(&all);
             self.wireless_devices = all;
@@ -180,7 +197,7 @@ impl App {
             }
             for s in previous.iter().filter(|s| !paired().any(|d| d.id == s.id)) {
                 let name = self.settings.dabai.wireless_name(&s.id, &s.name).to_owned();
-                self.bluetooth_disconnection(&name, s.kind, s.battery);
+                self.bluetooth_disconnection(&s.id, &name, s.kind, s.battery);
             }
         }
         previous.clear();

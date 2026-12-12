@@ -111,6 +111,8 @@ pub struct Device {
     pub battery: Option<u8>,
     pub reading: Option<BatteryReading>,
     pub(crate) peer_online: Option<bool>,
+    /// Product code from a validated status frame, never from an editable alias.
+    pub(crate) usb_model: Option<[u8; 4]>,
     pub charging_only: Option<(bool, Instant)>,
     pub(crate) receiver_icon_kind: Option<DeviceKind>,
     pub airpods_supported: bool,
@@ -126,6 +128,7 @@ impl Default for Device {
             battery: None,
             reading: None,
             peer_online:None,
+            usb_model: None,
             charging_only: None,
             receiver_icon_kind: None,
             airpods_supported: false,
@@ -137,6 +140,15 @@ pub(crate) fn nearlink(name:&str)->bool{
     name.contains("星闪") || name.to_ascii_lowercase().contains("nearlink")
 }
 impl Device {
+    /// Keep the transport suffix in settings and details, not in a narrow caption.
+    pub(crate) fn compact_name(&self) -> &str {
+        if self.usb_model.is_some() {
+            if let Some(model) = self.name.strip_suffix("（有线）").or_else(|| self.name.strip_suffix(" 接收器")) {
+                return model.trim_end();
+            }
+        }
+        &self.name
+    }
     pub(crate) fn connection_label(&self)->&'static str {
         if self.id.starts_with("usb:") {
             if self.kind==DeviceKind::Receiver24G {

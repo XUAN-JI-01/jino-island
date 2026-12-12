@@ -186,6 +186,7 @@ impl App {
         d.connected
             && d.battery.is_none()
             && (d.kind == DeviceKind::Receiver24G
+                || (d.kind == DeviceKind::Keyboard && d.id.starts_with("usb:"))
                 || self
                     .wireless_seen_at
                     .get(&d.id)
@@ -249,6 +250,7 @@ impl App {
                             page: BLUETOOTH_PAGE,
                             at: self.t,
                             duration: 2.6,
+                            awaiting_power: false,
                             wireless_id:Some(d.id.clone()),last_wireless_battery:None,
                             bluetooth: Some((d.icon_kind(), e)),
                             meeting: None,

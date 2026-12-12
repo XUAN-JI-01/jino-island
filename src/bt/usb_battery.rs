@@ -48,7 +48,7 @@ struct Completion {
     id: Arc<str>,
     generation: u64,
     value: Option<BatteryReading>,
-    label: Option<&'static str>,
+    label: Option<(&'static str, [u8; 4])>,
 }
 struct DeviceSlot {
     listening:Arc<std::sync::atomic::AtomicBool>,
@@ -56,10 +56,11 @@ struct DeviceSlot {
     protocol: BatteryProtocol,
     generation: u64,
     seen: bool,
+    initial_retries: u8,
     pending: bool,
     next: Instant,
     value: Option<BatteryReading>,
-    label: Option<&'static str>,
+    label: Option<(&'static str, [u8; 4])>,
 }
 impl DeviceSlot {
     fn new(protocol: BatteryProtocol, generation: u64, now: Instant) -> Self {
@@ -68,6 +69,7 @@ impl DeviceSlot {
             protocol,
             generation,
             seen: true,
+            initial_retries: 0,
             pending: false,
             next: now,
             value: None,
@@ -147,6 +149,10 @@ impl Poller {
         self.entries.retain(|_, s| s.seen);
     }
 
+    pub(super) fn acquiring(&self) -> bool {
+        self.entries.values().any(|s| s.initial_retries < 2 && s.pending)
+    }
+
     pub(super) fn target_ids(&self) -> impl Iterator<Item = &str> {
         self.entries.keys().map(|s| s.as_str())
     }
@@ -166,12 +172,18 @@ impl Poller {
             }
             slot.pending = result.listening;
             slot.peer=result.peer.or(slot.peer);
-            slot.next = now
-                + if result.value.is_some() {
-                    REFRESH
-                } else {
-                    RETRY
-                };
+            // Parent PnP arrival can precede the vendor HID collection. Limit
+            // fast retries to initial acquisition for this connection generation.
+            let delay = if result.value.is_some() || result.listening {
+                slot.initial_retries = 2;
+                REFRESH
+            } else if slot.initial_retries < 2 {
+                slot.initial_retries += 1;
+                Duration::from_millis(if slot.initial_retries == 1 { 250 } else { 800 })
+            } else {
+                RETRY
+            };
+            slot.next = now + delay;
             slot.label = result.label.or(slot.label);
             slot.value = result.value;
         }
@@ -203,7 +215,8 @@ impl Poller {
             };
             item.peer_online=slot.peer;
             if item.peer_online==Some(false){item.battery=None;item.reading=None;item.charging_only=None;}
-            if let Some(name) = slot.label.filter(|n| *n != item.name) {
+            item.usb_model = slot.label.map(|(_, model)| model);
+            if let Some((name, _)) = slot.label.filter(|(n, _)| *n != item.name) {
                 item.name = name.to_owned();
             }
             if slot.pending || now < slot.next || blocked(&item.id) {
@@ -225,9 +238,9 @@ impl Poller {
                         .nth(1)
                         .is_some_and(usb_battery_protocols::xichen::wired_model);
                     if !wired && protocol==BatteryProtocol::Mouse(super::compat::MouseReader::XichenInfo) {
-                        usb_battery_protocols::xichen::listen(&owner.id,&live,|(label,power,peer)|{
+                        usb_battery_protocols::xichen::listen(&owner.id,&live,|(label,power,peer,model)|{
                             let value=power.map(|(p,c)|BatteryReading::new(p,BatterySource::UsbReceiver,Instant::now(),c));
-                            send.send(Completion{id:owner.id.clone(),generation,label:Some(label),value,peer,listening:true}).is_ok()
+                            send.send(Completion{id:owner.id.clone(),generation,label:Some((label,model)),value,peer,listening:true}).is_ok()
                         });
                         let _=send.send(Completion{id:owner.id.clone(),generation,label:None,value:None,peer:None,listening:false});
                         return;
@@ -237,7 +250,7 @@ impl Poller {
                             == BatteryProtocol::Mouse(super::compat::MouseReader::XichenInfo)
                         {
                             return usb_battery_protocols::xichen::sample(&owner.id)
-                                .map_or((None, None), |(label, r, _)| (Some(label), r));
+                                .map_or((None, None), |(label, r, _, model)| (Some((label, model)), r));
                         }
                         (None, read(&owner.id, protocol))
                     })
@@ -283,6 +296,24 @@ mod tests {
         assert!(Reservation::new(id).is_none());
         drop(lease);
         assert!(!is_reading(id));
+    }
+
+    #[test]
+    fn startup_retry_budget_resets_only_for_a_new_generation() {
+        let id = r"usb:USB\VID_249A&PID_5C2F\test";
+        let device = Device { id: id.into(), ..Default::default() };
+        let mut poller = Poller::new();
+        let mut now = Instant::now();
+        poller.sync(&[device], None, now, false);
+        for wait in [250, 800, 20000, 20000] {
+            poller.send.send(Completion { id:id.into(), generation:poller.entries[id].generation,
+                label:None, peer:None, listening:false, value:None }).unwrap();
+            poller.collect(now);
+            now += Duration::from_millis(wait);
+            assert_eq!(poller.entries[id].next, now);
+        }
+        poller.invalidate(id);
+        assert_eq!(poller.entries[id].initial_retries, 0);
     }
 
     #[test]
