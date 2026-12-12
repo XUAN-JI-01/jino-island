@@ -161,6 +161,8 @@ impl SwitchKeys {
 #[cfg(windows)]
 mod platform;
 #[cfg(windows)]
+pub(crate) mod actions;
+#[cfg(windows)]
 pub use platform::Shortcuts;
 #[cfg(windows)]
 pub(crate) use platform::{monitoring, switch_recent};

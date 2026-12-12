@@ -136,6 +136,7 @@ pub(super) fn toolbar(app: &mut App, ui: &mut egui::Ui, opening: bool) -> bool {
     let back_key = ctx.input_mut(|i| i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowLeft));
     let mut back = false;
     let mut enter = false;
+    let mut query_changed = false;
     let mut delta = 0isize;
     ui.horizontal(|ui| {
         let name = crate::tr!("返回", "Back");
@@ -159,7 +160,7 @@ pub(super) fn toolbar(app: &mut App, ui: &mut egui::Ui, opening: bool) -> bool {
                         .hint_text(RichText::new(placeholder).color(crate::settings_theme::Brush::SecondaryText.get(&ctx)))
                         .vertical_align(egui::Align::Center));
                     if find { edit.request_focus(); }
-                    if edit.changed() { nav.selection = 0; }
+                    if edit.changed() { nav.selection = 0; query_changed = true; }
                     if edit.has_focus() || edit.lost_focus() {
                         enter = ctx.input(|i| i.key_pressed(egui::Key::Enter));
                         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
@@ -191,6 +192,10 @@ pub(super) fn toolbar(app: &mut App, ui: &mut egui::Ui, opening: bool) -> bool {
     let searching = !nav.query.trim().is_empty();
     if searching {
         let found = matches(&nav.query, |tab| app.settings_group_visible(tab, tab));
+        if query_changed {
+            use crate::app::feedback::Action;
+            app.feedback(if found.is_empty() { Action::Empty } else { Action::Found });
+        }
         ui.add_space(8.0);
         ui.heading(crate::tr!("搜索结果", "Search results"));
         if found.is_empty() {

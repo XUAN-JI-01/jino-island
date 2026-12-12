@@ -178,6 +178,11 @@ impl Shortcuts {
             *slot = Self::start();
         })
     }
+    pub fn sync_feedback(slot: &mut Option<Self>, language: bool, actions: bool) {
+        super::actions::enable(actions);
+        Self::sync(slot, language || actions);
+        ACTIVE.store(language && slot.is_some(), Ordering::Relaxed);
+    }
     pub fn start() -> Option<Self> {
         if crate::system::screen_locked() {
             return None;
@@ -212,16 +217,20 @@ unsafe extern "system" fn filter(code: i32, message: WPARAM, param: LPARAM) -> L
         let keyboard = unsafe { &*(param.0 as *const KBDLLHOOKSTRUCT) };
         let down = matches!(message.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
         if !keyboard.flags.contains(LLKHF_INJECTED) {
+            if down {
+                let held = INTENT.with_borrow(|intent| intent.held);
+                super::actions::shortcut(keyboard.vkCode, held);
+            }
             let stroke = Stroke::classify(keyboard.vkCode);
             INTENT.with(|cell| {
                 let mut intent = cell.borrow_mut();
-                let context = match stroke {
+                let context = if !monitoring() { None } else { match stroke {
                     Stroke::Modifier(_) => Focus::query().map(Focus::context),
                     Stroke::Space if down && intent.held & super::WIN != 0 => {
                         Focus::query().map(Focus::context)
                     }
                     _ => None,
-                };
+                }};
                 intent.event(stroke, down, context, Instant::now());
                 if intent.armed.is_none() {
                     LAST_GESTURE.store(0, Ordering::Relaxed);

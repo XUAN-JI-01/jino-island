@@ -20,6 +20,9 @@ impl Default for About {
 }
 
 impl About {
+    pub(crate) fn take_feedback(&mut self) -> Option<crate::app::feedback::Action> {
+        self.updates.feedback.take()
+    }
     pub(crate) fn tick(&mut self, ctx: &egui::Context, automatic: bool) {
         self.updates.poll_with_auto(ctx, automatic);
         self.updates.dialog_ui(ctx);

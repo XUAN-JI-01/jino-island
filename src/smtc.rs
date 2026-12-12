@@ -74,6 +74,8 @@ pub struct Published {
     pub previous: bool,
     pub next: bool,
     pub rate: f64,
+    pub shuffle: Option<bool>,
+    pub repeat: Option<bool>,
 }
 #[derive(Default, Clone, Debug)]
 pub struct NowPlaying {

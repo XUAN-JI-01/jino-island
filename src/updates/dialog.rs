@@ -349,10 +349,12 @@ impl State {
             Ok(_) => {
                 self.rx = Some(rx);
                 self.cancel = Some(stop);
+                self.feedback = Some(crate::app::feedback::Action::Updating);
                 self.progress = 0.;
                 self.message.clear();
             }
             Err(_) => {
+                self.feedback = Some(crate::app::feedback::Action::UpdateFailed);
                 self.message = crate::tr!(
                     "无法启动下载，请重试。",
                     "Could not start the download. Please retry."

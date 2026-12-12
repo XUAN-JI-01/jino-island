@@ -12,6 +12,7 @@ mod attachments;
 mod navigation_state;
 mod messages;
 mod edits;
+pub(crate) mod feedback;
 mod resident_header;
 mod resident_reorder;
 mod card_shell;
@@ -1443,6 +1444,7 @@ impl App {
         self.tick_desk(&ctx, env);
         self.animate_notice();
         self.update_media(env, &ctx);
+        self.observe_faces(env, &ctx);
         self.prepare_idle_fold(&ctx, win, env);
         let resident_day = self.plan_resident_row(&ctx, env);
 
@@ -1928,6 +1930,17 @@ impl App {
         let animating = transitioning || ambient || face_pointer.blinking.get();
         let repaint_after = interval.min(face_pointer.next_blink.get()).min(strip_repaint);
         cmds.append(&mut self.pending);
+        for cmd in &cmds {
+            use feedback::Action;
+            match cmd {
+                Cmd::Copy(_) => self.feedback(Action::Copy),
+                Cmd::Media(Transport::Next) => self.feedback(Action::Next),
+                Cmd::Media(Transport::Prev) => self.feedback(Action::Previous),
+                Cmd::ShowShiftScene { occasion: ShiftOccasion::Lunch, .. } => self.react_face(60),
+                Cmd::ShowShiftScene { occasion: ShiftOccasion::OffWork, .. } => self.react_face(61),
+                _ => {}
+            }
+        }
         let next_hit=self.resident_hit_region(win,offset);
         if page_before!=self.page && self.open {
             let final_hit = if side {

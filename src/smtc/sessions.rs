@@ -122,6 +122,9 @@ fn read_session(session: &Session, cache: &mut ArtworkCache) -> Option<NowPlayin
         previous: flag(Buttons::IsPreviousEnabled),
         next: flag(Buttons::IsNextEnabled),
         rate: speed,
+        shuffle: info.as_ref().and_then(|i| i.IsShuffleActive().ok()?.Value().ok()),
+        repeat: info.as_ref().and_then(|i| i.AutoRepeatMode().ok()?.Value().ok())
+            .map(|v| v != windows::Media::MediaPlaybackAutoRepeatMode::None),
     };
     let reported = info
         .as_ref()

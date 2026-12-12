@@ -123,14 +123,14 @@ fn capsule_desk_v303_file_focus_device_and_alert_contexts() {
     h.app.drag_hot = true;
     assert_eq!(h.app.face_index(), 27);
     h.app.on_drop(vec![crate::model::config_dir().join("nonexistent-drop.txt")]);
-    assert_eq!(h.app.face_index(), 21);
+    assert_eq!(h.app.face_index(), 109);
     let path = crate::model::config_dir().join("expression-transfer.txt");
     std::fs::write(&path, "sample").unwrap();
     h.app.on_drop(vec![path.clone()]);
-    assert_eq!(h.app.face_index(), 24);
+    assert_eq!(h.app.face_index(), 108);
     h.app.dabai.reaction=None;
     h.app.on_drop(vec![path]);
-    assert_ne!(h.app.face_index(), 24, "an existing shelf entry is not a second transfer");
+    assert_ne!(h.app.face_index(), 108, "an existing shelf entry is not a second transfer");
     h.app.pomo.running = true;
     h.app.pomo.phase = crate::app::Phase::Focus;
     h.app.pomo.remaining = 59.;
@@ -139,7 +139,7 @@ fn capsule_desk_v303_file_focus_device_and_alert_contexts() {
     assert_ne!(h.app.face_index(), 28, "a short break is not a focus sprint");
     h.app.alert("专注计时", "该休息了", 1, false);
     h.frame(vec![]);
-    assert_eq!(h.app.face_index(), 22);
+    assert_eq!(h.app.face_index(), 76);
     let alert = h.app.notice.as_mut().unwrap();
     alert.title = "蓝牙设备".into();
     alert.bluetooth = Some((crate::bt::DeviceKind::Mouse, WirelessEvent::LowBattery));
@@ -436,5 +436,138 @@ fn device_rings_share_one_geometry_for_usb_charging_and_full() {
     assert!(rings.len()>=3);
     if let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS"){
         shoot_feature(&mut h,&mut feature_raster(),std::path::Path::new(&dir),"device-rings",12,None,"2026-12-12");
+    }
+}
+
+#[test]
+fn feedback_capsule_edit_cycle_suppression_and_restore() {
+    use crate::app::feedback::Action::*;
+    let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = H::new();
+    h.app.settings.pet = true;
+    h.app.settings.minimal = false;
+    h.app.settings.clipboard_history = false;
+    h.app.settings.island_lyrics = true;
+    h.media = crate::smtc::NowPlaying { title:"Track".into(), artist:"Artist".into(), playing:true,
+        duration:120., ..Default::default() };
+    for _ in 0..60 {h.frame(vec![]);}
+    assert_eq!(h.app.pet.dabai_face,13);
+    h.app.feedback(Copy);
+    h.app.feedback(Paste);
+    for _ in 0..58 {h.frame(vec![]);}
+    assert_eq!(h.app.pet.dabai_face,92);
+    for _ in 0..70 {h.frame(vec![]);}
+    assert_eq!(h.app.pet.dabai_face,94);
+    h.t += 3.;
+    h.frame(vec![]);
+    assert_eq!(h.app.pet.dabai_face,13);
+    h.app.feedback(Delete);
+    h.app.alert("系统音量", "音量 42%", 5, false);
+    h.frame(vec![]);
+    assert_eq!(h.app.pet.dabai_face,44);
+    h.screen_locked = true;
+    h.frame(vec![]);
+    assert_eq!(h.app.dabai.feedback.face(h.t),None);
+    h.app.feedback(Cut);
+    h.frame(vec![]);
+    h.screen_locked = false;
+    h.t += 5.;
+    h.frame(vec![]);
+    assert_ne!(h.app.face_index(),93);
+    assert!(h.app.clipboard.lock().items.is_empty());
+}
+
+#[test]
+fn feedback_media_switches_and_native_commands_reach_the_painted_face() {
+    use crate::app::feedback::Action::*;
+    let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = H::new();
+    h.app.settings.pet = true;
+    h.app.settings.minimal = false;
+    h.app.settings.notifications = true;
+    h.app.settings.system_hud = true;
+    h.app.settings.action_faces = true;
+    h.app.settings.island_lyrics = true;
+    h.media = crate::smtc::NowPlaying {title:"Track".into(), artist:"Artist".into(), playing:true,
+        duration:120., published:Some(crate::smtc::Published { status:true, repeat:Some(false),
+        shuffle:Some(false), ..Default::default() }), ..Default::default()};
+    for _ in 0..40 {h.frame(vec![]);}
+    h.media.playing = false;
+    h.frame(vec![]);
+    assert_eq!(h.app.pet.dabai_face,Pause as usize);
+    h.t += 3.;
+    h.frame(vec![]);
+    h.media.published.as_mut().unwrap().shuffle = Some(true);
+    h.frame(vec![]);
+    assert_eq!(h.app.pet.dabai_face,Shuffle as usize);
+    h.t += 3.;
+    h.frame(vec![]);
+    h.media.published.as_mut().unwrap().repeat = Some(true);
+    h.frame(vec![]);
+    assert_eq!(h.app.pet.dabai_face,Repeat as usize);
+    #[cfg(windows)]
+    {
+        use crate::input::actions;
+        use windows::Win32::UI::Input::KeyboardAndMouse::*;
+        actions::enable(true);
+        for (key, mods, id) in [(VK_C,4,92),(VK_X,4,93),(VK_V,4,94),(VK_Z,4,95),
+            (VK_Y,4,96),(VK_N,4,97),(VK_F2,0,98),(VK_S,4,100),(VK_DELETE,0,101),
+            (VK_F,4,103),(VK_MEDIA_NEXT_TRACK,0,124),(VK_MEDIA_PREV_TRACK,0,125)] {
+            h.t += 3.;
+            h.frame(vec![]);
+            actions::shortcut(key.0.into(), mods);
+            h.frame(vec![]);
+            assert_eq!(h.app.pet.dabai_face,id, "{}", crate::dabai_face::NAMES[id]);
+        }
+        actions::enable(false);
+        h.t += 3.;
+        h.frame(vec![]);
+        actions::shortcut(VK_C.0.into(),4);
+        h.frame(vec![]);
+        assert_ne!(h.app.pet.dabai_face,92);
+    }
+}
+
+#[test]
+fn feedback_actual_capsule_frames() {
+    let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS") else {return;};
+    let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = H::new();
+    h.app.settings.skin=crate::model::Skin::Classic;
+    h.app.settings.island_shape=crate::model::IslandShape::Pill;
+    h.app.settings.pet=true;
+    h.app.settings.minimal=false;
+    h.app.settings.clipboard_history=false;
+    let dir=std::path::Path::new(&dir);
+    std::fs::create_dir_all(dir).unwrap();
+    let mut raster = feature_raster();
+    shoot_feature(&mut h,&mut raster,dir,"edit-idle",60,None,"2026-12-12");
+    use crate::app::feedback::Action::*;
+    for (name,action) in [("copy",Copy),("paste",Paste),("cut",Cut),("delete",Delete),("undo",Undo),
+        ("redo",Redo),("save",Save),("rename",Rename),("search",Search),("next",Next),("pause",Pause),
+        ("screen",Screenshot),("camera",CameraOn),("brightness",Brighter),("unlock",Unlock)] {
+        h.app.feedback(action);
+        shoot_feature(&mut h,&mut raster,dir,&format!("edit-{name}"),85,None,"2026-12-12");
+        assert_eq!(h.app.pet.dabai_face,action as usize, "{name}");
+    }
+}
+
+#[test]
+fn feedback_privacy_transitions_distinguish_muting_from_closing() {
+    use crate::privacy_activity::{MICROPHONE, CAMERA, MUTE_KNOWN, MUTED};
+    let _lock=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.settings.pet=true;
+    h.app.settings.dabai.privacy_lights=true;
+    h.app.settings.dabai.mic_light=true;
+    h.app.settings.dabai.camera_light=true;
+    for _ in 0..45 { h.frame(vec![]); }
+    for (bits, expected) in [(MICROPHONE|MUTE_KNOWN,Some(129)),(MICROPHONE|MUTE_KNOWN|MUTED,Some(130)),
+        (0,None),(CAMERA,Some(131)),(0,Some(132))] {
+        h.t+=3.;
+        h.frame(vec![]);
+        h.app.dabai.privacy.bits.store(bits,std::sync::atomic::Ordering::Release);
+        h.frame(vec![]);
+        assert_eq!(h.app.dabai.feedback.face(h.t), expected);
     }
 }

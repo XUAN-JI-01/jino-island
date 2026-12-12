@@ -151,6 +151,7 @@ impl Shell {
             if unsafe { GetSystemPowerStatus(&mut power) }.is_err() {
                 (None, false)
             } else {
+                self.app.energy_feedback(power.SystemStatusFlag == 1);
                 (
                     (power.BatteryLifePercent != 255).then_some(power.BatteryLifePercent),
                     power.ACLineStatus == 1,
@@ -296,9 +297,11 @@ impl Shell {
     #[cfg(windows)]
     pub(crate) fn poll_system(&mut self) {
         let hud = self.app.settings.system_hud;
-        let observe_language =
-            hud && self.app.settings.input_language_hud && !daozai::system::screen_locked();
-        daozai::input::Shortcuts::sync(&mut self.input_keys, observe_language);
+        let awake = hud && !daozai::system::screen_locked();
+        let observe_language = awake && self.app.settings.input_language_hud;
+        let actions = awake && self.app.settings.action_faces && self.app.settings.notifications
+            && self.app.settings.pet && !self.hidden;
+        daozai::input::Shortcuts::sync_feedback(&mut self.input_keys, observe_language, actions);
         for event in self.system_rx.try_iter() {
             let manual = event
                 .input
@@ -308,7 +311,7 @@ impl Shell {
                 if let Some(keys) = self.input_keys.as_ref() {
                     keys.clear();
                 }
-                if hud {
+                if observe_language {
                     self.app.alert("键盘输入语言", label, 5, false);
                 }
             }
@@ -324,6 +327,7 @@ impl Shell {
                     }
                 }
             }
+            self.app.fullscreen_feedback(event.fullscreen.is_some());
             self.fullscreen = event.fullscreen;
             self.system_state = sample;
             self.system_ready = true;

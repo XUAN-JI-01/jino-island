@@ -26,7 +26,7 @@ impl App {
         let (next, text) = match self.pomo.phase {
             Phase::Rest => (Phase::Focus, crate::tr!("该专注时间了", "Time to focus")),
             Phase::Focus => {
-                self.react_face(22);
+                self.react_face(76);
                 self.pet.react(PetState::Happy);
                 (Phase::Rest, crate::tr!("该休息了", "Time for a break"))
             }

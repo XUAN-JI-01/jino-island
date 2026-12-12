@@ -17,6 +17,7 @@ impl Hooks {
             apply_style(hwnd, false, false);
             let _ = enable_alpha_composition(hwnd);
             let _ = SetWindowSubclass(hwnd, Some(subclass), SUBCLASS_ID, 0);
+            let _ = windows::Win32::System::DataExchange::AddClipboardFormatListener(hwnd);
             SetWinEventHook(
                 EVENT_SYSTEM_FOREGROUND,
                 EVENT_SYSTEM_FOREGROUND,
@@ -69,6 +70,7 @@ impl Hooks {
     fn detach(&mut self, owner: HWND) {
         self.stop_wheel(owner);
         unsafe {
+            let _ = windows::Win32::System::DataExchange::RemoveClipboardFormatListener(owner);
             let _ = RemoveWindowSubclass(owner, Some(subclass), SUBCLASS_ID);
         }
         if let Some(hook) = self.foreground.take() {

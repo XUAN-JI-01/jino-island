@@ -33,23 +33,35 @@ impl App {
         self.drag_saved.take();
         (self.drag_hot,self.drag_departing)=(false,false);
         if self.page!=SHELF_PAGE{self.go(SHELF_PAGE,1.);}
+        use super::feedback::Action;
+        let mut failure = Action::TransferFailed;
         let mut result=DropResult::default();
         for path in files {
             if !path.exists(){result.failed+=1;}
             else if self.shelf.items.contains(&path){result.present+=1;}
-            else if self.shelf.add(&path).is_ok(){
-                self.shelf_born.insert(path,self.t);
-                result.added+=1;
-            }else{result.failed+=1;}
+            else {
+                match self.shelf.add(&path) {
+                    Ok(()) => { self.shelf_born.insert(path,self.t); result.added+=1; }
+                    Err(error) => {
+                        use std::io::ErrorKind;
+                        match error.kind() {
+                            ErrorKind::StorageFull => failure=Action::DiskFull,
+                            ErrorKind::ReadOnlyFilesystem => failure=Action::ReadOnly,
+                            _ => {}
+                        }
+                        result.failed+=1;
+                    }
+                }
+            }
         }
         self.say(result.summary());
         match (result.added!=0,result.failed!=0) {
             (true,mixed)=>{
-                self.react_face(if mixed{8}else{24});
+                self.react_face(if mixed{failure}else{Action::TransferDone} as usize);
                 self.shelf_first=self.shelf.items.len().saturating_sub(5);
                 self.pet.react(PetState::Happy);
             }
-            (false,true)=>self.react_face(21),
+            (false,true)=>self.react_face(failure as usize),
             (false,false)=>{}
         }
     }
@@ -82,6 +94,7 @@ impl App {
             self.todos.save();
             true
         };
+        if !text.is_empty() {self.feedback(super::feedback::Action::Save);}
         self.cancel_edit();
         if inserted {self.open_task_reminder(0);}
     }

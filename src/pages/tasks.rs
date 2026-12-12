@@ -244,8 +244,10 @@ impl App {
         self.todos.save();
         if celebrating {
             self.todo_pop.vel += 5.;
-            self.react_face(9);
+            self.react_face(75);
             self.pet.react(crate::extras::PetState::Happy);
+        } else {
+            self.react_face(crate::app::feedback::Action::Undo as usize);
         }
     }
 
@@ -424,7 +426,7 @@ impl App {
  Edit::Select=>{self.todo_choosing=!self.todo_choosing;if self.todo_choosing{self.pending.push(Cmd::Focus);}}
  Edit::Alarm(i)=>self.open_task_reminder(i),Edit::Dialog(i)=>self.open_task_dialog(i),
  Edit::ClearAlarm(i)=>{self.todos.items[i].due=None;self.todos.save();}
- Edit::Remove(i)=>{self.todos.items.remove(i);if let Some(edit)=self.editing.as_mut(){if *edit>i{*edit-=1;}}self.todo_first=self.todo_first.min(self.todos.items.len().saturating_sub(3));self.todos.save();}
+ Edit::Remove(i)=>{self.todos.items.remove(i);self.feedback(crate::app::feedback::Action::Delete);if let Some(edit)=self.editing.as_mut(){if *edit>i{*edit-=1;}}self.todo_first=self.todo_first.min(self.todos.items.len().saturating_sub(3));self.todos.save();}
  Edit::OtherDay(days)=>self.say(crate::tr!("{repeat}的待办，今天不用做","Not due today ({repeat})";repeat=crate::model::repeat_label(days))),
  Edit::Toggle(i)=>self.toggle_task(i,today),
  }

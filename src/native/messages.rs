@@ -1,6 +1,6 @@
 //! Non-activating Win32 messages and the short-lived scroll handoff.
 use super::*;
-pub(super) fn redraw_root() {
+pub(crate) fn redraw_root() {
     FG_CONTEXT.with_borrow(|v| {
         if let Some((_, ctx)) = v {
             ctx.request_repaint_of(eframe::egui::ViewportId::ROOT);
@@ -71,6 +71,10 @@ pub(super) unsafe extern "system" fn subclass(
     _: usize,
 ) -> LRESULT {
     let fallback = || DefSubclassProc(hwnd, kind, w, l);
+    if kind == WM_POWERBROADCAST && w.0 == PBT_APMRESUMEAUTOMATIC as usize {
+        crate::input::actions::resume();
+    }
+    if kind == WM_CLIPBOARDUPDATE { crate::input::actions::clipboard_changed(); }
     if matches!(kind, WM_DPICHANGED | WM_DISPLAYCHANGE)
         || (kind == WM_SETTINGCHANGE && w.0 == SPI_SETWORKAREA.0 as usize)
     {

@@ -60,6 +60,7 @@ impl Preferences {
 pub(crate) struct Runtime {
     pub idle_fold:crate::idle_resident::State,
     director: director::Director,
+    pub feedback: crate::app::feedback::Feedback,
     pub home:crate::island_home::State,
     pub controls:crate::control_page::State,
     pub privacy:crate::privacy_activity::Watch,
@@ -258,6 +259,7 @@ impl App {
         if self.drag_hot{return Some(27);}
         if let Some(face) = self.dabai.gestures.reaction_face(self.t) {return Some(face);}
         if let Some((face,until))=self.dabai.reaction{if self.t<until{return Some(face);}}
+        if let Some(face) = self.dabai.feedback.face(self.t) {return Some(face);}
         if let Some(face) = self.desk.agent_expression(prefs) {return Some(face);}
         if self.pomo.running && self.pomo.phase == crate::app::Phase::Focus {
             return Some(if self.pomo.remaining <= 60.0 {28} else {self.dabai.director.face(self.t,director::Context::Focus).unwrap_or(12)});

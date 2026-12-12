@@ -396,6 +396,7 @@ impl App {
         item.reminded_on = None;
         item.reminded = false;
         self.todos.save();
+        self.feedback(crate::app::feedback::Action::Save);
         self.task_dialog = None;
         self.say(crate::tr!("待办已保存", "Task saved"));
     }

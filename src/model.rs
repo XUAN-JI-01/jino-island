@@ -138,6 +138,7 @@ settings! {
     // System and wireless activity.
     pub system_hud: bool = true;
     pub input_language_hud: bool = true;
+    pub action_faces: bool = true;
     pub bluetooth_notifications: bool = true;
     pub show_bluetooth: bool = true;
     pub bluetooth_pinned: Vec<String> = Vec::new();

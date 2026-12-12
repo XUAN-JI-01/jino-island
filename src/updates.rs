@@ -46,6 +46,7 @@ struct CheckSchedule(i64, Option<String>, #[serde(default, skip_serializing_if =
 
 #[derive(Default)]
 pub(crate) struct State {
+    pub(crate) feedback: Option<crate::app::feedback::Action>,
     rx: Option<Receiver<Event>>,
     result: Option<CheckResult>,
     cancel: Option<Arc<AtomicBool>>,
@@ -80,7 +81,18 @@ impl State {
             state.server_retry_at = Some(now + backoff);
             state.manual_check_after = Some(Instant::now() + Duration::from_secs(backoff as u64));
         }
-        state.notified_version = notified_version;
+        // A previously offered build is now actually running. Consume its
+        // marker once, preserving the next check and server retry deadlines.
+        if notified_version.as_deref().and_then(version).is_some_and(|v| Some(v) == version(env!("CARGO_PKG_VERSION"))) {
+            let consumed = CheckSchedule(next, None, retry_at);
+            if let Ok(bytes) = serde_json::to_vec(&consumed) {
+                if crate::model::atomic_write(&path, &bytes).is_ok() {
+                    state.feedback = Some(crate::app::feedback::Action::Updated);
+                }
+            }
+        } else {
+            state.notified_version = notified_version;
+        }
         state.history_path = Some(path);
         state
     }
@@ -177,8 +189,17 @@ impl State {
                     self.result = Some(result); self.rx = None;
                 }
                 Event::Progress(value) => self.progress = value,
-                Event::Failed(message) => { self.message = message; self.rx = None; self.cancel = None; }
-                Event::Ready(work) => self.start_installer(ctx, work),
+                Event::Failed(message) => {
+                    if !self.cancel.as_ref().is_some_and(|token| token.load(Ordering::Relaxed)) {
+                        self.feedback = Some(crate::app::feedback::Action::UpdateFailed);
+                    }
+                    self.message = message; self.rx = None; self.cancel = None; }
+                Event::Ready(work) => {
+                    if !self.cancel.as_ref().is_some_and(|token| token.load(Ordering::Relaxed)) {
+                        self.feedback = Some(crate::app::feedback::Action::Restart);
+                    }
+                    self.start_installer(ctx, work);
+                }
                 Event::Installed => {
                     self.rx = None;
                     ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
@@ -206,7 +227,10 @@ impl State {
                 self.rx = Some(inbox);
                 crate::tr!("正在准备重启…", "Preparing to restart…").into()
             }
-            Err(_) => crate::tr!("暂时无法启动安装程序，请稍后重试。", "Could not start the installer. Try again shortly.").into(),
+            Err(_) => {
+                self.feedback = Some(crate::app::feedback::Action::UpdateFailed);
+                crate::tr!("暂时无法启动安装程序，请稍后重试。", "Could not start the installer. Try again shortly.").into()
+            }
         };
     }
 
@@ -860,4 +884,16 @@ fn update_window_region_excludes_black_corners() {
             let _ = DeleteObject(region);
         }
     }
+}
+
+#[test]
+fn feedback_update_only_after_the_offered_build_is_running() {
+    let path = std::env::temp_dir().join(format!("jino-update-feedback-{}.json",std::process::id()));
+    let schedule = CheckSchedule(123456, Some(format!("v{}", env!("CARGO_PKG_VERSION"))), Some(654321));
+    std::fs::write(&path, serde_json::to_vec(&schedule).unwrap()).unwrap();
+    assert_eq!(State::load(path.clone()).feedback, Some(crate::app::feedback::Action::Updated));
+    assert_eq!(State::load(path.clone()).feedback, None);
+    let stored:CheckSchedule=serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!((stored.0,stored.1,stored.2),(123456,None,Some(654321)));
+    std::fs::remove_file(path).unwrap();
 }

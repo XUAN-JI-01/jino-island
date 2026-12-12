@@ -5,6 +5,8 @@ use std::sync::{Arc,atomic::{AtomicBool,AtomicU8,Ordering}};
 pub(crate) const CAMERA:u8=1;
 pub(crate) const MICROPHONE:u8=2;
 pub(crate) const LOCATION:u8=4;
+pub(crate) const MUTE_KNOWN:u8=8;
+pub(crate) const MUTED:u8=16;
 
 #[derive(Default)]
 pub(crate) struct Watch {
@@ -104,7 +106,7 @@ mod native {
                 }
                 let mut next=root.as_ref().map_or(0,|k|snapshot(k,mask)) | machine.as_ref().map_or(0,|k|snapshot(k,mask));
                 if sensor.as_ref().is_some_and(|s|s.streaming()){next|=CAMERA;}
-                if com && mask&MICROPHONE!=0 && next&MICROPHONE==0 && super::devices::microphone_streaming(){next|=MICROPHONE;}
+                if com && mask&MICROPHONE!=0 {next|=super::devices::microphone_activity();}
                 if bits.swap(next,Ordering::AcqRel)!=next{ctx.request_repaint();}
                 if !armed{root=None;}
                 due=Instant::now()+Duration::from_secs(2);

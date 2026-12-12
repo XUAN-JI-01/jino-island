@@ -201,7 +201,9 @@ impl App {
                 tip,
             ) {
                 if armed {
+                    let had_items = !self.shelf.items.is_empty();
                     self.shelf.clear();
+                    if had_items && self.shelf.items.is_empty() { self.feedback(crate::app::feedback::Action::Delete); }
                     self.icons.clear();
                     self.shelf_born.clear();
                     self.shelf_x.clear();
@@ -409,7 +411,9 @@ impl App {
             }
         }
         if let Some(path) = remove {
+            let count = self.shelf.items.len();
             self.shelf.remove(&path);
+            if self.shelf.items.len() < count { self.feedback(crate::app::feedback::Action::Delete); }
             self.icons.remove(&path);
             self.shelf_x.remove(&path);
             self.shelf_born.remove(&path);
@@ -550,7 +554,11 @@ impl App {
         }
         drop(history);
         if clearing {
-            shared.lock().clear_recent();
+            let mut history = shared.lock();
+            let count = history.items.len();
+            history.clear_recent();
+            if history.items.len() < count { self.feedback(crate::app::feedback::Action::Delete); }
+            drop(history);
             self.clip_first = 0;
             self.clip_confirm_clear = None;
             self.say(crate::tr!(
@@ -563,7 +571,11 @@ impl App {
             match action {
                 ClipAction::Copy => {
                     #[cfg(windows)]
-                    self.say(if crate::clipboard::copy_history(&text) {
+                    let copied = crate::clipboard::copy_history(&text);
+                    #[cfg(windows)]
+                    if copied { self.feedback(crate::app::feedback::Action::Copy); }
+                    #[cfg(windows)]
+                    self.say(if copied {
                         crate::tr!("已复制", "Copied")
                     } else {
                         crate::tr!("复制失败，请重试", "Couldn't copy. Try again.")
@@ -580,7 +592,10 @@ impl App {
                                     self.say(crate::tr!("最多固定 {max} 条","Up to {max} pinned items";max=crate::clipboard::MAX_PINNED));
                                 }
                             }
-                            ClipAction::Delete => history.remove(i),
+                            ClipAction::Delete => {
+                                history.remove(i);
+                                self.feedback(crate::app::feedback::Action::Delete);
+                            }
                             _ => {}
                         }
                     }

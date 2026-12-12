@@ -87,6 +87,7 @@ impl App {
             }
             self.mail.fired.remove(&crate::calendar::dedupe_key(&event));
         }
+        self.feedback(crate::app::feedback::Action::Save);
         self.clear_editor_alerts(&event.uid);
         self.calendar.draft = None;
         self.open_calendar(Some(event));
@@ -116,6 +117,7 @@ impl App {
         self.mail
             .fired
             .remove(&crate::calendar::dedupe_key(&old.event));
+        self.feedback(crate::app::feedback::Action::Delete);
         self.clear_editor_alerts(&old.event.uid);
         self.calendar.draft = None;
         self.calendar.view.focus = None;

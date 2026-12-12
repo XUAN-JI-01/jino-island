@@ -41,6 +41,8 @@ impl Alert {
         }
         use crate::dabai_face as face;
         let design=match self.title.as_str(){
+            "下班啦"=>Some(61),
+            "专注计时" if matches!(self.body.as_str(),"该休息了"|"Time for a break")=>Some(76),
             "键盘输入语言" if self.body=="英语"=>Some(face::ENGLISH),
             "电源已连接"=>Some(face::POWER_IN),
             "电量偏低"=>Some(face::LOW_POWER), "充电完成"=>Some(face::FULL_POWER),
@@ -48,7 +50,10 @@ impl Alert {
             "喝水时间到了"=>Some(face::DRINK), crate::app::SIT_TITLE=>Some(face::STRETCH),
             "网络连接" if self.body.starts_with("以太网")=>Some(if self.body.ends_with("已断开"){56}else{55}),
             "蓝牙设备" if self.bluetooth.is_some_and(|v|v.1.disconnected())=>Some(face::UNPAIRED),
-            "蓝牙设备" if self.bluetooth.is_some_and(|v|matches!(v.1,WirelessEvent::Connected|WirelessEvent::ReceiverInserted))=>Some(41),
+            "蓝牙设备" if self.bluetooth.is_some_and(|v|matches!(v.1,WirelessEvent::Connected|WirelessEvent::ReceiverInserted))=>{
+                use crate::bt::DeviceKind::*;
+                Some(if self.bluetooth.is_some_and(|(kind,_)|matches!(kind,Headphones|Earbuds|EarbudsStem|EarbudsStemTips|OpenEar|Bone|HearingAid)){128}else{55})
+            },
             "USB 已接入"=>Some(face::USB_IN), "USB 已弹出"=>Some(face::USB_OUT),
             "正在打印"=>Some(face::PRINTING),"打印完成"=>Some(face::PRINTED),"打印已取消"=>Some(face::PRINT_CANCEL),
             "蓝牙已开启"=>Some(face::RADIO_ON),"蓝牙已关闭"=>Some(face::RADIO_OFF),
@@ -91,11 +96,9 @@ impl Alert {
                 "电量偏低" => Cue::Worried,
                 "新邮件" => Cue::Envelope,
                 "会议提醒" | "待办到时间了" => Cue::Timer,
-                "专注计时" if matches!(self.body.as_str(), "该休息了" | "Time for a break") => Cue::Celebrate,
                 "专注计时" => Cue::Focus,
                 "喝水时间到了" | crate::app::SIT_TITLE => Cue::Alert,
                 "今日饮水目标达成" => Cue::Heart,
-                "下班啦" => Cue::Celebrate,
                 _ => return None,
             },
         };

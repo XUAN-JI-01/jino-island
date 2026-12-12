@@ -31,6 +31,17 @@ impl App {
         }
         let different_player = self.media.source != sample.source;
         let different_id = self.media.song_id.zip(sample.song_id).is_some_and(|(old, new)| old != new);
+        if !different_player && !self.media.title.is_empty() && !sample.title.is_empty() {
+            use super::feedback::Action;
+            if self.media.playing && !sample.playing && sample.status_known() &&
+                !sample.published.is_some_and(|p| p.stopped) {
+                self.feedback(Action::Pause);
+            }
+            if let (Some(old), Some(new)) = (self.media.published, sample.published) {
+                if old.shuffle == Some(false) && new.shuffle == Some(true) { self.feedback(Action::Shuffle); }
+                if old.repeat == Some(false) && new.repeat == Some(true) { self.feedback(Action::Repeat); }
+            }
+        }
         if different_player || different_id { self.ly = LyricsState::default(); }
         if different_player || sample.volume.is_none() { self.music_volume_open = false; }
         if different_player || sample.volume.is_none() || self.t >= self.music_volume_quiet_until {

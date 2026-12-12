@@ -28,6 +28,7 @@ pub use timings::WindowUpdateTimings;
 mod appearance;
 mod pointer;
 mod messages;
+pub(crate) use messages::redraw_root as wake_for_action;
 mod zorder;
 #[cfg(test)]use zorder::top_bar_above;
 use messages::{on_page_wheel,subclass,on_foreground,apply_style};

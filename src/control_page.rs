@@ -145,6 +145,7 @@ pub(crate) struct State {
     proxy: Worker<proxy::View>,
     proxy_preference: Option<proxy::Client>,
     switching_radio: Option<usize>,
+    brightness_action: Option<crate::app::feedback::Action>,
     slider_preview: [Option<u8>; 2],
     #[cfg(test)]
     fixture: bool,
@@ -155,7 +156,7 @@ impl Default for State {
         proxy::resume();
         Self {
             radios: Default::default(), brightness: Default::default(), proxy: Default::default(),
-            proxy_preference: None, switching_radio: None, slider_preview: [None; 2],
+            proxy_preference: None, switching_radio: None, brightness_action:None, slider_preview: [None; 2],
             #[cfg(test)] fixture: false,
         }
     }
@@ -540,6 +541,7 @@ impl App {
         if self.dabai.controls.draw(c, env, cmds, &self.displays, &mut self.settings.dabai.brightness_target) {
             self.settings.save();
         }
+        if let Some(action) = self.dabai.controls.brightness_action.take() { self.feedback(action); }
     }
 }
 impl State {
@@ -607,6 +609,10 @@ impl State {
             &mut state.slider_preview[1],
             cmds,
         ) {
+            if let Some(old) = value.filter(|old| *old != v) {
+                use crate::app::feedback::Action;
+                state.brightness_action = Some(if v > old { Action::Brighter } else { Action::Dimmer });
+            }
             state.set_brightness(ctx, selected, v);
         }
         if let (Some(client), Some(status)) = (state.proxy.value.selected, state.proxy.value.switch) {

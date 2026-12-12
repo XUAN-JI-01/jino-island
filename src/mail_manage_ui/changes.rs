@@ -109,6 +109,8 @@ impl App {
             }
             self.mail.open_uid = None;
             self.mail.reading = None;
+            use crate::app::feedback::Action as Face;
+            self.feedback(if folder == Folder::Inbox { Face::Delete } else { Face::Restore });
             if folder == Folder::Inbox {
                 crate::tr!("已移到本机回收站", "Moved to local trash")
             } else {

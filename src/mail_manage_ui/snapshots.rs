@@ -76,6 +76,8 @@ impl App {
         }
         self.mail.manage.message = match request.action {
             Action::Move { .. } => {
+                use crate::app::feedback::Action as Face;
+                self.feedback(if request.folder == Folder::Inbox { Face::Delete } else { Face::Restore });
                 if self.mail.manage.folder() != request.folder {
                     self.mail.manage.next_refresh = 0.;
                 }

@@ -86,6 +86,13 @@ impl App {
                         ),
                         &mut s.input_language_hud,
                     );
+                    setting_row(
+                        ui,
+                        crate::tr!("操作表情", "Action expressions"),
+                        crate::tr!("Jino 响应桌面的复制、粘贴、删除等操作，不读取剪贴板内容",
+                            "React to copy, paste and delete without reading clipboard contents"),
+                        &mut s.action_faces,
+                    );
                 })
             });
             ui.separator();
