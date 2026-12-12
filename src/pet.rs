@@ -64,11 +64,11 @@ mod tests {
         for expression in MUSIC_EXPRESSIONS.into_iter().take(7) {
             pet.music_age=start;
             for _ in 0..60 {pet.step(PetState::Music,1.0/60.0,true);}
-            poses.push(pet.music_pose());eyes.push(pet.music_eyes().unwrap().to);
+            poses.push(pet.music_pose());eyes.push(pet.music_eyes().unwrap().expression);
             start+=MUSIC_PERIOD+expression.duration();
         }
         assert_eq!(poses,vec![MusicPose::Microphone,MusicPose::Hum,MusicPose::SideSing,MusicPose::Squint,MusicPose::HighNote,MusicPose::Smile,MusicPose::Microphone]);
-        assert_ne!(eyes[0],eyes[2]);assert_ne!(eyes[2],eyes[3]);assert_ne!(eyes[3],eyes[4]);
+        assert_eq!(eyes, &MUSIC_EXPRESSIONS[..7]);
         let age=pet.age;
         let music_age=pet.music_age;
         pet.step(PetState::Music,20.0,false);
@@ -81,12 +81,16 @@ mod tests {
     #[test]
     fn music_eyes_blend_without_moving_the_headphone_anchor() {
         let mut pet = Pet::default();
-        pet.step(PetState::Music, 16.+crate::dabai_face::morph_seconds(Expression::Wink.face()) as f32/2.,true);
-        let mix = pet.music_eyes().unwrap();
-        assert_eq!((mix.from, mix.to), (13, Expression::Wink.face()));
-        assert!((0.45..0.55).contains(&mix.amount));
-        pet.step(PetState::Music, 0.3,true);
-        assert_eq!(pet.music_eyes().unwrap().amount, 1.);
+        pet.step(PetState::Music, MUSIC_PERIOD - 0.1, true);
+        assert_eq!(pet.music_eyes().unwrap().strength(), 0.);
+        pet.step(PetState::Music, 0.28, true);
+        let cue = pet.music_eyes().unwrap();
+        assert_eq!(cue.expression, Expression::Wink);
+        assert!((0.45..0.55).contains(&cue.strength()));
+        pet.step(PetState::Music, 0.3, true);
+        assert_eq!(pet.music_eyes().unwrap().strength(), 1.);
+        pet.step(PetState::Music, 0.6, true);
+        assert_eq!(pet.music_eyes().unwrap().strength(), 0.);
     }
     #[test]
     #[ignore="按需导出听歌状态的实际界面动图"]
@@ -153,7 +157,18 @@ const ENDS: [f32; MUSIC_EXPRESSIONS.len()] = {
 };
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct MusicEyes { pub from: usize, pub to: usize, pub amount: f32 }
+pub(crate) struct MusicEyes {
+    pub expression: Expression,
+    // Signed time from this segment's single eye cue. Negative during the quiet hold.
+    pub elapsed: f32,
+}
+
+impl MusicEyes {
+    pub fn strength(self) -> f32 {
+        let t = self.elapsed;
+        crate::anim::smoothstep(0., 0.36, t) * (1. - crate::anim::smoothstep(0.54, 1.04, t))
+    }
+}
 
 fn segment(age: f32) -> (usize, f32) {
     let cursor = age.rem_euclid(ENDS[ENDS.len() - 1]);
@@ -208,15 +223,7 @@ impl Pet {
     pub fn music_eyes(&self) -> Option<MusicEyes> {
         if self.state != PetState::Music { return None; }
         let (index, age) = segment(self.music_age);
-        let singing = 13; // The music pose shares the note from the 15×10 artwork.
-        let expression = MUSIC_EXPRESSIONS[index].face();
-        let (from, to, phase) = if age >= MUSIC_PERIOD {
-            (singing, expression, age - MUSIC_PERIOD)
-        } else {
-            let previous = if self.music_age < 1. { singing } else { MUSIC_EXPRESSIONS[(index + ENDS.len() - 1) % ENDS.len()].face() };
-            (previous, singing, age)
-        };
-        Some(MusicEyes { from, to, amount: crate::anim::smoothstep(0., crate::dabai_face::morph_seconds(to) as f32, phase) })
+        Some(MusicEyes { expression: MUSIC_EXPRESSIONS[index], elapsed: age - MUSIC_PERIOD })
     }
 
     pub fn step(&mut self, state: PetState, dt: f32, visible: bool) {
@@ -241,7 +248,7 @@ impl Pet {
         let gaze=crate::dabai_gestures::look_at(c,rect);
         let pose=self.portrait.sample(time,13,gaze,false,animate);
         crate::dabai_face::in_rect(c,rect,pose.from,pose.face,pose.mix,time,
-            crate::dabai_face::FaceStyle::Eyes{dark:false},pose.gaze,0.,None);
+            crate::dabai_face::FaceStyle::Eyes{dark:false},pose.gaze,0.,self.music_eyes());
         if pose.moving {crate::dabai_gestures::repaint_motion(c);}
     }
 

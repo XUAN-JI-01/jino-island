@@ -84,11 +84,14 @@ impl App {
         let (left,width)=(center+a,b-a);
         let lyric=card.clipped(left,0.,width,BAR_H).faded(opacity);
         let y=BAR_H/2.;
-        let face_rect=lyric.rect(left,1.,LYRIC_LEADING-3.,BAR_H-2.);
-        self.pet.draw_listening(&lyric,face_rect,self.t);
+        let leading=lyric_leading(layout);
+        if leading>0. {
+            let face_rect=lyric.rect(left,1.,leading-3.,BAR_H-2.);
+            self.pet.draw_listening(&lyric,face_rect,self.t);
+        }
         let end=center+b;
-        if width>LYRIC_LEADING+LYRIC_TRAILING{
-            self.resident_lyric_line(lyric.ui.ctx()).paint(&lyric,left+LYRIC_LEADING,end-LYRIC_TRAILING,BAR_H,
+        if width>leading+LYRIC_TRAILING{
+            self.resident_lyric_line(lyric.ui.ctx()).paint(&lyric,left+leading,end-LYRIC_TRAILING,BAR_H,
                 bar::animations_enabled()&&lyric.ui.style().animation_time>0.);
         }
         paint::playback_bars(&lyric,end-10.5,y,self.t,self.media.playing,theme::WHITE);

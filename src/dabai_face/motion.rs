@@ -7,7 +7,7 @@ fn timing(id: usize) -> Option<(f32, f32)> {
         4 => (2.6, 1.02),
         6 => (3.0, 0.70),
         7 => (2.1, 1.65),
-        13 => (2.8, 1.10),
+        13 => (19., 1.04),
         11 | 18 | 22 | 33 => (3.7, 0.85),
         80..=83 | 88 => (3.6, 2.45),
         25 | 27 | 29 | 43..=45 | 51 | 74 | 77 | 84 | 103 | 111 | 121 | 123 | 143 | 153 | 158 => (4.2, 1.9),
@@ -20,6 +20,7 @@ pub(super) fn wake(id: usize, time: f64) -> Duration {
     };
     let phase = time.rem_euclid(f64::from(period)) as f32;
     let wake=|phase:f32,active:f32,period:f32| if phase<active {1./18.}else{(period-phase).max(0.015)};
+    if id == 13 { return Duration::from_secs_f32(wake(phase,active,period)); }
     let (p,a)=super::transition::idle_timing(id);
     Duration::from_secs_f32(wake(phase,active,period).min(wake(time.rem_euclid(f64::from(p)) as f32,a,p)))
 }
@@ -111,7 +112,7 @@ impl Lights {
                 }
                 return off;
             }
-            13 if (0.18..0.39).contains(&t) || (0.65..0.90).contains(&t) => {
+            13 if (0.22..0.82).contains(&t) => {
                 for (eye, &[l, top, r, bottom]) in pose.eyes.iter().enumerate() {
                     if x >= l as usize
                         && x <= r as usize

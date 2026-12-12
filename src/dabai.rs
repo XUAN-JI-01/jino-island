@@ -267,7 +267,7 @@ impl App {
         if self.pet.worried {return Some(8);}
         // Media classification (including browser video exclusions) already
         // happens in pet_state during this frame. All portraits share it.
-        if self.pet.state == crate::pet::PetState::Music {return Some(self.dabai.director.face(self.t,director::Context::Music).unwrap_or(13));}
+        if self.pet.state == crate::pet::PetState::Music {return Some(13);}
         None
     }
 
@@ -276,7 +276,7 @@ impl App {
         let mode = if env.screen_locked || env.fullscreen_hidden || self.dabai.hidden ||
             !self.settings.pet && !(self.open && self.desk.view == View::Home) { None }
             else if self.pomo.running && self.pomo.phase == crate::app::Phase::Focus { Some(Context::Focus) }
-            else if self.pet.state == crate::pet::PetState::Music { Some(Context::Music) }
+            else if self.pet.state == crate::pet::PetState::Music { None } // Music has its own eye cues.
             else if env.cursor.is_some() && self.open { Some(Context::Near) }
             else { Some(Context::Quiet) };
         self.dabai.director.tick(self.t,mode);

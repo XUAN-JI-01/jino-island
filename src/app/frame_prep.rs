@@ -172,7 +172,7 @@ impl App {
         if self.opts.fetch_lyrics { self.poll_lyrics(); }
         if self.island_lyrics_active() && row.x[bar::MUSIC].is_some() {
             if self.effective_minimal() && !self.open && self.dabai.peek.is_none() { row.only_music(); }
-            let reserved = LYRIC_LEADING + LYRIC_TRAILING;
+            let reserved = lyric_leading(&row) + LYRIC_TRAILING;
             let rest = row.width - row.widths[bar::MUSIC];
             let limit=if self.effective_minimal() && !self.open {
                 self.resident_limit().min(210.)

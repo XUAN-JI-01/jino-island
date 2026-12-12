@@ -25,6 +25,8 @@ mod player_seek;
 mod public_players;
 use artwork::decode_artwork;
 use artwork::ArtworkCache;
+#[cfg(windows)]
+mod player_clock;
 mod poller;
 #[cfg(test)]
 use poller::{event_interval, idle_interval, publish_current, MediaMemory, PlaybackClock};

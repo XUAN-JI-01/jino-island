@@ -70,6 +70,13 @@ pub const BAR_H: f32 = 30.0; // 收起药丸高
 pub(crate) const HUD_W: f32 = 166.0;
 const LYRIC_LEADING: f32 = 41.0; // 点阵耳机与间距
 const LYRIC_TRAILING: f32 = 24.0; // 播放波形与间距
+
+// Measure and paint the same slot. A standalone lyric pill owns its portrait,
+// while a full bar already has one, even when other items separate it from music.
+fn lyric_leading(row: &Layout) -> f32 {
+    if row.x[bar::PET].is_some() { 0. } else { LYRIC_LEADING }
+}
+
 pub(crate) const HUD_TRACK_X: f32 = 14.0;
 pub(crate) const HUD_TRACK_W: f32 = 98.0;
 pub const BAR_W_MIN: f32 = 44.0; // 极简小条
@@ -614,6 +621,25 @@ fn song_change(previous:&LyricSong,media:&NowPlaying)->SongChange {
         }
     }
     Different
+}
+
+fn lyric_query_fields(media: &NowPlaying) -> (String, String) {
+    if media.artist.trim().is_empty() {
+        if let Some(pair) = lyrics::split_title_artist(&media.title) { return pair; }
+    }
+    (media.title.clone(), media.artist.clone())
+}
+
+#[test]
+fn music_resident_separates_caption_credits_only_for_lyric_lookup() {
+    let mut track = NowPlaying { title: "Starlit - Jino".into(), ..Default::default() };
+    assert_eq!(lyric_query_fields(&track), ("Starlit".into(), "Jino".into()));
+    assert_eq!(track.title, "Starlit - Jino");
+    track.artist = "Live band".into();
+    assert_eq!(lyric_query_fields(&track), (track.title.clone(), track.artist.clone()));
+    track.artist.clear();
+    track.title = "Starlit - Mix - Live".into();
+    assert_eq!(lyric_query_fields(&track), (track.title, String::new()));
 }
 
 /// 等待旧请求结束后再发起的在线查询（同一时间只保留一个网络线程）。
@@ -1238,6 +1264,12 @@ impl App {
         self.settings.island_lyrics && self.settings.visible_pages[0] && self.media.is_music() && (self.media.playing || !self.media.status_known())
             && !self.browser_minimal_active
     }
+    fn lyric_owns_portrait(&self) -> bool {
+        self.compact_notices() && self.dabai.peek.is_none()
+            && self.resident.target.x[bar::MUSIC].is_some()
+            && self.resident.target.x[bar::PET].is_none()
+    }
+
     pub(crate) fn compact_notices(&self)->bool {
         self.island_lyrics_active()&&!self.open&&!self.notice.as_ref().is_some_and(|a|a.meeting.is_some() || a.hud()==Some(crate::extras::SystemHud::Music))
     }
@@ -1800,7 +1832,8 @@ impl App {
             self.pet.dabai_face = self.face_index();
             self.pet.draw(&face, self.notice_pet_center(), self.t, palette);
         } else if pet_alpha>0.004 && !minimal_pill && self.dabai.peek.is_none()
-            && (!self.folding_residents() || self.resident.target.x[bar::PET].is_some()) {
+            && (!self.folding_residents() || self.resident.target.x[bar::PET].is_some())
+            && !self.lyric_owns_portrait() {
             let y=(h.min(self.base_size().1)-BAR_H).max(0.0)/2.0;
             // 吉祥物跟随皮肤换色：浅色底上变成深色版本，保持清晰。
             let fit=if self.notice.is_some(){1.0}else{self.resident_fit()};
@@ -2303,7 +2336,8 @@ impl App {
         let side_visible = resident_enabled && self.side() && !self.open && !self.drag_hot;
         self.pet.advance(elapsed.min(1.0), visible || side_visible || home_visible);
         let state = self.pet_state();
-        self.pet.step(state, self.dt, visible || side_visible || home_visible);
+        let lyric_face = state == crate::pet::PetState::Music && !self.drag_hot && self.lyric_owns_portrait();
+        self.pet.step(state, self.dt, visible || side_visible || home_visible || lyric_face);
     }
 
     // ---------------------------------------------------------------
@@ -2429,7 +2463,10 @@ impl App {
     fn start_lyrics(&mut self,key:String,keep:Option<lyrics::Lyrics>,retry:bool) {
         let media=&self.media;
         let attempts=if retry {self.ly.attempts.saturating_add(1)}else{0};
-        let job=LyricsJob {source:media.source.clone(),title:media.title.clone(),artist:media.artist.clone(),
+        // The caption may carry both fields. Only split for the search, keeping
+        // the original title and player identity for display and stale-result checks.
+        let (title, artist) = lyric_query_fields(media);
+        let job=LyricsJob {source:media.source.clone(),title,artist,
             duration:media.duration,song_id:media.song_id,manual:self.ly.manual_retry};
         self.ly=LyricsState {key,loading:keep.is_none(),lyrics:keep,song:Some(LyricSong::of(media)),
             song_id:media.song_id,attempts,pending:Some(job),..Default::default()};

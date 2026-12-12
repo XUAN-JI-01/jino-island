@@ -164,7 +164,8 @@ impl App {
         let health=self.open&&self.page==WATER_PAGE&&[&self.water_ring,&self.sit_view_t,&self.sit_t].into_iter().any(|s|!s.settled(1.));
         let transition=interactive||position||guiding||navigating||notice||health||pet||resident||self.drag_hot||pulse(self.drag_a,0.001);
         let pill=!self.open&&!minimal&&self.notice.is_none();
-        let music=self.media.playing&&(self.open&&self.page==MUSIC_PAGE||pill&&self.media.is_music());
+        let music=self.media.playing && (self.open && self.page==MUSIC_PAGE
+            || pill && self.media.is_music() || self.compact_notices() && self.dabai.peek.is_none());
         let timer=self.pomo.running&&(self.open&&self.page==FOCUS_PAGE||pill&&bar::animations_enabled());
         let ambient=music||timer||self.wireless_animating()||self.notice.as_ref().is_some_and(|a|a.meeting.is_some())
             ||(!self.glassy()&&self.effective_skin()==model::Skin::Fluid&&self.fluid.animating());

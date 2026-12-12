@@ -14,7 +14,7 @@ use windows::{
 
 use super::player_process;
 
-fn seconds(label: &str) -> Option<f64> {
+pub(super) fn seconds(label: &str) -> Option<f64> {
     let mut parts = label.trim().rsplit(':');
     let parse = |part: &str| {
         (!part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))

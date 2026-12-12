@@ -2663,16 +2663,21 @@ fn island_lyrics_pause_returns_to_resident_and_resume_follows_current_position()
 fn music_lyrics_island_toggle_is_independent_and_persistent() {
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let mut h=H::new();
-    h.app.show_lyrics=false;h.app.settings.lyrics_enabled=false;
+    h.app.show_lyrics=false;h.app.settings.lyrics_enabled=false;h.app.settings.island_lyrics=false;
     h.media=crate::smtc::NowPlaying{title:"Track".into(),artist:"Artist".into(),position:7.0,duration:120.0,playing:true,..Default::default()};
     h.app.set_lyrics("Track","Artist",120.0,crate::lyrics::parse_lrc("[00:05]当前歌词\n[00:10]下一句"));
-    h.hover(Pos2::new(WIN_W/2.0,12.0),1.0);
+    // Hovering empty space opens Home. Enter Music via the actual playback bars.
+    for _ in 0..90 { h.frame(vec![]); }
+    let wave=h.ctx.read_response(egui::Id::new(("card",true,"resident-music-open"))).unwrap().interact_rect;
+    h.click(wave.center());
+    assert!(h.app.open && h.app.page()==crate::app::MUSIC_PAGE);
+    h.hover(H::local(250.,60.),1.);
     h.click_text("灵动胶囊歌词");
     assert!(h.app.settings.island_lyrics);
     assert!(!h.app.show_lyrics && !h.app.settings.lyrics_enabled);
     let saved=crate::model::Settings::load();
     assert!(saved.island_lyrics && !saved.lyrics_enabled);
-    h.hover(Pos2::new(WIN_W-2.0,WIN_H-2.0),1.0);
+    h.hover(Pos2::new(WIN_W-2.0,WIN_H-2.0),5.0);
     assert!(!h.app.open);
     assert_eq!(h.app.island_lyric().map(|(_,line)|line),Some("当前歌词"));
     assert!(h.app.current_width() > crate::app::BAR_W_MIN && h.app.current_width() <= h.app.resident_limit()+1.0);
@@ -9511,7 +9516,7 @@ fn shoot_feature(h:&mut H,raster:&mut crate::preview_raster::Raster,dest:&std::p
             let mut rgba=Vec::new();raster.to_rgba8(&mut rgba);
             let image=image::RgbaImage::from_raw((w*ppp) as u32,(hgt*ppp) as u32,rgba).unwrap();
             let crop_h=(h.app.expanded_height()*ppp+24.0).max(330.0).min(hgt*ppp) as u32;
-            let crop_w=(h.app.expanded_width()*ppp+32.).round() as u32;
+            let crop_w=(h.app.expanded_width().max(h.app.current_width())*ppp+32.).round() as u32;
             let crop_x=((WIN_W*ppp-crop_w as f32)*0.5).max(0.) as u32;
             image::imageops::crop_imm(&image,crop_x,0,crop_w,crop_h).to_image().save(dest.join(format!("{name}.png"))).unwrap();
         }

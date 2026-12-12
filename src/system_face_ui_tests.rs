@@ -571,3 +571,68 @@ fn feedback_privacy_transitions_distinguish_muting_from_closing() {
         assert_eq!(h.app.dabai.feedback.face(h.t), expected);
     }
 }
+
+#[test]
+fn music_resident_keeps_one_portrait_and_a_clickable_lyric_slot() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    for (pet, minimal, shot) in [
+        (true, false, "music-row"),
+        (true, true, "music-pill"),
+        (false, false, "music-standalone"),
+    ] {
+        let mut h = H::new();
+        h.app.settings.skin = crate::model::Skin::Classic;
+        h.app.settings.pet = pet;
+        h.app.settings.minimal = minimal;
+        h.app.settings.island_shape = crate::model::IslandShape::Pill;
+        h.app.settings.island_lyrics = true;
+        h.app.settings.show_weather = true;
+        h.app.weather.snapshot = Some(crate::weather::Snapshot {
+            temp: -1., code: 73, day: true, ..Default::default()
+        });
+        h.quota_accounts(3);
+        use crate::bar_layout::{ResidentItem, PET, QUOTA, MUSIC, WEATHER, CLOCK};
+        h.app.settings.resident_order = [PET, QUOTA, MUSIC, WEATHER, CLOCK].map(ResidentItem::Builtin).to_vec();
+        h.media = crate::smtc::NowPlaying {
+            title: "沿着月光航行 - Jino".into(), artist: "Jino".into(), playing: true,
+            position: 3., duration: 240., ..Default::default()
+        };
+        for _ in 0..105 { h.frame(vec![]); }
+        if let Some(dir) = std::env::var_os("JINO_STATUS_SHOTS") {
+            let mut raster = feature_raster();
+            let dir = std::path::Path::new(&dir);
+            shoot_feature(&mut h, &mut raster, dir, shot, 12, None, "2026-12-12");
+            if pet && !minimal {
+                for (skin, name) in [(crate::model::Skin::GlassDark, "music-glass"), (crate::model::Skin::Liquid, "music-liquid")] {
+                    h.app.settings.skin = skin;
+                    shoot_feature(&mut h, &mut raster, dir, name, 36, None, "2026-12-12");
+                }
+                h.app.settings.skin = crate::model::Skin::Classic;
+                for _ in 0..36 { h.frame(vec![]); }
+            }
+        }
+        let row = h.app.resident.current();
+        let resident = pet && !minimal;
+        assert_eq!(row.x[crate::bar_layout::PET].is_some(), resident, "{shot}");
+        let width = row.widths[crate::bar_layout::MUSIC];
+        if resident {
+            assert_eq!(width, crate::resident_lyric::TEXT_WIDTH + 24., "no empty portrait slot");
+            let centers = [PET, QUOTA, MUSIC, WEATHER, CLOCK].map(|slot| row.x[slot].unwrap());
+            assert!(centers.windows(2).all(|c| c[0] < c[1]));
+        } else {
+            assert!(width > crate::resident_lyric::TEXT_WIDTH + 24.);
+        }
+        for i in 0..240 {
+            h.t += 0.08;
+            h.frame(vec![]);
+            let portraits = h.shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Mesh(m)
+                if m.vertices.iter().filter(|v| v.color == egui::Color32::from_rgb(255,219,98)).count() >= 4*18
+            )).count();
+            assert_eq!(portraits, 1, "{shot}, frame {i}, time {}", h.t);
+        }
+        let hit = h.ctx.read_response(egui::Id::new(("card",true,"resident-music-open"))).unwrap().interact_rect;
+        h.click(egui::pos2(hit.right()-9.,hit.center().y));
+        assert!(h.app.open && h.app.page()==crate::app::MUSIC_PAGE);
+        assert!(!h.cmds.contains(&crate::app::Cmd::Media(crate::smtc::Transport::Toggle)));
+    }
+}

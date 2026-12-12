@@ -67,8 +67,14 @@ struct LidFrame {
 
 /// Sample wall time, so a late frame or a long absence never queues missed blinks.
 fn blink_clock(time: f64, napping: bool) -> LidFrame {
+    lid_clock(time, napping, false)
+}
+
+fn lid_clock(time: f64, napping: bool, music: bool) -> LidFrame {
     let (period, attack, hold, release) = if napping {
         (14.0, 0.18, 0.14, 0.26)
+    } else if music {
+        (6.4, 0.10, 0.055, 0.16)
     } else {
         (4.4, 0.085, 0.055, 0.155)
     };
@@ -81,7 +87,7 @@ fn blink_clock(time: f64, napping: bool) -> LidFrame {
     let phase = time.rem_euclid(period);
     let end = attack + hold + release;
     let start = onset(cycle);
-    let second = !napping && hash01(cycle.wrapping_add(123)) > 0.83 && phase >= start + end;
+    let second = !music && !napping && hash01(cycle.wrapping_add(123)) > 0.83 && phase >= start + end;
     let elapsed = phase - start - if second { 0.45 } else { 0. };
     let active = (0.0..end).contains(&elapsed);
     let (amount, delay) = if elapsed < 0. {
@@ -105,7 +111,6 @@ struct Gesture {
     blink: f32,
     other_blink: Option<f32>,
     peek: f32,
-    listening: Option<crate::pet::MusicEyes>,
     time: Option<f64>,
 }
 
@@ -292,11 +297,7 @@ fn draw(painter: &Painter, rect: Rect, from: usize, to: usize, mix: f32, style: 
         painter.rect_filled(part(0.,0.,65.,32.),15.*u,Color32::from_gray(64));
         painter.rect_filled(part(0.,0.,63.,30.),14.*u,Color32::from_gray(8));
     }
-    let (from,to,blend) = match gesture.listening {
-        Some(m) if from == 13 && to == 13 => (m.from,m.to,m.amount),
-        _ => (from,to,mix),
-    };
-    let blend = blend.clamp(0.,1.);
+    let blend = mix.clamp(0.,1.);
     let dark = matches!(style, FaceStyle::Eyes { dark:true });
     let pose = MatrixPose { from, to, mix: blend, blink: [gesture.blink, gesture.other_blink.unwrap_or(gesture.blink)], press, peek: gesture.peek, gaze: gesture.look, time:gesture.time };
     let mut mesh = Mesh::default();
@@ -339,12 +340,33 @@ fn glance_wake(time:f64)->Duration {
     Duration::from_secs_f64(if phase<0.55 {1./25.}else{3.6-phase})
 }
 
-fn scheduled_lids(c: &Card<'_>, time: f64, napping: bool) -> Gesture {
+// Keep the headset, note and grid anchored. Only the eyes perform a short cue.
+// The live player uses visible playback time, so a pause cannot queue gestures.
+fn listening_gesture(mut g: Gesture, cue: crate::pet::MusicEyes) -> Gesture {
+    use crate::pet_expressions::Expression::*;
+    g.time = None;
+    let amount = cue.strength();
+    if amount == 0. { return g; }
+    match cue.expression {
+        Wink | Giggle => g.blink = g.blink.max(amount),
+        ShyPeek | Smug => g.other_blink = Some(g.other_blink.unwrap_or(0.).max(amount)),
+        Scan | Peek | SideGlance | Search => {
+            if g.look.length_sq() < 0.01 {
+                let side = if matches!(cue.expression, Scan | SideGlance) { -1. } else { 1. };
+                g.look = vec2(side * 0.85 * amount, 0.);
+            }
+        }
+        Delighted | Heart | Praised | Blush => g.time = Some(f64::from(cue.elapsed)),
+    }
+    g
+}
+
+fn scheduled_lids(c: &Card<'_>, time: f64, napping: bool, music: bool) -> Gesture {
     if !c.live || c.face_pointer.is_some_and(|frame| !frame.face_visible) {
         return Gesture::default();
     }
-    let lids = blink_clock(time, napping);
-    let other=blink_clock(time-0.026,napping);
+    let lids = lid_clock(time, napping, music);
+    let other=lid_clock(time-0.026,napping,music);
     let wake=lids.next.min(other.next);
     if let Some(frame) = c.face_pointer {
         frame.blinking.set(frame.blinking.get() || lids.active || other.active);
@@ -381,19 +403,26 @@ pub(crate) fn in_rect(
     let look = look.clamp(Vec2::splat(-1.), Vec2::splat(1.));
     let gesture = if animated {
         let phase=t+(face%8) as f64*0.42;
-        let look=if look.length_sq()<0.01 {
+        let look=if face!=13 && look.length_sq()<0.01 {
             if c.live && c.face_pointer.is_none_or(|frame|frame.face_visible) {
                 c.ui.ctx().request_repaint_after(glance_wake(phase));
             }
             idle_glance(phase)
         } else {look};
-        let lids = scheduled_lids(c, phase, face == 14 && (mix >= 1. || from == face));
+        let lids = scheduled_lids(c, phase, face == 14 && (mix >= 1. || from == face), face == 13);
+        let cue = listening.filter(|_| face == 13 && mix >= 1.);
         if c.live && c.face_pointer.is_none_or(|f|f.face_visible) {
-            let after=motion::wake(face,t);
+            let after = match cue {
+                Some(m) if m.elapsed < 0. => Duration::from_secs_f32(-m.elapsed),
+                Some(m) if m.elapsed < 1.04 => Duration::from_millis(50),
+                Some(_) => Duration::MAX,
+                None => motion::wake(face,t),
+            };
             if let Some(frame)=c.face_pointer{frame.next_blink.set(frame.next_blink.get().min(after));}
             else if after!=Duration::MAX {c.ui.ctx().request_repaint_after(after);}
         }
-        Gesture { look, press: press.clamp(-0.15, 1.), listening,time:Some(t), ..lids }
+        let g = Gesture { look, press: press.clamp(-0.15, 1.), time:Some(t), ..lids };
+        match cue { Some(m) => listening_gesture(g, m), None => g }
     } else {
         Gesture { look, ..Default::default() }
     };

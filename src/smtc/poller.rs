@@ -153,6 +153,8 @@ struct Sampler {
     fallback: cover_search::CoverSearch,
     #[cfg(windows)]
     gaps: music_gaps::Tracker,
+    #[cfg(windows)]
+    player_clock: super::player_clock::Reader,
 }
 impl Sampler {
     fn sample(&mut self) -> NowPlaying {
@@ -171,7 +173,11 @@ impl Sampler {
         let mut media = result.unwrap_or_default();
         let now = Instant::now();
         self.memory.update(&mut media, now);
-        media.volume = self.volume.poll(&media.source);
+        let check_sound = !media.status_known() && media.is_music()
+            && super::public_players::canonical(&media.source).is_some();
+        media.volume = self.volume.poll(&media.source, check_sound);
+        #[cfg(windows)]
+        self.player_clock.update(&mut media, now, self.volume.recent_sound(now));
         if !media.source.is_empty() {
             self.selected.clone_from(&media.source);
         }

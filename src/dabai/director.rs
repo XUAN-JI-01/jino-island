@@ -1,16 +1,16 @@
 //! A small contextual bandit for incidental expressions. Per-session interaction
 //! counts never leave this process; strong event cues retain display priority.
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Context { Quiet, Near, Music, Focus }
-const FACES:[[usize;3];4] = [[62,66,64],[67,63,64],[66,61,60],[65,63,26]];
+pub(super) enum Context { Quiet, Near, Focus }
+const FACES:[[usize;3];3] = [[62,66,64],[67,63,64],[65,63,26]];
 
 #[derive(Default)]
 pub(super) struct Director {
     context:Option<Context>,
     due:f64,
     beat:Option<(usize,f64)>,
-    plays:[[u32;3];4],
-    taps:[[u32;3];4],
+    plays:[[u32;3];3],
+    taps:[[u32;3];3],
 }
 
 impl Director {

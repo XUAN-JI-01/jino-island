@@ -69,12 +69,18 @@ fn run(operation: impl FnOnce(Instant) -> bool + Send + 'static) -> bool {
 pub(crate) struct Reader {
     source: String,
     next: Option<Instant>,
-    pending: Option<mpsc::Receiver<Option<Volume>>>,
+    pending: Option<mpsc::Receiver<(Option<Volume>, Option<Instant>)>>,
+    sound: Option<Instant>,
     value: Option<Volume>,
 }
 
 impl Reader {
-    pub fn poll(&mut self, source: &str) -> Option<Volume> {
+    #[cfg(windows)]
+    pub(crate) fn recent_sound(&self, now: Instant) -> bool {
+        self.sound.is_some_and(|at| now.saturating_duration_since(at) < Duration::from_millis(2300))
+    }
+
+    pub fn poll(&mut self, source: &str, check_sound: bool) -> Option<Volume> {
         if self.source != source {
             *self = Self {
                 source: source.to_owned(),
@@ -86,8 +92,9 @@ impl Reader {
         }
         if let Some(pending) = &self.pending {
             match pending.try_recv() {
-                Ok(value) => {
+                Ok((value, sound)) => {
                     self.value = value;
+                    if sound.is_some() { self.sound = sound; }
                     self.pending = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => self.pending = None,
@@ -99,7 +106,11 @@ impl Reader {
             let target = source.to_owned();
             let (result, inbox) = mpsc::sync_channel(1);
             if submit(Box::new(move || {
-                let _ = result.send(read(&target));
+                #[cfg(windows)]
+                let sample = mixer::sample(&target, check_sound);
+                #[cfg(not(windows))]
+                let sample = (read(&target), None);
+                let _ = result.send(sample);
             })) {
                 self.pending = Some(inbox);
             }
@@ -209,7 +220,7 @@ mod mixer {
         }
     }
 
-    pub(super) fn visit(source: &str, mut action: impl FnMut(&ISimpleAudioVolume)) {
+    fn visit(source: &str, mut action: impl FnMut(&ISimpleAudioVolume, &windows::Win32::Media::Audio::IAudioSessionControl)) {
         let image = executable(source);
         if image.is_none() && !source.contains('!') {
             return;
@@ -241,7 +252,7 @@ mod mixer {
                         .and_then(|control| control.GetProcessId());
                     if pid.is_ok_and(|pid| matches(pid, image.as_deref(), source)) {
                         if let Ok(volume) = session.cast::<ISimpleAudioVolume>() {
-                            action(&volume);
+                            action(&volume, &session);
                         }
                     }
                 }
@@ -250,15 +261,27 @@ mod mixer {
     }
 
     pub fn read(source: &str) -> Option<Volume> {
+        sample(source, false).0
+    }
+
+    // The per-player endpoint exposes a level, never audio samples. Reuse the
+    // existing mixer walk and worker so slow audio drivers cannot stall the UI.
+    pub(super) fn sample(source: &str, check_sound: bool) -> (Option<Volume>, Option<Instant>) {
+        use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
         let mut combined: Option<Volume> = None;
-        visit(source, |session| unsafe {
+        let mut sound = None;
+        visit(source, |session, control| unsafe {
+            if check_sound && control.cast::<IAudioMeterInformation>().and_then(|meter| meter.GetPeakValue())
+                .is_ok_and(|v| v.is_finite() && v > 0.0001) {
+                sound = Some(Instant::now());
+            }
             if let (Ok(volume), Ok(muted)) = (session.GetMasterVolume(), session.GetMute()) {
                 let level = (volume.clamp(0.0, 1.0) * 100.0).round() as u32;
                 let (previous, all_muted) = combined.unwrap_or((0, true));
                 combined = Some((previous.max(level), all_muted && muted.as_bool()));
             }
         });
-        combined
+        (combined, sound)
     }
     pub fn set_volume(source: &str, percent: u32) -> bool {
         set(source, Some(percent.min(100)), false)
@@ -270,7 +293,7 @@ mod mixer {
         let source = source.to_owned();
         run(move |deadline| {
             let (mut found, mut success) = (false, true);
-            visit(&source, |session| unsafe {
+            visit(&source, |session, _| unsafe {
                 found = true;
                 if Instant::now() >= deadline {
                     success = false;
@@ -342,7 +365,7 @@ mod tests {
         let mut reader = Reader::default();
         let start = Instant::now();
         for i in 0..20 {
-            assert_eq!(reader.poll(&format!("daozai-stuck-{i}.exe")), None);
+            assert_eq!(reader.poll(&format!("daozai-stuck-{i}.exe"), true), None);
         }
         assert!(
             start.elapsed() < Duration::from_millis(200),

@@ -345,6 +345,7 @@ pub(super) fn frame(from:&CellPose,prev:&Lights,to:&CellPose,next:&Lights,t:f32,
 /// Give each acting family a brief gesture followed by a long quiet hold.
 pub(super) fn idle(id:usize,time:f64)->(eframe::egui::Vec2,[f32;2]){
     use eframe::egui::vec2;
+    if id == 13 { return (eframe::egui::Vec2::ZERO, [0.;2]); }
     let (period,active)=idle_timing(id);
     let phase=(time.rem_euclid(f64::from(period)) as f32)/active;
     if phase>=1.{return (eframe::egui::Vec2::ZERO,[0.;2]);}

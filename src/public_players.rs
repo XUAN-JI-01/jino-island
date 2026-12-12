@@ -39,17 +39,25 @@ pub(super) fn label(source: &str) -> Option<&'static str> {
 
 #[cfg(windows)]
 pub(super) fn bring_to_front(source: &str) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    let Some(window) = player_window(source) else { return false };
+    unsafe {
+        if IsIconic(window).as_bool() {
+            let _ = ShowWindowAsync(window, SW_RESTORE);
+        }
+        SetForegroundWindow(window).as_bool() || GetForegroundWindow() == window
+    }
+}
+
+#[cfg(windows)]
+pub(super) fn player_window(source: &str) -> Option<windows::Win32::Foundation::HWND> {
     use windows::Win32::{
         Foundation::{BOOL, HWND, LPARAM},
         UI::WindowsAndMessaging::*,
     };
-    let Some(exe) = canonical(source) else {
-        return false;
-    };
+    let exe = canonical(source)?;
     let pids = super::player_process::pids_named(exe);
-    if pids.is_empty() {
-        return false;
-    }
+    if pids.is_empty() { return None; }
     struct Target<'a> {
         pids: &'a [u32],
         window: Option<HWND>,
@@ -76,17 +84,11 @@ pub(super) fn bring_to_front(source: &str) -> bool {
             Some(locate),
             LPARAM(std::ptr::addr_of_mut!(target) as isize),
         );
-        let Some(window) = target.window else {
-            return false;
-        };
-        if IsIconic(window).as_bool() {
-            let _ = ShowWindowAsync(window, SW_RESTORE);
-        }
-        SetForegroundWindow(window).as_bool() || GetForegroundWindow() == window
+        target.window
     }
 }
 
-fn song_caption(source: &str, title: &str) -> Option<String> {
+pub(super) fn song_caption(source: &str, title: &str) -> Option<String> {
     let brands = PLAYERS
         .iter()
         .find(|(exe, _)| exe.eq_ignore_ascii_case(source))?
@@ -162,7 +164,7 @@ impl Captions {
     pub(super) fn refresh(&mut self) {
         if self
             .checked
-            .is_some_and(|last| last.elapsed() < Duration::from_secs(3))
+            .is_some_and(|last| last.elapsed() < Duration::from_secs(if self.items.is_empty() { 3 } else { 1 }))
         {
             return;
         }

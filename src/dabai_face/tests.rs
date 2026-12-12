@@ -337,3 +337,40 @@ fn every_face_retains_two_visible_eyes_during_gaze_and_blinks() {
         }
     }
 }
+
+#[test]
+fn music_resident_quiet_holds_and_fixed_headphones() {
+    let mut pet = crate::pet::Pet::default();
+    let mut last_cue = -100.;
+    let mut active = false;
+    let mut cues = 0;
+    let mut blinks = 0;
+    let mut blinking = false;
+    let colors = |g: Gesture| MatrixPose {
+        from: 0, to: 13, mix: 1., blink: [g.blink, g.other_blink.unwrap_or(0.)],
+        gaze: g.look, press: 0., peek: 0., time: g.time,
+    }.colors(false);
+    let base = colors(Gesture::default());
+    let gold = Color32::from_rgb(255,219,98);
+    for frame in 0..(240 * 30) {
+        let t = f64::from(frame) / 30.;
+        pet.step(crate::pet::PetState::Music, 1./30., true);
+        let g = listening_gesture(Gesture { other_blink: Some(0.), ..Default::default() }, pet.music_eyes().unwrap());
+        let pixels = colors(g);
+        for (before, after) in base.iter().zip(pixels.iter()) {
+            assert_eq!(*before == gold, *after == gold, "headphones changed at {t}");
+        }
+        let changed = pixels != base;
+        if changed && !active {
+            assert!(t - last_cue >= 16., "too many eye cues at {t}");
+            last_cue = t;
+            cues += 1;
+        }
+        active = changed;
+        let lid = lid_clock(t, false, true);
+        if lid.active && !blinking { blinks += 1; }
+        blinking = lid.active;
+    }
+    assert_eq!(cues, 12);
+    assert!((37..=38).contains(&blinks));
+}
