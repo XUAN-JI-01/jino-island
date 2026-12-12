@@ -82,7 +82,12 @@ impl App {
             if let Some(a)=self.notice.clone(){
                 let clip=panel.intersect(base.ui.max_rect());
                 visible=Some(clip);
-                self.draw_notice(&Card::new(base.ui,panel.min+Vec2::X*self.pet_space(),clip),panel,&a,cmds);
+                let card=Card::new(base.ui,panel.min+Vec2::X*self.pet_space(),clip);
+                if a.slim_reminder() {
+                    self.draw_slim_reminder(&card,&a);
+                } else {
+                    self.draw_notice(&card,panel,&a,cmds);
+                }
             }
         }else if paint_header {
             self.resident_header(base,panel,panel.center().x,if restoring{0.}else{pc},self.reveal,env,day);

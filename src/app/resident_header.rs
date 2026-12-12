@@ -77,28 +77,27 @@ impl App {
         }
     }
 
-    fn paint_row_lyrics(&self,card:&Card,layout:&Layout,center:f32,p:f32)->f32 {
+    fn paint_row_lyrics(&mut self,card:&Card,layout:&Layout,center:f32,p:f32)->f32 {
         if !self.island_lyrics_active()||self.dabai.peek.is_some()||self.notice.is_some()&&!self.compact_notices(){return 0.;}
         let opacity=1.-smoothstep(0.,0.32,p);
         let Some((a,b))=layout.music_span().filter(|_|opacity>0.003) else{return opacity;};
         let (left,width)=(center+a,b-a);
         let lyric=card.clipped(left,0.,width,BAR_H).faded(opacity);
         let y=BAR_H/2.;
-        match &self.music_artwork {
-            Some((image,texture))=>{
-                let [w,h]=image.size.map(|p|p as f32);
-                let uv_size=Vec2::new((h/w).min(1.),(w/h).min(1.));
-                let quad=egui::epaint::RectShape::filled(lyric.rect(left,y-8.,16.,16.),4.*lyric.s,Color32::WHITE);
-                lyric.painter.add(quad.with_texture(texture.id(),Rect::from_center_size(egui::pos2(0.5,0.5),uv_size)));
-            }
-            None=>paint::note(&lyric,left+8.,y,12.,theme::GRAY),
-        }
+        let face_rect=lyric.rect(left,1.,LYRIC_LEADING-3.,BAR_H-2.);
+        self.pet.draw_listening(&lyric,face_rect,self.t);
         let end=center+b;
         if width>LYRIC_LEADING+LYRIC_TRAILING{
             self.resident_lyric_line(lyric.ui.ctx()).paint(&lyric,left+LYRIC_LEADING,end-LYRIC_TRAILING,BAR_H,
                 bar::animations_enabled()&&lyric.ui.style().animation_time>0.);
         }
-        paint::playback_bars(&lyric,end-7.,y,self.t,self.media.playing,theme::GRAY);
+        paint::playback_bars(&lyric,end-10.5,y,self.t,self.media.playing,theme::WHITE);
+        if !self.open && opacity>0.85 {
+            let hit=lyric.hit(left,0.,width,BAR_H,"resident-music-open")
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(crate::tr!("打开音乐卡片","Open music card"));
+            if lyric.capsule_activated(&hit){self.show_page(MUSIC_PAGE);}
+        }
         opacity
     }
 
@@ -108,10 +107,10 @@ impl App {
         let x=lerp(from,367.-self.header_music_shift(),m);
         let y=lerp(15.,18.,m);
         if lyrics<0.997 {paint::playback_bars(&c.faded(1.-lyrics),x,y,self.t,self.media.playing,theme::WHITE);}
-        if self.open&&reveal>0.6{
-            let action=c.hit(x-13.,y-14.,26.,28.,"header-music")
+        if self.open&&reveal>0.6 || !self.open && p<0.05 && lyrics<0.003 {
+            let action=c.hit(x-13.,y-14.,26.,28.,if self.open {"header-music"} else {"resident-music-open"})
                 .on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(crate::tr!("返回音乐播放页","Back to Music"));
-            if action.clicked(){self.show_page(MUSIC_PAGE);}
+            if c.capsule_activated(&action){self.show_page(MUSIC_PAGE);}
         }
     }
 

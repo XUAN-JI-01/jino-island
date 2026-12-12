@@ -66,11 +66,11 @@ pub(crate) const WEATHER_H: f32 = 176.0;
 pub(crate) const CALENDAR_H: f32 = 216.0;
 pub const BAR_W: f32 = 163.0; // 收起药丸宽
 pub const BAR_H: f32 = 30.0; // 收起药丸高
-pub(crate) const HUD_W: f32 = 260.0;
-const LYRIC_LEADING: f32 = 23.0; // 封面与间距
-const LYRIC_TRAILING: f32 = 19.0; // 播放波形与间距
-pub(crate) const HUD_TRACK_X: f32 = 48.0;
-pub(crate) const HUD_TRACK_W: f32 = 150.0;
+pub(crate) const HUD_W: f32 = 166.0;
+const LYRIC_LEADING: f32 = 41.0; // 点阵耳机与间距
+const LYRIC_TRAILING: f32 = 24.0; // 播放波形与间距
+pub(crate) const HUD_TRACK_X: f32 = 14.0;
+pub(crate) const HUD_TRACK_W: f32 = 98.0;
 pub const BAR_W_MIN: f32 = 44.0; // 极简小条
 pub const BAR_H_MIN: f32 = 4.5;
 pub const FLARE: f32 = 17.6; // 顶部外翻肩宽
@@ -170,6 +170,7 @@ pub struct Env {
     pub bt: Vec<crate::bt::Device>,
     /// 蓝牙服务是否已经完成首次扫描。
     pub bt_ready: bool,
+    pub receivers_ready: bool,
     /// Windows 当前识别到的 2.4G USB 接收器。
     pub receivers: Vec<crate::bt::Device>,
     /// 岛所在屏幕（与 `win` 同一坐标系，逻辑点）；用于让通知详情留在屏幕内。
@@ -850,7 +851,7 @@ pub struct App {
     pub(crate) hud_notice: Option<Alert>,
     hud_alpha: f32,
     notice_width: Spring,
-    notice_details: bool,
+    pub(crate) notice_details: bool,
     pub pending_messengers:Vec<Unread>,
     messenger_scroll: f32,
     pub(crate) alerts: std::collections::VecDeque<Alert>,
@@ -889,6 +890,7 @@ pub struct App {
     /// 点了上一首 / 下一首的时刻：先本地把进度归零，等播放器报回新歌位置再交还。
     pub(crate) music_restart_at: Option<f64>,
     /// 上一次看到的蓝牙设备，用来只在连接/断开时提示一次。
+    pub(crate) receiver_links: Option<Vec<crate::bluetooth_ui::ConnectedDevice>>,
     pub(crate) bt_shown: Vec<crate::bluetooth_ui::ConnectedDevice>,
     pub(crate) wireless_devices: Vec<crate::bt::Device>,
     pub(crate) wireless_offset: usize,
@@ -1066,7 +1068,7 @@ impl App {
             music_seek_ui: None,
             music_seek_quiet_until: 0.0,
             music_restart_at: None,
-            bt_shown: Vec::new(), wireless_devices:Vec::new(),wireless_offset:0,wireless_focus:None,wireless_enter_at:None,wireless_fx:Default::default(),wireless_alerted:Default::default(),wireless_seen_at:Default::default(),
+            receiver_links:None, bt_shown: Vec::new(), wireless_devices:Vec::new(),wireless_offset:0,wireless_focus:None,wireless_enter_at:None,wireless_fx:Default::default(),wireless_alerted:Default::default(),wireless_seen_at:Default::default(),
             bt_initialized: false,
             mail: MailState { accounts: mail::load_accounts(), ..Default::default() },
             mail_lines_cache: Vec::new(),
@@ -1235,7 +1237,7 @@ impl App {
             && !self.browser_minimal_active
     }
     pub(crate) fn compact_notices(&self)->bool {
-        self.island_lyrics_active()&&!self.open&&!self.notice.as_ref().is_some_and(|a|a.meeting.is_some())
+        self.island_lyrics_active()&&!self.open&&!self.notice.as_ref().is_some_and(|a|a.meeting.is_some() || a.hud()==Some(crate::extras::SystemHud::Music))
     }
 
     /// 换句、分段和展开高亮共用时间调整；正数延后，负数提前。
@@ -1261,7 +1263,7 @@ impl App {
         (!text.is_empty()).then_some((index,text))
     }
 
-    fn resident_lyric_line(&self, ctx: &egui::Context) -> crate::resident_lyric::Line {
+    pub(crate) fn resident_lyric_line(&self, ctx: &egui::Context) -> crate::resident_lyric::Line {
         use crate::resident_lyric::Line;
         // Some players report playback in discrete ticks. Between reports the lettering
         // keeps moving, while line selection and seeking still use the player's position.
@@ -1551,7 +1553,10 @@ impl App {
             self.touch_dabai(crate::dabai_gestures::paired_tap(&ctx,egui::Id::new(("card",true,pet_id))));
         }
         let pet_handling_tap=over_pet && env.t<self.dabai.pet_gesture_until;
-        let page_hover=inside && !pet_handling_tap || self.page_scroll_area.is_some();
+        let over_music = !self.open && !sorting && self.notice.is_none() && env.cursor.is_some_and(|p|
+            ctx.read_response(egui::Id::new(("card",true,"resident-music-open")))
+                .is_some_and(|r|r.interact_rect.contains(p)));
+        let page_hover=inside && !pet_handling_tap && !over_music || self.page_scroll_area.is_some();
         // 展开时，穿过面板到通知图标之间的空隙也算悬停；按钮仍只在图标本身响应点击。
         let on_notice = self.over_attached_item(env.cursor, hit, badge, notice);
         if !inside && !opening_area_hovered { self.hover_lock = false; }
@@ -1572,7 +1577,7 @@ impl App {
         let was_open = self.open;
         self.idle_edge(&ctx,inside,env.t,self.drag_hot);
         let grip_press=self.dabai.hidden&&inside&&ctx.input(|i|i.pointer.primary_pressed());
-        let capsule_click=!sorting && !self.open && inside && !over_pet && self.notice.is_none() && self.dabai.peek.is_none()
+        let capsule_click=!sorting && !self.open && inside && !over_music && !over_pet && self.notice.is_none() && self.dabai.peek.is_none()
             && self.position_drag.is_none() && ctx.input(|i|i.pointer.button_clicked(egui::PointerButton::Primary));
         if !inside || !can_keep_hover || self.open || self.drag_hot || !self.settings.dabai.home_enabled {
             self.strip_home_anchor=None;
@@ -1777,9 +1782,10 @@ impl App {
             self.expanded_reminders(ui, bounds, outside_badge.is_some(), env, &mut cmds);
             keep_colors.push((first, crate::skin_paint::shape_count(&ctx,layer)));
         }
-        let notice_details=self.notice_details_rect(notice_rect);
+        let detail_trigger=notice_rect.or_else(||self.notice.as_ref().filter(|a|!self.open && a.slim_reminder()).map(|_|panel));
+        let notice_details=self.notice_details_rect(detail_trigger);
         if let Some(bounds)=notice_details {
-            keep_colors.push(self.detail_card(ui,&painter,bounds,notice_rect,shadow_k,glass_skin,&mut cmds));
+            keep_colors.push(self.detail_card(ui,&painter,bounds,detail_trigger,shadow_k,glass_skin,&mut cmds));
         }
         let pet_alpha=self.pet_a*(1.0-smoothstep(0.0,0.3,pc));
         if side && !self.open && self.hud_notice.is_some() && self.dabai.peek.is_none() && self.pet_space() > 0.0 {

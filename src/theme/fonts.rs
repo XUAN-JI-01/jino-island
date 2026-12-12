@@ -108,6 +108,9 @@ impl Catalog {
             .map(PathBuf::from)
             .unwrap_or_else(|| r"C:\Windows".into());
         directories.push(system.join("Fonts"));
+        if let Some(user)=std::env::var_os("LOCALAPPDATA") {
+            directories.push(PathBuf::from(user).join("Microsoft/Windows/Fonts"));
+        }
         directories.extend(
             [
                 "/usr/share/fonts/google-noto-cjk",
@@ -137,6 +140,8 @@ impl Catalog {
         };
         add("windows-ui-symbols".into(), ICONS);
         add("tibetan".into(), TIBET);
+        add("jino-han".into(), &[("SourceHanSansCN-Medium.otf",0),("SourceHanSansCN-Regular.otf",0)]);
+        add("jino-digits".into(), &[("HarmonyOS_Sans_SC_Medium.ttf",0),("HarmonyOS_Sans_SC_Regular.ttf",0)]);
         for i in 0..3 {
             add(format!("latin{i}"), LATIN[i]);
             add(format!("cjk{i}"), HAN[i]);
@@ -189,11 +194,18 @@ impl Catalog {
                 format!("korean{i}"),
                 "tibetan".into(),
             ];
-            let order = candidates
+            let order: Vec<String> = candidates
                 .iter()
                 .filter_map(|label| register(label))
                 .chain(fallback.iter().cloned())
                 .collect();
+            if i==1 {
+                for key in ["jino-han","jino-digits"] {
+                    let mut list: Vec<String> = register(key).into_iter().collect();
+                    list.extend_from_slice(&order);
+                    definitions.families.insert(FontFamily::Name(key.into()), list);
+                }
+            }
             definitions.families.insert(family, order);
         }
         definitions

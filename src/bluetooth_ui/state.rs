@@ -55,6 +55,7 @@ pub(super) fn charge(d: &Device, fx: Option<&WirelessFx>) -> Option<bool> {
                 .map(|(plugged, _)| plugged)
         })
         .or_else(|| {
+            if d.id.starts_with("usb:"){return None;}
             fx.and_then(|state| state.charge)
                 .filter(|(_, _, time)| fresh(*time))
                 .map(|(plugged, _, _)| plugged)
@@ -125,6 +126,7 @@ pub(super) fn unavailable(d: &Device) -> &'static str {
 impl WirelessFx {
     fn observe(&mut self, d: &Device, r: &BatteryReading, t: f64) -> [Option<WirelessEvent>; 3] {
         let mut events = [None; 3];
+        if d.id.starts_with("usb:") && r.charging.is_none(){ self.charge=None; }
         if let Some(plugged) = r.charging {
             if let Some((was, last, _)) = self.charge {
                 if was != plugged {
@@ -134,7 +136,7 @@ impl WirelessFx {
                         events[0] = Some(WirelessEvent::Charging)
                     }
                 }
-                if (was || plugged) && last < 100 && r.percent == 100 {
+                if (was || plugged) && (!d.id.starts_with("usb:") || !plugged) && last < 100 && r.percent == 100 {
                     self.full = Some(t);
                     events[1] = Some(WirelessEvent::Full)
                 }
@@ -246,7 +248,8 @@ impl App {
                             page: BLUETOOTH_PAGE,
                             at: self.t,
                             duration: 2.6,
-                            bluetooth: Some((d.kind, e)),
+                            last_wireless_battery: None,
+                            bluetooth: Some((d.icon_kind(), e)),
                             meeting: None,
                             unread: None,
                         },

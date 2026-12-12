@@ -5,15 +5,35 @@ macro_rules! device_set{
     ($($kind:ident => $svg:literal),* $(,)?)=>{
         pub(crate) const ALL_DEVICE_KINDS:[DeviceKind;24]=[$(DeviceKind::$kind,)*];
         pub(crate) fn device_icon_source(which:DeviceKind)->egui::ImageSource<'static>{
-            match which{$(DeviceKind::$kind=>egui::ImageSource::Bytes{uri:concat!("bytes://wireless/",$svg).into(),bytes:Bytes::Static(include_bytes!(concat!("../../assets/device-icons/",$svg)))},)*}
+            match which{$(DeviceKind::$kind=>egui::ImageSource::Bytes{uri:concat!("bytes://wireless/",$svg).into(),bytes:Bytes::Static(include_bytes!(concat!("../../assets/",$svg)))},)*}
         }
     }
 }
 device_set! {
-    Headphones=>"headphones-round-bold.svg",Earbuds=>"earbuds.svg",EarbudsStem=>"earbuds-stem.svg",EarbudsStemTips=>"earbuds-stem-tips.svg",
-    OpenEar=>"open-ear.svg",Bone=>"bone.svg",HearingAid=>"hearing-aid.svg",Speaker=>"speaker-bold.svg",Mic=>"mic.svg",Keyboard=>"keyboard-bold.svg",
-    Mouse=>"mouse-bold.svg",Trackpad=>"trackpad.svg",Pen=>"pen.svg",Presenter=>"presenter.svg",Remote=>"remote.svg",Gamepad=>"gamepad-bold.svg",
-    JoyCon=>"joycon.svg",Phone=>"smartphone-bold.svg",Tablet=>"tablet.svg",Watch=>"watch.svg",Band=>"band.svg",Health=>"health.svg",Receiver24G=>"usb-receiver.svg",Other=>"bluetooth-linear.svg",
+    Headphones => "notice-fluent/headphones.svg",
+    Earbuds => "device-icons/earbuds.svg",
+    EarbudsStem => "device-icons/earbuds-stem.svg",
+    EarbudsStemTips => "device-icons/earbuds-stem-tips.svg",
+    OpenEar => "device-icons/open-ear.svg",
+    Bone => "device-icons/bone.svg",
+    HearingAid => "device-icons/hearing-aid.svg",
+    Speaker => "notice-fluent/speaker_box.svg",
+    Mic => "notice-fluent/mic.svg",
+    Keyboard => "notice-fluent/keyboard.svg",
+    Mouse => "device-icons/mouse-bold.svg",
+    Trackpad => "device-icons/trackpad.svg",
+    Pen => "notice-fluent/pen.svg",
+    Presenter => "device-icons/presenter.svg",
+    Remote => "notice-fluent/device_meeting_room_remote.svg",
+    Gamepad => "notice-fluent/games.svg",
+    JoyCon => "device-icons/joycon.svg",
+    Phone => "notice-fluent/phone.svg",
+    Tablet => "notice-fluent/tablet.svg",
+    Watch => "device-icons/watch.svg",
+    Band => "device-icons/band.svg",
+    Health => "notice-fluent/heart_pulse.svg",
+    Receiver24G => "notice-fluent/usb_plug.svg",
+    Other => "notice-fluent/bluetooth.svg",
 }
 pub(crate) fn device_icon(c: &Card, kind: DeviceKind, x: f32, y: f32, size: f32) {
     device_icon_tinted(c, kind, x, y, size, Color32::WHITE);
@@ -46,7 +66,15 @@ pub(crate) fn device_icon_tinted(
                 egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(1.)),
                 tint,
             );
+            return;
         }
+    }
+    // Draw a local Bluetooth mark even on the first frame before texture upload.
+    let line = (size * 0.085).max(0.8);
+    let points = [(0.25,0.30),(0.72,0.67),(0.48,0.88),(0.48,0.12),(0.72,0.33),(0.25,0.70)];
+    for two in points.windows(2) {
+        let pos=|(a,b):(f32,f32)| (x+a*size,y+b*size);
+        c.seg(pos(two[0]),pos(two[1]),line,tint);
     }
 }
 pub(crate) fn messenger_icon(card: &Card, x: f32, y: f32, client: crate::app::Messenger) {
@@ -55,7 +83,7 @@ pub(crate) fn messenger_icon(card: &Card, x: f32, y: f32, client: crate::app::Me
 pub(crate) fn notice_badge(card: &Card, x: f32, y: f32, item: &Alert) {
     match item.hud() {
         Some(SystemHud::Bluetooth) => {
-            let ink = if item.body.contains("已断开") {
+            let ink = if item.bluetooth.map_or_else(|| super::notice_types::bluetooth_notice_content(&item.body).1=="已断开", |(_,event)| event.disconnected()) {
                 Color32::from_gray(95)
             } else {
                 theme::BLUE

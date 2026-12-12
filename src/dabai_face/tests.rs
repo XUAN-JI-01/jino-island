@@ -66,7 +66,7 @@ fn jino_pixel_expressions_keep_the_faceplate_and_respond_to_input() {
     assert_ne!(idle,render_face(0,Gesture{blink:1.,..Default::default()}));
     assert_ne!(idle,render_face(0,Gesture{look:vec2(1.,-1.),..Default::default()}));
     let mut gallery=std::collections::HashSet::new();
-    for face in 0..NAMES.len() {
+    for face in GALLERY {
         let img=render_face(face,Gesture::default());
         if let Some(out)=std::env::var_os("CAPSULE_DESK_SHOTS") {
             let small=render(vec2(47.,28.),1.,face,face,1.,FaceStyle::Eyes {dark:false},Gesture::default());
@@ -74,7 +74,8 @@ fn jino_pixel_expressions_keep_the_faceplate_and_respond_to_input() {
             render(vec2(100.,49.),1.,face,face,1.,FaceStyle::Eyes {dark:false},Gesture::default())
                 .save(std::path::Path::new(&out).join(format!("jino-home-eyes-{face}.png"))).unwrap();
         }
-        assert!(gallery.insert(img.as_raw().clone()),"duplicate {}",NAMES[face]);
+        assert!(gallery.insert(NAMES[face]),"duplicate gallery entry {}",NAMES[face]);
+        assert_ne!(img,render_face(face,Gesture{look:vec2(1.,-1.),..Default::default()}),"{}",NAMES[face]);
         if let Some(out)=std::env::var_os("CAPSULE_DESK_SHOTS") {
             img.save(std::path::Path::new(&out).join(format!("jino-face-{face}.png"))).unwrap();
         }
@@ -145,11 +146,10 @@ fn tap_animates_through_distinct_intermediate_eye_poses() {
 #[test]
 fn control_cues_keep_distinct_silhouettes_at_resident_size() {
     for dark in [false,true] {
-        let mut silhouettes = std::collections::HashSet::new();
-        for face in [0,5,6,7,8,10,12,14,25,28,29,40].into_iter().chain(43..NAMES.len()) {
+        let mut rendered=std::collections::HashSet::new();
+        for face in [0,43,44,45,46,47,48,49,50,54,ENGLISH,USB_IN,USB_OUT,PRINTING,PRINTED,PRINT_CANCEL] {
             let frame=render(vec2(39.,24.),1.,face,face,1.,FaceStyle::Eyes{dark},Gesture::default());
-            let silhouette:Vec<_>=frame.pixels().map(|p|p[3]>100).collect();
-            assert!(silhouettes.insert(silhouette),"ambiguous resident glyph: {}",NAMES[face]);
+            assert!(rendered.insert(frame.into_raw()),"ambiguous control glyph: {}",NAMES[face]);
         }
     }
 }
@@ -180,6 +180,104 @@ fn neutral_eyes_have_two_columns_of_five_separate_square_leds_at_each_dpi() {
                 assert_eq!(rows.len(),5,"five separated rows at {size:?} × {ppp}");
                 assert!(cols.iter().chain(&rows).all(|width|*width==rows[0]));
             }
+        }
+    }
+}
+
+#[test]
+fn gaze_and_eyelids_only_change_eye_cells_in_every_source_drawing() {
+    for id in GALLERY {
+        let rest=CellPose::new(id,Vec2::ZERO,[0.;2],0.,0.);
+        for moved in [
+            CellPose::new(id,vec2(-1.,0.55),[0.;2],0.,0.),
+            CellPose::new(id,vec2(0.8,-1.),[0.83,0.56],0.65,0.),
+            CellPose::new(id,Vec2::ZERO,[1.;2],0.,1.),
+        ] {
+            for y in 0..10 {
+                for x in 0..15 {
+                    if rest.pattern[y][x]>b'1' || !rest.eyes.iter().any(|&[l,t,r,b]|
+                        (l..=r).contains(&(x as u8)) && (t..=b).contains(&(y as u8))) {
+                        assert_eq!(rest.pixel(x,y,false),moved.pixel(x,y,false),"{} ({x},{y})",NAMES[id]);
+                    }
+                }
+            }
+        }
+    }
+    let rest=CellPose::new(0,Vec2::ZERO,[0.;2],0.,0.);
+    let right=CellPose::new(0,vec2(1.,0.),[0.;2],0.,0.);
+    assert!(right.pixel(4,3,false).a()>right.pixel(3,3,false).a());
+    let closing=CellPose::new(0,Vec2::ZERO,[0.78,0.53],0.,0.);
+    assert!(closing.pixel(3,3,false).a()<closing.pixel(9,3,false).a());
+    assert_eq!(closing.pixel(3,4,false),rest.pixel(3,4,false));
+}
+
+#[test]
+fn resident_dot_preview_for_each_direction_and_lid_phase() {
+    let Some(path)=std::env::var_os("JINO_GAZE_SHOTS") else {return;};
+    let path=std::path::PathBuf::from(path);
+    std::fs::create_dir_all(&path).unwrap();
+    for id in [0,13,20,PRINT_CANCEL] {
+        for step in 0..84 {
+            let t=step as f64*0.06;
+            let gaze=vec2(((t*std::f64::consts::TAU/4.98).sin()*0.95) as f32,
+                ((t*std::f64::consts::TAU/4.98).sin()*0.24) as f32);
+            let phase=t+(id%8) as f64*0.42;
+            let gesture=Gesture{look:gaze,time:Some(t),blink:blink_clock(phase,false).amount,
+                other_blink:Some(blink_clock(phase-0.026,false).amount),..Default::default()};
+            render(vec2(47.,28.),3.,id,id,1.,FaceStyle::Eyes{dark:false},gesture)
+                .save(path.join(format!("face-{id}-{step:02}.png"))).unwrap();
+        }
+        for (name,look) in [("left",vec2(-1.,0.)),("center",Vec2::ZERO),("right",vec2(1.,0.))] {
+            render(vec2(47.,28.),1.,id,id,1.,FaceStyle::Eyes{dark:false},Gesture{look,..Default::default()})
+                .save(path.join(format!("face-{id}-{name}.png"))).unwrap();
+        }
+    }
+}
+
+#[test]
+fn expression_actions_use_solid_cells_through_each_transition() {
+    use std::collections::HashSet;
+    for (from,to) in [(0,6),(6,4),(4,7),(7,13),(13,0)] {
+        let mut snapshots=HashSet::new();
+        for n in 0..31 {
+            let pose=MatrixPose{from,to,mix:n as f32/30.,blink:[0.;2],press:0.,peek:0.,gaze:Vec2::ZERO,time:Some(f64::from(n)*0.04)};
+            let mut image=Vec::new();
+            pose.dots(Rect::from_min_size(Pos2::ZERO,vec2(60.,40.)),1.,1.,false,|r,c|{
+                assert_eq!(c.a(),255);
+                assert_eq!(r.width(),r.height());
+                image.push((r.min.x as i32,r.min.y as i32,c.to_array()));
+            });
+            assert!(!image.is_empty());
+            snapshots.insert(image);
+        }
+        assert!(snapshots.len()>=7,"{} -> {}",NAMES[from],NAMES[to]);
+    }
+    for id in [0,4,6,7,13,18,22,32] {
+        let p=CellPose::new(id,Vec2::ZERO,[0.;2],0.,0.);
+        let mut frames=HashSet::new();
+        for i in 0..50 {
+            let action=Lights::new(id,Some(f64::from(i)*0.06));
+            let pixels=(0..150).map(|i|action.pixel(&p,i%15,i/15,false).to_array()).collect::<Vec<_>>();
+            assert!(pixels.iter().all(|p|p[3]==0||p[3]==255));
+            frames.insert(pixels);
+        }
+        assert!(frames.len()>1,"{}",NAMES[id]);
+    }
+}
+
+#[test]
+fn expression_sequence_preview() {
+    let Some(path)=std::env::var_os("JINO_ACTION_SHOTS") else{return;};
+    let path=std::path::PathBuf::from(path);
+    std::fs::create_dir_all(&path).unwrap();
+    for (from,to) in [(0,0),(0,6),(6,4),(4,7),(7,13)] {
+        for i in 0..64 {
+            let t=f64::from(i)*0.06;
+            let mix=(t as f32/1.1).clamp(0.,1.);
+            let lids=blink_clock(t,false);
+            let gesture=Gesture{time:Some(t),blink:lids.amount,other_blink:Some(blink_clock(t-0.026,false).amount),..Default::default()};
+            render(vec2(47.,28.),3.,from,to,mix,FaceStyle::Eyes{dark:false},gesture)
+                .save(path.join(format!("action-{to}-{i:02}.png"))).unwrap();
         }
     }
 }

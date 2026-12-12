@@ -23,9 +23,26 @@ pub struct Card<'a> {
     pub origin: Pos2,
     pub s: f32,
     pub live: bool,
+    pub(crate) status_type: bool,
     pub(crate) expanded_glass: Option<bool>,
     pub(crate) readout: Option<Id>,
     pub(crate) face_pointer: Option<&'a crate::dabai_gestures::FramePointer>,
+}
+
+pub(crate) fn status_text(ordered: &str, size: f32, ink: Color32) -> egui::text::LayoutJob {
+    use egui::{text::LayoutJob, FontFamily, TextFormat};
+    let numeric=|ch:char| ch.is_ascii_digit() || matches!(ch, ':' | '%' | '.');
+    let mut job=LayoutJob::default();
+    let mut chars=ordered.char_indices().peekable();
+    while let Some((start,first))=chars.next() {
+        let digits=numeric(first);
+        while chars.peek().is_some_and(|(_,ch)|numeric(*ch)==digits){chars.next();}
+        let end=chars.peek().map_or(ordered.len(),|(end,_)|*end);
+        let family=if digits {"jino-digits"} else {"jino-han"};
+        let font=FontId::new(size, FontFamily::Name(family.into()));
+        job.append(&ordered[start..end],0.,TextFormat::simple(font,ink));
+    }
+    job
 }
 
 impl<'a> Card<'a> {
@@ -35,6 +52,7 @@ impl<'a> Card<'a> {
             origin,
             s: 1.,
             live: true,
+            status_type: false,
             expanded_glass: None,
             readout: None,
             face_pointer: None,
@@ -111,6 +129,9 @@ impl<'a> Card<'a> {
         ink: Color32,
     ) -> std::sync::Arc<egui::Galley> {
         let ordered = crate::rtl_text::display(text);
+        if self.status_type {
+            return self.painter.layout_job(status_text(&ordered, size*self.s, ink));
+        }
         self.painter
             .layout_no_wrap(ordered.into_owned(), self.font(size, weight), ink)
     }
@@ -430,6 +451,23 @@ impl<'a> Card<'a> {
             Sense::click(),
         )
     }
+    /// A capsule can move or rebuild its widgets between press and release.
+    pub(crate) fn capsule_activated(&self, response: &Response) -> bool {
+        if !self.live { return false; }
+        let primary = egui::PointerButton::Primary;
+        let (pressed, released, clicked, pos) = self.ui.input(|i| (
+            i.pointer.button_pressed(primary), i.pointer.button_released(primary),
+            i.pointer.button_clicked(primary), i.pointer.interact_pos()
+        ));
+        let ctx = self.ui.ctx();
+        let inside = pos.is_some_and(|p| response.interact_rect.contains(p)
+            && ctx.layer_id_at(p) == Some(response.layer_id));
+        let key = response.id.with("pressed-in-capsule");
+        if pressed { ctx.data_mut(|d| d.insert_temp(key, inside)); }
+        let same_press = released && ctx.data_mut(|d| d.remove_temp::<bool>(key)).unwrap_or(false);
+        response.clicked() || same_press && inside && clicked
+    }
+
     pub(crate) fn movable_tile(&self, rect: Rect, key: impl std::hash::Hash) -> Response {
         self.control_response(
             self.rect(rect.left(), rect.top(), rect.width(), rect.height()),

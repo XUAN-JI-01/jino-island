@@ -2,7 +2,7 @@ use crate::{app::App,dabai::Tab,extras::{setting_row,settings_card,settings_hint
 use eframe::egui;
 mod privacy;
 
-const EXPRESSION_SCENES: [(&str, &str); crate::dabai_face::NAMES.len()] = [
+const EXPRESSION_SCENES: [(&str, &str); 68] = [
     ("没有活动时，Jino安静地看着桌面。", "At rest between activities."),
     ("唤醒Jino。", "Wake Jino."),
     ("靠近它，或轻点和它打招呼。", "Approach or tap gently to say hello."),
@@ -188,7 +188,7 @@ impl App {
         settings_label(ui,"Jino的表情");
         settings_card(ui,|ui|{
             let width=ui.available_width().max(1.0);
-            let (columns,cell)=expression_columns(width,crate::dabai_face::NAMES.len());
+            let (columns,cell)=expression_columns(width,crate::dabai_face::GALLERY.len());
             let gap=6.0;
             let art_width=(cell-8.0).clamp(1.0,65.0);
             let height=(art_width*40.0/67.0+25.0).max(49.0);
@@ -196,14 +196,14 @@ impl App {
             let preview = ui.data(|data| data.get_temp::<(usize, f64)>(preview_id));
             let now = ui.input(|i| i.time);
             let animate = crate::bar_layout::animations_enabled() && ui.style().animation_time > 0.0;
-            for (row,names) in crate::dabai_face::NAMES.chunks(columns).enumerate(){
+            for ids in crate::dabai_face::GALLERY.chunks(columns){
                 let (space,_)=ui.allocate_exact_size(egui::vec2(width,height),egui::Sense::hover());
-                for (col,name) in names.iter().enumerate(){
-                    let i=row*columns+col;
+                for (col,&i) in ids.iter().enumerate(){
+                    let name=&crate::dabai_face::NAMES[i];
                     let chosen=self.dabai.reaction.is_some_and(|(face,until)|face==i&&until>self.t);
                     let min=space.min+egui::vec2(col as f32*(cell+gap),0.0);
                     let rect=egui::Rect::from_min_size(min,egui::vec2(cell,height));
-                    let (zh, en) = EXPRESSION_SCENES[i];
+                    let (zh, en) = EXPRESSION_SCENES.get(i).copied().unwrap_or(("点击预览此表情。","Click to preview this expression."));
                     let scene = if crate::locale::is_english() { en } else { zh };
                     let response=ui.interact(rect,ui.make_persistent_id(("expression",i)),egui::Sense::click())
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -226,7 +226,7 @@ impl App {
                             blink.map_or(0.0, |phase| (phase * std::f32::consts::PI).sin()), response.hover_pos());
                     }
                     ui.painter().text(rect.center_bottom()-egui::vec2(0.,3.),egui::Align2::CENTER_BOTTOM,*name,
-                        egui::FontId::proportional(11.),ui.visuals().text_color());
+                        egui::FontId::new(11.,egui::FontFamily::Name("jino-han".into())),ui.visuals().text_color());
                     response.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::Button,true,*name));
                     if response.clicked() {
                         self.react_face(i);

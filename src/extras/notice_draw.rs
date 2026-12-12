@@ -1,11 +1,15 @@
 use super::notice_types::{bluetooth_hud_status, bluetooth_notice_content, network_hud_text};
-use super::signals::{device_icon, messenger_icon, notice_icon};
+use super::signals::{messenger_icon, notice_icon};
 use super::{
     size, theme, Alert, AlertSource, App, Card, Cmd, Color32, HealthReminder, Rect, SystemHud, H, W,
 };
-use super::{HUD_TRACK_W, HUD_TRACK_X, HUD_W, KEYBOARD_HUD_WIDTH};
+use super::{HUD_TRACK_W, HUD_TRACK_X, HUD_W};
 use crate::app::{BAR_H, FOCUS_PAGE, TODO_PAGE};
 
+fn percentage(detail:&str)->Option<u8>{
+    let (prefix,_)=detail.split_once('%')?;
+    prefix.rsplit(|c:char|!c.is_ascii_digit()).next()?.parse::<u8>().ok().filter(|v|*v<=100)
+}
 fn fitted(
     c: &Card,
     x: f32,
@@ -102,71 +106,59 @@ fn meeting_action(c: &Card, x: f32, text: &str, key: &str, level: u8, hint: &str
         response.on_hover_text(hint).clicked()
     }
 }
-fn bluetooth_hud(c: &Card, notice: &Alert) {
-    let (name, raw, battery) = bluetooth_notice_content(&notice.body);
-    let state = bluetooth_hud_status(raw);
-    let light = match (raw, battery) {
-        ("已连接", _) => Color32::from_rgb(10, 132, 255),
-        ("已断开", _) | (_, None) => Color32::from_gray(95),
-        (_, Some(n)) => crate::bluetooth_ui::level_color(n),
-    };
-    c.circle(24., 24., 10.5, light);
-    device_icon(
-        c,
-        notice
-            .bluetooth
-            .map_or(crate::bt::DeviceKind::Other, |b| b.0),
-        17.,
-        17.,
-        14.,
-    );
-    let right = HUD_W - 14.;
-    let until = if let Some(level) = battery {
-        let label = format!("{level}%");
-        let left = right - c.text_w(&label, 10.5, W::Semibold) - 22.;
-        let edge = Color32::from_gray(175);
-        c.stroke(left, 20., 15., 8., 2., 1., edge);
-        c.fill(left + 15.5, 22.5, 2., 3., 1., edge);
-        if level > 0 {
-            c.fill(
-                left + 2.,
-                22.,
-                11. * f32::from(level) / 100.,
-                4.,
-                1.,
-                crate::bluetooth_ui::level_color(level),
-            );
+fn symbol(c: &Card, key: &str, x: f32, y: f32, size: f32, ink: Color32) {
+    crate::desk_ui::icon(c, key, x - size / 2., y - size / 2., size, ink);
+}
+
+fn progress_ring(c: &Card, progress: Option<f32>, start: f32, arc: Color32) {
+    let (x, y) = (HUD_W - 18., BAR_H / 2.);
+    const RADIUS: f32 = 8.8;
+    const STROKE: f32 = 2.6;
+    c.ring(x,y,RADIUS,STROKE,Color32::from_gray(35));
+    if let Some(fraction)=progress.filter(|p|*p>0.) {
+        if fraction>=1. {
+            c.ring(x,y,RADIUS,STROKE,arc);
+        } else {
+            c.arc(x,y,RADIUS,start,start+std::f32::consts::TAU*fraction,STROKE,arc);
         }
-        c.centered_text(
-            right,
-            24.,
-            &label,
-            10.5,
-            W::Semibold,
-            theme::WHITE,
-            H::Right,
-        );
-        left - 8.
-    } else {
-        right
+    }
+}
+fn meter(c: &Card, icon: &str, progress: Option<f32>, start: f32, arc: Color32, glyph: Color32) {
+    progress_ring(c,progress,start,arc);
+    symbol(c,icon,HUD_W-18.,BAR_H/2.,10.,glyph);
+}
+
+fn battery_meter(c:&Card, icon:&str, percent:Option<u8>, color:Color32){
+    meter(c,icon,percent.map(|p|f32::from(p.min(100))/100.),-std::f32::consts::FRAC_PI_2,color,theme::WHITE);
+}
+
+fn caption(c: &Card, text: &str, ink: Color32, trailing: f32) {
+    let width=HUD_W - trailing;
+    fitted(c,width/2.,BAR_H/2.,width-6.,text,12.,W::Semibold,ink,H::Center);
+}
+
+fn bluetooth_hud(c: &Card, notice: &Alert) {
+    use crate::bt::DeviceKind::*;
+    let (name,raw,battery)=bluetooth_notice_content(&notice.body);
+    let event=notice.bluetooth.map(|(_,event)|event);
+    let disconnected=event.map_or(raw=="已断开",|e|e.disconnected());
+    let status=event.map_or_else(||bluetooth_hud_status(raw),|e|e.status());
+    let separator=if crate::locale::is_english() {" · "} else {""};
+    let suffix=format!("{separator}{status}");
+    let name=c.fit(name,12.,W::Semibold,(HUD_W-42.-c.text_w(&suffix,12.,W::Semibold)).max(0.));
+    let label=format!("{name}{suffix}");
+    let text_color=if disconnected {Color32::from_gray(178)}else{theme::WHITE};
+    caption(c,&label,text_color,36.);
+    let battery=battery.or(notice.last_wireless_battery);
+    let kind=notice.bluetooth.map_or(Other,|v| v.0);
+    let ink=battery.map_or(theme::GRAY,crate::bluetooth_ui::level_color);
+    progress_ring(c,battery.map(|p|f32::from(p.min(100))/100.),-std::f32::consts::FRAC_PI_2,ink);
+    super::signals::device_icon_tinted(c,kind,HUD_W-23.5,BAR_H/2.-5.5,11.,theme::WHITE);
+    let hint=match (disconnected, battery) {
+        (true,Some(p))=>format!("{} · {} {p}%",notice.display_body(),crate::tr!("上次电量","Last battery level")),
+        _=>notice.display_body().into_owned(),
     };
-    let label = if notice.body == "已断开连接" {
-        notice.display_title()
-    } else {
-        name
-    };
-    fitted(
-        c,
-        41.,
-        24.,
-        (until - 46. - c.text_w(state, 10.5, W::Regular)).max(8.),
-        label,
-        11.,
-        W::Semibold,
-        theme::WHITE,
-        H::Left,
-    );
-    c.centered_text(until, 24., state, 10.5, W::Regular, theme::GRAY, H::Right);
+    c.hit(HUD_W-32.,0.,32.,BAR_H,"wireless-power").on_hover_text(hint);
 }
 impl App {
     pub(crate) fn draw_notice(
@@ -379,82 +371,139 @@ impl App {
         }
     }
     fn system_banner(&mut self, c: &Card, item: &Alert, hud: SystemHud, center: f32) {
-        if item.keyboard_hud() {
-            let y = BAR_H / 2.;
-            notice_icon(c, 16., y, item);
-            let name = if hud == SystemHud::InputLanguage {
-                crate::tr!("输入语言", "Language")
-            } else {
-                item.display_title()
-            };
-            c.centered_text(33., y, name, 11., W::Semibold, theme::WHITE, H::Left);
-            c.centered_text(
-                KEYBOARD_HUD_WIDTH - 12.,
-                y,
-                &item.display_body(),
-                11.,
-                W::Semibold,
-                if item.body == "已开启" {
-                    theme::GREEN
+        let mut track = c.shifted(0., center - BAR_H / 2.);
+        track.status_type=true;
+        let c=&track;
+        let (x,y)=(HUD_W-18.,BAR_H/2.);
+        let red=Color32::from_rgb(255,84,84);
+        match hud {
+            SystemHud::Volume => self.draw_volume_hud(c),
+            SystemHud::Bluetooth => bluetooth_hud(c,item),
+            SystemHud::InputLanguage | SystemHud::CapsLock | SystemHud::NumLock => {
+                caption(c,if hud==SystemHud::InputLanguage {crate::tr!("输入语言","Language")} else {item.display_title()},theme::WHITE,34.);
+                let on=item.body=="已开启";
+                if hud==SystemHud::CapsLock {
+                    symbol(c,"arrow-big-up",x,y,18.,if on {theme::GREEN}else{theme::GRAY});
                 } else {
-                    theme::GRAY
-                },
-                H::Right,
-            );
-            return;
-        }
-        if hud == SystemHud::Bluetooth {
-            bluetooth_hud(&c.shifted(0., center - 24.), item);
-            return;
-        }
-        let track = c.shifted(0., center - 19.);
-        if hud == SystemHud::Volume {
-            crate::paint::speaker(
-                &track,
-                25.,
-                19.,
-                self.volume_ui.is_some_and(|v| v.1),
-                theme::WHITE,
-            );
-            self.draw_volume_hud(&track);
-            return;
-        }
-        notice_icon(&track, 24., 19., item);
-        let detail = item.display_body();
-        let (name, state) = match hud {
-            SystemHud::Network => {
-                let (name, state) = item.body.split_once(" · ").unwrap_or(("网络", &item.body));
-                (network_hud_text(name), network_hud_text(state))
+                    let label=if hud==SystemHud::NumLock {"1"}else{match item.body.as_str(){
+                        "中文"=>crate::tr!("中","ZH"),"英语"=>crate::tr!("英","EN"),"日语"=>crate::tr!("日","JA"),
+                        "韩语"=>crate::tr!("韩","KO"), _=>item.body.as_str(),
+                    }};
+                    let ink=if on {theme::GREEN}else{theme::GRAY};
+                    c.stroke(x-9.,y-8.,18.,16.,3.,1.,ink);
+                    fitted(c,x,y,16.,label,10.,W::Semibold,ink,H::Center);
+                }
             }
-            SystemHud::OnBattery => (crate::tr!("电池供电", "On Battery"), detail.as_ref()),
-            _ => (item.display_title(), detail.as_ref()),
+            SystemHud::Network => {
+                let (name,raw)=item.body.split_once(" · ").unwrap_or(("网络",&item.body));
+                let on=raw.ends_with("已连接");
+                let label=format!("{} {}",network_hud_text(name), network_hud_text(raw).trim_start_matches("网络"));
+                caption(c,&label,if on{theme::GREEN}else{theme::WHITE},36.);
+                let key=if name=="以太网" {"ethernet-port"}else if on{"wifi"}else{"wifi-off"};
+                symbol(c,key,x,y,18.,if on{theme::GREEN}else{red});
+            }
+            SystemHud::Music => {
+                if self.media.title.trim().is_empty() {
+                    caption(c,&item.body,theme::WHITE,37.);
+                } else {
+                    self.resident_lyric_line(c.ui.ctx()).paint(c,1.,HUD_W-37.,BAR_H,
+                        crate::bar_layout::animations_enabled() && c.ui.style().animation_time>0.);
+                }
+                crate::paint::playback_bars(c,x,y,self.t,self.media.playing,theme::WHITE);
+                let action=c.hit(0.,0.,HUD_W,BAR_H,"music-banner-open")
+                    .on_hover_cursor(eframe::egui::CursorIcon::PointingHand)
+                    .on_hover_text(crate::tr!("打开音乐卡片","Open music card"));
+                if c.capsule_activated(&action) {
+                    self.dismiss_banner();
+                    self.show_page(crate::app::MUSIC_PAGE);
+                }
+            }
+            SystemHud::Peripheral => {
+                let (key,ink)=match item.title.as_str(){
+                    "蓝牙已开启"=>("radio-bluetooth",theme::GREEN),"蓝牙已关闭"=>("bluetooth-off",red),
+                    "USB 已接入"=>("usb",theme::GREEN),"USB 已弹出"=>("triangle",theme::GRAY),
+                    "正在打印"=>("printer",theme::BLUE), "打印已取消"=>("circle-x",red),_=>("circle-check",theme::GREEN),
+                };
+                caption(c,item.display_title(),if matches!(item.title.as_str(),"USB 已接入"|"打印完成"|"蓝牙已开启"){ink}else{theme::WHITE},36.);
+                let top=-std::f32::consts::FRAC_PI_2;
+                match item.title.as_str() {
+                    "正在打印" => {
+                        let measured=percentage(&item.body);
+                        let moving=measured.is_none() && crate::bar_layout::animations_enabled() && c.ui.style().animation_time>0.;
+                        let start=if moving {top+(self.t as f32%1.8)*std::f32::consts::TAU/1.8}else{top};
+                        if moving {c.ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));}
+                        meter(c,"printer",Some(measured.map_or(0.27,|p|f32::from(p)/100.)),start,ink,ink);
+                    }
+                    "打印完成"=>meter(c,"printer",Some(1.),top,ink,ink),
+                    "打印已取消"=>meter(c,"circle-x",None,top,ink,ink),
+                    "USB 已弹出"=>{
+                        symbol(c,"triangle",x,y-1.5,12.,ink);
+                        c.fill(x-5.5,y+5.8,11.,1.4,0.7,ink);
+                    }
+                    _=>symbol(c,key,x,y,17.,ink),
+                }
+            }
+            SystemHud::FullPower | SystemHud::PowerConnected | SystemHud::OnBattery => {
+                let level=percentage(&item.body);
+                let (label,key)=match hud {
+                    SystemHud::OnBattery=>(crate::tr!("电池供电","On battery"),"battery-low"),
+                    SystemHud::FullPower=>(crate::tr!("充电完成","Fully charged"),"circle-check"),
+                    _ if level.is_some()=>(crate::tr!("正在充电","Charging"),"zap"),
+                    _=>(item.display_title(),"plug-zap"),
+                };
+                caption(c,label,theme::WHITE,36.);
+                battery_meter(c,key,level,theme::GREEN);
+                c.hit(x-14.,0.,28.,BAR_H,"battery-banner").on_hover_text(item.display_body());
+            }
+        }
+    }
+
+    pub(crate) fn draw_slim_reminder(&mut self,c:&Card,item:&Alert){
+        let styled=Card{status_type:true,..c.clone()};
+        let c=&styled;
+        let (x,y)=(HUD_W-23.,BAR_H/2.);
+        let mut trailing=40.;
+        let label=if let Some((event,_))=&item.meeting {
+            let clock=chrono::DateTime::from_timestamp(event.start,0)
+                .map(|t|t.with_timezone(&chrono::Local).format("%H:%M").to_string()).unwrap_or_default();
+            c.fill(x-20.,y-8.,40.,16.,8.,Color32::from_gray(35));
+            c.centered_text(x,y,&clock,10.,W::Semibold,theme::WHITE,H::Center);
+            trailing=48.;
+            &event.title
+        }else if let Some(kind)=item.health(){
+            let (key,text,ink)=match kind {
+                HealthReminder::Water=>("glass-water",crate::tr!("喝点水吧","Drink some water"),theme::CYAN),
+                HealthReminder::Sit=>("armchair",crate::tr!("起身走走吧","Time to stretch"),theme::GREEN),
+            };
+            symbol(c,key,x,y,18.,ink);
+            if c.hit(x-16.,0.,32.,BAR_H,"health-log").on_hover_text(kind.label()).clicked(){
+                self.dismiss_banner();
+                match kind {HealthReminder::Water=>self.drink_water(),HealthReminder::Sit=>self.stood_up()}
+            }
+            text
+        }else if item.title=="电量偏低"{
+            battery_meter(c,"battery-low",percentage(&item.body),Color32::from_rgb(255,84,84));
+            item.display_title()
+        }else{
+            c.fill(x-18.,y-8.,36.,16.,8.,Color32::from_gray(35));
+            c.centered_text(x,y,crate::tr!("查看","View"),10.,W::Semibold,theme::WHITE,H::Center);
+            trailing=46.;
+            &item.body
         };
-        fitted(
-            &track,
-            48.,
-            19.,
-            90.,
-            name,
-            11.,
-            W::Semibold,
-            theme::WHITE,
-            H::Left,
-        );
-        fitted(
-            &track,
-            HUD_W - 16.,
-            19.,
-            92.,
-            state,
-            10.5,
-            W::Regular,
-            if hud == SystemHud::Network && item.body.contains("已连接") {
-                theme::GREEN
-            } else {
-                theme::GRAY
-            },
-            H::Right,
-        );
+        let width=HUD_W-trailing-6.;
+        let overflow=(c.text_w(label,12.,W::Semibold)-width).max(0.);
+        if item.meeting.is_some() && overflow>0. {
+            let offset=((self.t-item.at-1.2).max(0.) as f32*24.).min(overflow);
+            c.clipped(3.,0.,width,BAR_H).centered_text(3.-offset,y,label,12.,W::Semibold,theme::WHITE,H::Left);
+        }else{caption(c,label,theme::WHITE,trailing);}
+        let width=if item.health().is_some(){HUD_W-40.}else{HUD_W};
+        let action=c.hit(0.,0.,width,BAR_H,"slim-reminder").on_hover_text(item.display_body());
+        if c.capsule_activated(&action) {
+            if let Some(kind)=item.health(){ self.confirm_health_reminder(kind); }
+            else if item.title=="电量偏低"{self.dismiss_banner();}
+            else if item.meeting.is_some(){self.notice_details=!self.notice_details;}
+            else{self.open_reminder_page(item);}
+        }
     }
     fn reminder_banner(&mut self, c: &Card, item: &Alert) {
         let kind = item.health();
@@ -512,6 +561,10 @@ impl App {
             self.pomo.running = true;
             return;
         }
+        self.open_reminder_page(item);
+    }
+    fn open_reminder_page(&mut self,item:&Alert){
+        self.dismiss_banner();
         if item.page >= 6 {
             self.settings_tab = 6;
             self.open_settings();
@@ -531,13 +584,13 @@ impl App {
     pub(crate) fn draw_volume_hud(&mut self, c: &Card) {
         let (volume, muted) = self.volume_ui.unwrap_or_default();
         let volume = volume.min(100);
-        let speaker = c.hit(12., 9., 28., 22., "volume-mute");
+        let speaker = c.hit(HUD_W - 42., 1., 40., BAR_H - 2., "volume-mute").on_hover_text(crate::tr!("切换静音","Toggle mute"));
         if speaker.clicked() && c.live {
             self.volume_ui = Some((volume, !muted));
             self.volume_quiet_until = self.t + 0.9;
             self.pending.push(Cmd::ToggleMute);
         }
-        let slider = c.hit_drag(HUD_TRACK_X, 8., HUD_TRACK_W, 24., "volume-track");
+        let slider = c.hit_drag(HUD_TRACK_X, 1., HUD_TRACK_W, BAR_H-2., "volume-track");
         let requested = if slider.clicked() || slider.dragged() {
             slider
                 .interact_pointer_pos()
@@ -560,7 +613,7 @@ impl App {
             || slider.is_pointer_button_down_on()
             || speaker.is_pointer_button_down_on();
         let height = if down { 7. } else { 5. };
-        let top = 19. - height / 2.;
+        let top = BAR_H/2. - height / 2.;
         let target = if mute { 0. } else { level as f32 / 100. };
         self.volume_a =
             crate::anim::approach(self.volume_a, target, if down { 34. } else { 13. }, self.dt);
@@ -591,20 +644,20 @@ impl App {
             if down {
                 c.circle(
                     HUD_TRACK_X + filled - height / 2.,
-                    19.,
+                    BAR_H/2.,
                     height * 0.95,
                     color,
                 );
             }
         }
         let caption = if mute {
-            crate::tr!("静音", "Muted").into()
+            "0%".into()
         } else {
             format!("{level}%")
         };
         c.centered_text(
             HUD_W - 26.,
-            19.,
+            BAR_H/2.,
             &caption,
             10.5,
             if down { W::Semibold } else { W::Regular },

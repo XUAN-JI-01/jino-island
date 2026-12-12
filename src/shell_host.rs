@@ -1,5 +1,7 @@
 mod commands;
 mod frame_input;
+#[cfg(windows)]
+mod peripherals;
 mod placement;
 mod platform;
 #[cfg(windows)]

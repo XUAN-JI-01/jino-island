@@ -40,6 +40,10 @@ fn repeated_wireless_frames_reuse_identical_device_and_connection_data() {
     app.sync_wireless(&env);
     assert_eq!(app.wireless_devices[0].battery,Some(31));
     assert_eq!(app.bt_shown[0].id.as_ptr(),cached.2);
+    env.bt[0].connected=false;
+    app.sync_wireless(&env);
+    assert_eq!(app.history.iter().find(|a|a.bluetooth.is_some_and(|(_,e)|e==crate::extras::WirelessEvent::Disconnected))
+        .unwrap().last_wireless_battery,Some(31));
 }
 
 #[test]
@@ -126,7 +130,7 @@ fn capsule_desk_v302_notice_wireless_events_reach_the_native_face() {
         assert_eq!(alert.bluetooth, Some((DeviceKind::Headphones, expected)));
         assert_eq!(h.app.pet.dabai_face, face);
     };
-    check(&mut h, WirelessEvent::Connected, 55);
+    check(&mut h, WirelessEvent::Connected, 41);
     h.bt[0].reading.as_mut().unwrap().charging = Some(true);
     check(&mut h, WirelessEvent::Charging, 29);
     set_level(&mut h.bt[0], 100);
@@ -135,7 +139,7 @@ fn capsule_desk_v302_notice_wireless_events_reach_the_native_face() {
     set_level(&mut h.bt[0], 8);
     check(&mut h, WirelessEvent::CriticalBattery, 7);
     h.bt[0].connected = false;
-    check(&mut h, WirelessEvent::Disconnected, 56);
+    check(&mut h, WirelessEvent::Disconnected, crate::dabai_face::UNPAIRED);
 }
 
 #[test]
@@ -426,12 +430,15 @@ fn wireless_device_opens_and_returns_inside_island(){
 #[test]
 fn ring_only_resident_shows_numbers_for_low_or_charging(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());let mut h=H::new();h.bt=fixture();h.app.settings.bluetooth_notifications=false;
+    h.app.settings.pet=false;h.app.settings.minimal=false;h.app.settings.dabai.idle_fold.enabled=false;
+    h.app.settings.show_bluetooth=true;h.app.settings.visible_pages[BLUETOOTH_PAGE]=true;
+    h.app.settings.bluetooth_battery_notifications=false;
     h.app.settings.bluetooth_resident_custom=true;h.app.settings.bluetooth_pinned=vec!["device-0".into(),"device-1".into()];
     h.app.settings.bluetooth_resident_style=1;set_level(&mut h.bt[1],15);
-    h.frame(vec![]);
-    let t=texts(&h);assert!(t.iter().any(|s|s=="15%"),"偏低的设备显示数字");assert!(!t.iter().any(|s|s=="82%"),"电量充足的只显示环");
+    for _ in 0..90{h.frame(vec![]);}
+    let t=texts(&h);assert!(t.iter().any(|s|s=="15%"),"偏低的设备显示数字，显示文字 {t:?}，槽位 {:?}，可用宽度 {}",h.app.wireless_slots(),h.app.resident_limit());assert!(!t.iter().any(|s|s=="82%"),"电量充足的只显示环");
     let narrow=h.app.wireless_bar_width(&h.ctx);
-    h.app.settings.bluetooth_resident_style=0;h.frame(vec![]);
+    h.app.settings.bluetooth_resident_style=0;for _ in 0..90{h.frame(vec![]);}
     assert!(texts(&h).iter().any(|s|s=="82%"));assert!(h.app.wireless_bar_width(&h.ctx)>narrow);
 }
 
@@ -625,4 +632,22 @@ fn reading_age_switches_to_hours_and_days(){
     for (secs,text) in [(0,"0 秒"),(59,"59 秒"),(60,"1 分钟"),(3599,"59 分钟"),(3600,"1 小时"),(5*3600+7*60,"5 小时 7 分钟"),(86399,"23 小时 59 分钟"),(86400,"1 天"),(3*86400+5*3600,"3 天")] {
         assert_eq!(duration_text(secs),text,"{secs} 秒");
     }
+}
+
+#[test]
+fn receiver_hotplug_has_independent_baseline_and_ignores_helper_churn(){
+    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.settings.bluetooth_notifications=true;
+    let mut env=Env{receivers_ready:true,..Default::default()};
+    h.app.sync_wireless(&env);
+    env.receivers.push(receiver_fixture());
+    h.app.sync_wireless(&env);
+    let count=|h:&H,event|h.app.history.iter().filter(|a|a.bluetooth.is_some_and(|(_,e)|e==event)).count();
+    use crate::extras::WirelessEvent::{ReceiverInserted,ReceiverRemoved};
+    assert_eq!(count(&h,ReceiverInserted),1);
+    env.receivers[0].id.push_str("#mouse");h.app.sync_wireless(&env);
+    assert_eq!(count(&h,ReceiverInserted),1);
+    env.receivers.clear();h.app.sync_wireless(&env);
+    assert_eq!(count(&h,ReceiverRemoved),1);
 }

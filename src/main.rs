@@ -461,7 +461,7 @@ impl eframe::App for Shell {
         {
             self.poll_system();
             mark!("系统状态");
-            self.devices.poll(&self.app,ctx);
+            self.devices.poll(&mut self.app,ctx);
             mark!("蓝牙与无线");
             self.poll_messages(ctx, foreground_changed);
         }

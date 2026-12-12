@@ -142,7 +142,9 @@ impl Greeting {
     }
 }
 
-const MORPH_SECONDS: f64 = 0.20;
+fn morph_seconds(face:usize)->f64 {
+    match face { 6=>1.12,13=>1.02,4=>0.92,7=>0.86,1|18|20|22=>0.50,_=>0.28 }
+}
 
 pub(super) struct Portrait {
     last_frame: Option<f64>,
@@ -191,14 +193,15 @@ impl Portrait {
             self.face = face;
             self.changed_at = f64::NEG_INFINITY;
         }
+        if previous_frame.is_none() && animate && face==13 {self.from=0;self.changed_at=now;}
         // Finish an in-flight expression before picking up a second one. Rapid double
         // taps can change the requested face without snapping either eye mid-curve.
-        if self.face != face && now - self.changed_at >= MORPH_SECONDS {
+        if self.face != face && now - self.changed_at >= morph_seconds(self.face) {
             self.from = self.face;
             self.face = face;
             self.changed_at = now;
         }
-        let mix = anim::smoothstep(0.0, 1.0, ((now - self.changed_at) / MORPH_SECONDS) as f32);
+        let mix = anim::smoothstep(0.0, 1.0, ((now - self.changed_at) / morph_seconds(self.face)) as f32);
 
         // Reduced motion keeps directional feedback but delivers it in one
         // frame, without the pursuit easing, squeeze spring or animated lids.

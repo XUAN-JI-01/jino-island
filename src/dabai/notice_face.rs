@@ -39,6 +39,22 @@ impl Alert {
                 _ => None,
             };
         }
+        use crate::dabai_face as face;
+        let design=match self.title.as_str(){
+            "键盘输入语言" if self.body=="英语"=>Some(face::ENGLISH),
+            "电源已连接"=>Some(face::POWER_IN),
+            "电量偏低"=>Some(face::LOW_POWER), "充电完成"=>Some(face::FULL_POWER),
+            "会议提醒"=>Some(face::MEETING), "待办到时间了"=>Some(face::TASK),
+            "喝水时间到了"=>Some(face::DRINK), crate::app::SIT_TITLE=>Some(face::STRETCH),
+            "网络连接" if self.body.starts_with("以太网")=>Some(if self.body.ends_with("已断开"){56}else{55}),
+            "蓝牙设备" if self.bluetooth.is_some_and(|v|v.1.disconnected())=>Some(face::UNPAIRED),
+            "蓝牙设备" if self.bluetooth.is_some_and(|v|matches!(v.1,WirelessEvent::Connected|WirelessEvent::ReceiverInserted))=>Some(41),
+            "USB 已接入"=>Some(face::USB_IN), "USB 已弹出"=>Some(face::USB_OUT),
+            "正在打印"=>Some(face::PRINTING),"打印完成"=>Some(face::PRINTED),"打印已取消"=>Some(face::PRINT_CANCEL),
+            "蓝牙已开启"=>Some(face::RADIO_ON),"蓝牙已关闭"=>Some(face::RADIO_OFF),
+            "音乐播放"=>Some(13), _=>None,
+        };
+        if design.is_some(){return design;}
         let cue = match self.hud() {
             Some(SystemHud::Volume) => {
                 // The same live value drives the HUD slider, including a mute/drag
@@ -70,6 +86,7 @@ impl Alert {
                 None if self.body.ends_with("已断开") || self.body == "已断开连接" => Cue::BluetoothDown,
                 _ => Cue::BluetoothUp,
             },
+            Some(SystemHud::Peripheral | SystemHud::Music | SystemHud::FullPower) => return None,
             None => match self.title.as_str() {
                 "电量偏低" => Cue::Worried,
                 "新邮件" => Cue::Envelope,

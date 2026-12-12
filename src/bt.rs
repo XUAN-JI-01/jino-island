@@ -70,6 +70,7 @@ fn named_kind(label: &str) -> Option<DeviceKind> {
         (Speaker, &["speaker", "soundlink", "音箱", "音响"]),
         (Mic, &["microphone", "麦克风", "=mic"]),
         (Remote, &["遥控", "=remote"]),
+        (Phone, &["iphone","smartphone","手机","=phone"]),
         (Tablet, &["ipad", "tablet", "matepad", "平板"]),
         (Watch, &["手表", "^watch"]),
         (Band, &["手环", "=band"]),
@@ -219,6 +220,9 @@ mod tests {
     fn advertisement_names_override_generic_classes_and_match_complete_model_words() {
         use DeviceKind::*;
         for (name, expected) in [
+            ("我的 iPhone", Phone),
+            ("工作手机", Phone),
+            ("桌面音响", Speaker),
             ("X AirPods Max", Headphones),
             ("FreeBuds Pro 3", EarbudsStemTips),
             ("耳夹 OpenFit", OpenEar),

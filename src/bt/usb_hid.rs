@@ -70,7 +70,7 @@ fn file(path: &[u16], access: u32) -> Option<Owned<HANDLE>> {
 }
 
 impl Collection {
-    fn describe(path: &[u16], interface: Option<u8>) -> Option<Self> {
+    fn describe(path: &[u16], interface: Option<u8>, info_channel: bool) -> Option<Self> {
         let device = file(path, 0)?;
         let mut parser = PHIDP_PREPARSED_DATA::default();
         unsafe { HidD_GetPreparsedData(*device, &mut parser) }
@@ -79,7 +79,15 @@ impl Collection {
         let description = Descriptor(parser);
         let mut caps = HIDP_CAPS::default();
         (unsafe { HidP_GetCaps(description.0, &mut caps) } == HIDP_STATUS_SUCCESS).then_some(())?;
-        let access = usage(caps.UsagePage, caps.Usage, interface)?;
+        let access = if info_channel
+            && (caps.UsagePage, caps.Usage, interface) == (1, 0, Some(2))
+            && caps.InputReportByteLength == 33
+            && caps.OutputReportByteLength == 33
+        {
+            Access::Vendor
+        } else {
+            usage(caps.UsagePage, caps.Usage, interface)?
+        };
         let (output_len, feature_len) = match access {
             Access::Vendor => (
                 caps.OutputReportByteLength.into(),

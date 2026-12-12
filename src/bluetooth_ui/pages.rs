@@ -248,6 +248,7 @@ impl App {
         if d.kind == DeviceKind::Receiver24G && d.reading.is_none() {
             meter.linked = true;
             meter.value(c, x, 101., 26., H::Left);
+            if charge(d,meter.fx)==Some(true) { c.text(x,125.,crate::tr!("充电中","Charging"),10.5,W::Semibold,theme::GREEN,H::Left); }
             c.text(
                 x,
                 140.,

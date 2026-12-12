@@ -13,76 +13,48 @@ pub(crate) const ANGRY: usize = 6;
 pub(crate) const DIZZY: usize = 30;
 pub(crate) const BORED: usize = 31;
 
-pub(crate) const NAMES: [&str; 68] = [
-    "平静",
-    "开心",
-    "脸红",
-    "眨眼",
-    "心动",
-    "注意",
-    "生气",
-    "哭泣",
-    "担心",
-    "惊喜",
-    "思考",
-    "灵感",
-    "专注",
-    "听歌",
-    "打盹",
-    "飞吻",
-    "调皮",
-    "用力",
-    "害羞",
-    "得意",
-    "抱心",
-    "受挫",
-    "庆祝",
-    "饼干",
-    "礼物",
-    "收到消息",
-    "侧耳倾听",
-    "搬运文件",
-    "专注冲刺",
-    "充电中",
-    "晕乎乎",
-    "无聊", "扫描", "满格", "碰碰拳",
-    "侧耳听", "灵光一闪", "眨眼致意", "笑弯了眼", "好奇打量", "哈欠", "收到啦", "偷瞄",
-    "轻声", "正常音量", "大音量", "静音", "大写开启", "小写输入", "数字键开启", "数字键关闭", "网络接通", "网络断开", "电池供电", "切换输入法", "设备连上", "设备断开", "收到邮件",
-    "抿水微笑", "伸展舒眉", "期待开饭", "下班雀跃", "放松呼吸", "凝神倾听", "探头张望", "斟酌", "会心一笑", "目光追随",
-];
+mod atlas;
+mod eye_regions;
+mod motion;
+use motion::Lights;
+pub(crate) use atlas::*;
 
-/// Two tiny LEDs share a gaze target and blink without polling at animation
-/// rate while the strip is resting. The motion fits inside the native hit rect.
+/// The strip uses the same eye cells, rotated into the side dock when needed.
 pub(crate) fn strip_eyes(painter:&Painter, panel:Rect, cursor:Option<Pos2>, side:bool, time:f64, motion:bool, ink:Color32)->Duration {
-    let short=panel.width().min(panel.height());
-    let unit=(short/5.).clamp(0.5,1.4);
+    let (short,major)=(panel.width().min(panel.height()),panel.width().max(panel.height()));
     let cycle=(time.max(0.)/3.3).floor() as u64;
     let phase=(time.max(0.)%3.3) as f32;
     let duration=0.12+0.13*hash01(cycle+47);
     let first=0.8+0.7*hash01(cycle+13);
     let second=hash01(cycle+36)>0.68;
     let pulse=|start:f32|(1.-((phase-start)/duration*2.-1.).abs()).clamp(0.,1.);
-    let blink=if motion {pulse(first).max(if second {pulse(first+duration+0.13)}else{0.})}else{0.};
-    let major=if side {panel.height()}else{panel.width()};
-    let direction=cursor.map(|p|if side {p.y-panel.center().y}else{p.x-panel.center().x});
-    let target=(2.*hash01(cycle+39)-1.)*3.0;
-    let old=(2.*hash01(cycle.saturating_sub(1)+39)-1.)*3.0;
-    let look=direction.filter(|d|d.abs()<major*3.).map(|d|(d/(major*0.75)).clamp(-1.,1.)*3.)
-        .unwrap_or_else(||old+(target-old)*smoothstep(0.,0.38,phase));
-    let look=if motion {look*unit}else{0.};
-    let thickness=(unit*(2.6-1.65*blink)).max(0.75);
-    for dx in [-4.,4.] {
-        let axis=(dx*unit+look).clamp(-major*0.4,major*0.4);
-        let (offset,size)=if side {(vec2(0.,axis),vec2(thickness,unit*2.5))}else{(vec2(axis,0.),vec2(unit*2.5,thickness))};
-        painter.rect_filled(Rect::from_center_size(panel.center()+offset,size),0.,ink);
+    let lid=|delay| if motion {pulse(first+delay).max(if second {pulse(first+duration+0.13+delay)}else{0.})}else{0.};
+    let target=cursor.map(|p|crate::dabai_gestures::GazeWatch::at(panel,p).direction)
+        .map(|v| if side {vec2(v.y,v.x)}else{v})
+        .unwrap_or_else(|| if motion {idle_glance(time)} else {Vec2::ZERO});
+    let eyes=CellPose::new(0,target,[lid(0.),lid(0.025)],0.,0.);
+    let lights=Lights::new(0,motion.then_some(time));
+    let pitch=(short*0.96/5.).min(major/15.);
+    let mut mesh=Mesh::default();
+    for y in 2..=6 {
+        for x in 0..15 {
+            let pixel=lights.pixel(&eyes,x,y,false);
+            if pixel.a()==0 {continue;}
+            let (along,across)=((x as f32-7.)*pitch,(y as f32-4.)*pitch);
+            let offset=if side {vec2(across,along)} else {vec2(along,across)};
+            mesh.add_colored_rect(Rect::from_center_size(panel.center()+offset,Vec2::splat(0.9*pitch)),
+                ink.gamma_multiply(f32::from(pixel.a())/255.));
+        }
     }
+    painter.add(Shape::mesh(mesh));
     if !motion {return Duration::MAX;}
     let mut next=3.3-phase;
-    for (start,end) in [(0.,0.38),(first,first+duration),
-        (if second {first+duration+0.13}else{3.3},if second {first+2.*duration+0.13}else{3.3})] {
+    for (start,end) in [(0.,0.38),(first,first+duration+0.025),
+        (if second {first+duration+0.13}else{3.3},if second {first+2.*duration+0.155}else{3.3})] {
         if phase<start {next=next.min(start-phase);} else if phase<end {next=next.min(1./30.);}
     }
-    Duration::from_secs_f32(next.max(0.01))
+    let next=Duration::from_secs_f32(next.max(0.01)).min(motion::wake(0,time));
+    if cursor.is_none() {next.min(glance_wake(time))} else {next}
 }
 
 struct LidFrame {
@@ -129,73 +101,10 @@ struct Gesture {
     look: Vec2,
     press: f32,
     blink: f32,
+    other_blink: Option<f32>,
     peek: f32,
     listening: Option<crate::pet::MusicEyes>,
-}
-
-// Each row is a five-bit LED scanline. Unlit cells always show the background.
-type Glyph = [u8; 5];
-const OPEN: Glyph = [0b01100; 5];
-const TALL: Glyph = [0b01110; 5];
-const SHORT: Glyph = [0, 0b01100, 0b01100, 0b01100, 0];
-const DOT: Glyph = [0, 0, 0b01100, 0b01100, 0];
-const SMILE: Glyph = [0, 0b00100, 0b01010, 0b10001, 0];
-const GRIN: Glyph = [0b01110, 0b11011, 0b10001, 0, 0];
-const CLOSED: Glyph = [0, 0, 0b11111, 0, 0];
-const SLEEP: Glyph = [0, 0, 0, 0b10001, 0b01110];
-const HEART: Glyph = [0b01010, 0b11111, 0b11111, 0b01110, 0b00100];
-const SPARK: Glyph = [0b00100, 0b01110, 0b11111, 0b01110, 0b00100];
-const ROUND: Glyph = [0b01110, 0b10001, 0b10001, 0b10001, 0b01110];
-const WINK: Glyph = [0b00010, 0b00100, 0b01000, 0b00100, 0b00010];
-const LOWER: Glyph = [0, 0, 0b01110, 0b01110, 0b01110];
-const SOFT: Glyph = [0, 0b01110, 0b01110, 0b01110, 0];
-const LEVEL: Glyph = [0, 0b11111, 0b01110, 0, 0];
-const SQUINT: Glyph = [0, 0b11000, 0b01110, 0b00111, 0];
-const ANGRY_LID: Glyph = [0b10000, 0b01000, 0b00110, 0b00110, 0];
-const DROOP: Glyph = [0, 0b00001, 0b00110, 0b01100, 0b01100];
-const PEEK: Glyph = [0, 0b01110, 0b01100, 0b01100, 0];
-const GLANCE: Glyph = [0b01100, 0b01100, 0b00110, 0b00110, 0];
-const TEAR: Glyph = [0, 0b01111, 0b00010, 0b00010, 0b00010];
-const DIZZY_EYE: Glyph = [0b11111, 0b10001, 0b10101, 0b10001, 0b11111];
-const ARC: Glyph = [0, 0, 0b01110, 0b10001, 0];
-const LOW_LID: Glyph = [0, 0, 0b11111, 0b00110, 0];
-
-const fn mirror(mut eye: Glyph) -> Glyph {
-    let mut row = 0;
-    while row < 5 {
-        eye[row] = eye[row].reverse_bits() >> 3;
-        row += 1;
-    }
-    eye
-}
-
-fn expression(face: usize) -> [Glyph; 2] {
-    // The first three poses follow the original Jino sheet: two vertical LEDs,
-    // a pair of smiling arches and one open eye beside a wink.
-    match face {
-        1 => [SMILE; 2], 2 => [SMILE, ARC], 3 => [OPEN, WINK],
-        4 => [HEART; 2], 5 => [OPEN, ROUND], 6 => [ANGRY_LID, mirror(ANGRY_LID)],
-        7 => [TEAR, mirror(TEAR)], 8 => [DROOP, mirror(DROOP)], 9 => [ROUND; 2],
-        10 => [mirror(GLANCE), OPEN], 11 => [SPARK, OPEN], 12 => [SQUINT, mirror(SQUINT)],
-        13 => [GRIN, SMILE], 14 => [SLEEP; 2], 15 => [WINK, HEART], 16 => [WINK, OPEN],
-        17 => [mirror(WINK), WINK], 18 => [ARC, SLEEP], 19 => [LEVEL, SMILE],
-        20 => [SMILE, HEART], 21 => [SLEEP, DROOP], 22 => [SPARK; 2], 23 => [ARC, SMILE],
-        24 => [ROUND, SPARK], 25 => [SHORT, ROUND], 26 => [PEEK, OPEN],
-        27 => [LOWER, SOFT], 28 => [ANGRY_LID, mirror(SQUINT)], 29 => [OPEN, SPARK],
-        30 => [DIZZY_EYE; 2], 31 => [LOW_LID, CLOSED], 32 => [GLANCE, GLANCE],
-        33 => [ROUND, TALL], 34 => [GRIN, mirror(WINK)], 35 => [OPEN, PEEK],
-        36 => [SHORT, SPARK], 37 => [CLOSED, SMILE], 38 => [GRIN; 2],
-        39 => [ROUND, SOFT], 40 => [SLEEP, DOT], 41 => [ARC; 2], 42 => [PEEK, DOT],
-        43 => [mirror(PEEK), OPEN], 44 => [SOFT; 2], 45 => [mirror(WINK), mirror(SQUINT)],
-        46 => [CLOSED; 2], 47 => [TALL; 2], 48 => [DOT; 2],
-        49 => [OPEN, TALL], 50 => [SHORT, LOW_LID], 51 => [SMILE, GRIN],
-        52 => [DROOP, SLEEP], 53 => [SHORT; 2], 54 => [SOFT, GLANCE],
-        55 => [SMILE, SOFT], 56 => [DROOP, PEEK], 57 => [LOWER, DOT],
-        58 => [ARC, SHORT], 59 => [GRIN, TALL], 60 => [ROUND, SMILE], 61 => [SPARK, GRIN],
-        62 => [ARC, LOWER], 63 => [GLANCE, TALL], 64 => [mirror(GLANCE), ROUND],
-        65 => [LEVEL, PEEK], 66 => [GRIN, ARC], 67 => [OPEN, GLANCE],
-        _ => [OPEN; 2],
-    }
+    time: Option<f64>,
 }
 
 #[derive(Clone, Copy)]
@@ -203,57 +112,121 @@ pub(crate) struct MatrixPose {
     pub from: usize,
     pub to: usize,
     pub mix: f32,
-    pub blink: f32,
+    pub blink: [f32;2],
     pub press: f32,
     pub peek: f32,
     pub gaze: Vec2,
+    pub time: Option<f64>,
+}
+
+/// A pose animates the light inside an eye's own rectangle. Its bounds and all
+/// surrounding artwork use atlas coordinates throughout the gesture.
+struct CellPose {
+    pattern: &'static [&'static [u8; 15]; 10],
+    eyes: [[u8;4];2],
+    gaze: Vec2,
+    trailing: [Option<(usize,usize)>;2],
+    lids: [f32;2],
+    peek: f32,
+}
+
+impl CellPose {
+    fn new(id:usize, gaze:Vec2, blink:[f32;2], press:f32, peek:f32)->Self {
+        let index=atlas::PATTERN_IDS.get(id).copied().unwrap_or(0);
+        let squeeze=0.60*press.clamp(0.,1.);
+        let eyes=eye_regions::EYES[index];
+        let pattern=&atlas::PATTERNS[index];
+        let gaze=gaze.clamp(Vec2::splat(-1.),Vec2::splat(1.));
+        let trailing=eyes.map(|[l,t,r,b]|{
+            if gaze.length_sq()<0.35{return None;}
+            let mut best=None;let mut score=f32::INFINITY;let mut lit=0;
+            for y in usize::from(t)..=usize::from(b){for x in usize::from(l)..=usize::from(r){
+                if pattern[y][x]!=b'1'{continue;}
+                lit+=1;
+                let projection=x as f32*gaze.x+y as f32*gaze.y;
+                if projection<score {score=projection;best=Some((x,y));}
+            }}
+            best.filter(|_|lit>=2)
+        });
+        Self {pattern,eyes,gaze,trailing,
+            lids:blink.map(|b| b+squeeze*(1.-b)), peek:if id==14 {peek}else{0.}}
+    }
+
+    fn pixel(&self, x:usize, y:usize, dark:bool)->Color32 {
+        let cell=self.pattern[y][x];
+        let white=if dark {Color32::from_gray(32)} else {Color32::WHITE};
+        if cell > b'1' {
+            let rgb = match cell {
+                b'2'=>[255,219,98], b'3'=>[255,84,84], b'4'=>[141,218,247],
+                b'5'=>[255,164,201], b'6'=>[99,230,139], _=>return Color32::TRANSPARENT,
+            };
+            let [r,g,b]=if dark {rgb.map(|v|(v as f32*0.50) as u8)}else{rgb};
+            return Color32::from_rgb(r,g,b);
+        }
+        let lit=cell==b'1';
+        for (i,&[left,top,right,bottom]) in self.eyes.iter().enumerate() {
+            let (x,y)=(x as u8,y as u8);
+            if x<left || x>right || y<top || y>bottom {continue;}
+            let axis=|n:u8,lo:u8,hi:u8| if hi==lo {0.} else {2.*f32::from(n-lo)/f32::from(hi-lo)-1.};
+            let local=vec2(axis(x,left,right),axis(y,top,bottom));
+            // The leading cells stay bright, the trailing cells recede. A small
+            // highlight may light an empty cell inside a hollow eye.
+            let toward=local.dot(self.gaze);
+            let mut on=lit;
+            if self.gaze.length_sq()>0.16 && bottom>top {
+                // Keep the eye anchored. Extend a leading inside corner and
+                // trim one trailing section using whole, opaque LEDs.
+                if lit && toward < -0.46 && (local.y<0.15 || right-left>2) {on=false;}
+                if !lit && toward>0.58 && (local.y.abs()<0.8 || bottom-top<=2){on=true;}
+            }
+            if self.trailing[i]==Some((usize::from(x),usize::from(y))){on=false;}
+            let lid=self.lids[i].clamp(0.,1.);
+            let height=f32::from(bottom-top);
+            if height<=1. {
+                if lid>0.52 && x==left && (y==top || bottom==top){on=false;}
+                if self.peek>0.55 && y==top && x==right {on=true;}
+            } else if lid>0. {
+                let seam=(f32::from(top)+height*0.60).round();
+                let lower=(f32::from(bottom)-(f32::from(bottom)-seam)*lid*lid).round();
+                let upper=(f32::from(top)+(seam-f32::from(top))*lid).round();
+                let row=f32::from(y);
+                on=(on || (row==seam && lid>0.52)) && row>=upper && row<=lower;
+            }
+            return if on {white} else {Color32::TRANSPARENT};
+        }
+        if lit {white} else {Color32::TRANSPARENT}
+    }
 }
 
 impl MatrixPose {
-    /// Emits device-pixel-aligned squares. Aperture changes redistribute light
-    /// between rows instead of stretching the individual LEDs into rectangles.
-    pub(crate) fn dots(&self, side: usize, center: Pos2, unit: f32, ppp: f32, mut emit: impl FnMut(Rect, f32)) {
-        let pitch = (3.25 * unit * ppp).ceil().max(2.);
-        let gap = (0.16 * pitch).round().clamp(1., pitch - 1.);
-        let size = pitch - gap;
-        let blend = self.mix.clamp(0., 1.);
-        let t = if side == 1 { ((blend - 0.08) / 0.92).clamp(0., 1.) } else { blend };
-        let before = expression(self.from)[side];
-        let after = expression(self.to)[side];
-        let peek = if self.to == 14 { self.peek.clamp(0., 1.) } else { 0. };
-        let press = self.press.clamp(-0.15, 1.);
-        let aperture = (1. - self.blink.clamp(0., 1.)) * (1. - 0.40 * press);
-        let rebound = if self.from == self.to { 0. } else { (blend * std::f32::consts::PI).sin() };
-        let gaze = self.gaze.clamp(Vec2::splat(-1.), Vec2::splat(1.)) * 3.;
-        let x = if side == 0 { -13. } else { 13. };
-        let origin = (center + (gaze + vec2(x, press - 1.4 * rebound)) * unit) * ppp;
-        let left = (origin.x - pitch * 2. - size * 0.5).round();
-        let top = (origin.y - pitch * 2. - size * 0.5).round();
-        let mut lights = [[0.0_f32; 5]; 5];
-        for row in 0..5 {
-            let y = ((row as f32 - 2.) * aperture + 2.).clamp(0., 4.);
-            let lo = y.floor() as usize;
-            let hi = (lo + 1).min(4);
-            for col in 0..5 {
-                let mask = 1 << (4 - col);
-                let lit = |glyph: Glyph| f32::from(u8::from(glyph[row] & mask != 0));
-                let target = lit(after) + (lit(OPEN) - lit(after)) * peek;
-                let strength = lit(before) + (target - lit(before)) * t;
-                lights[lo][col] = lights[lo][col].max(strength * (1. - y.fract()));
-                lights[hi][col] = lights[hi][col].max(strength * y.fract());
-            }
-        }
-        for (row, values) in lights.iter().enumerate() {
-            for (col, &level) in values.iter().enumerate() {
-                if level > 0.001 {
-                    let min = Pos2::new(left + col as f32 * pitch, top + row as f32 * pitch) / ppp;
-                    emit(Rect::from_min_size(min, Vec2::splat(size / ppp)), level);
-                }
+    pub(crate) fn dots(&self, bounds:Rect, unit:f32, ppp:f32, dark:bool, mut emit:impl FnMut(Rect,Color32)) {
+        const ENLARGEMENT:f32=1.5;
+        let space=bounds.size()*ppp;
+        let pitch=(2.5*unit*ppp*ENLARGEMENT).round().max(1.).min(space.x/15.).min(space.y/10.);
+        let pitch=if pitch>=1. {pitch.floor()}else{pitch};
+        if pitch<=0. {return;}
+        // Whole physical pixels, with the smallest available unlit seam.
+        let side=(pitch-1.).max(1.).min(pitch);
+        let origin=bounds.center()*ppp-vec2(7.*pitch+0.5*side,4.5*pitch+0.5*side);
+        let prev=Lights::new(self.from,self.time);
+        let next=Lights::new(self.to,self.time);
+        let before=CellPose::new(self.from,self.gaze,self.blink,self.press,self.peek);
+        let after=CellPose::new(self.to,self.gaze,self.blink,self.press,self.peek);
+        for row in 0..10 {
+            for col in 0..15 {
+                let use_next=self.from==self.to || self.mix>=1. || self.mix>0. &&
+                    self.mix>=motion::switch_at(self.to,col,row,after.pattern[row][col]);
+                let color=if use_next {next.pixel(&after,col,row,dark)} else {prev.pixel(&before,col,row,dark)};
+                if color.a()==0 {continue;}
+                let x=(origin.x+col as f32*pitch).round()/ppp;
+                let y=(origin.y+row as f32*pitch).round()/ppp;
+                let dot=Rect::from_min_size(Pos2::new(x,y),Vec2::splat(side/ppp)).intersect(bounds);
+                if dot.is_positive(){emit(dot,color);}
+
             }
         }
     }
 }
-
 
 #[derive(Clone, Copy)]
 pub(crate) enum FaceStyle { Robot, Eyes { dark: bool } }
@@ -283,29 +256,44 @@ fn draw(painter: &Painter, rect: Rect, from: usize, to: usize, mix: f32, style: 
     };
     let blend = blend.clamp(0.,1.);
     let dark = matches!(style, FaceStyle::Eyes { dark:true });
-    let color = |expression| match expression {
-        4|15|20 if dark => Color32::from_rgb(148,36,63),
-        22|24 if dark => Color32::from_rgb(115,78,6),
-        7 if dark => Color32::from_rgb(17,89,114),
-        4|15|20 => Color32::from_rgb(255,120,133),
-        22|24 => Color32::from_rgb(255,219,98),
-        7 => Color32::from_rgb(141,218,247),
-        _ if dark => Color32::from_gray(32), _ => Color32::from_gray(246),
-    };
-    let colored=crate::paint::mix(color(from),color(to),blend);
-    let pose = MatrixPose { from, to, mix: blend, blink: gesture.blink, press, peek: gesture.peek, gaze: gesture.look };
-    for side in 0..2 {
-        let mut mesh = Mesh::default();
-        pose.dots(side, center, u, painter.ctx().pixels_per_point(), |rect, level| {
-            mesh.add_colored_rect(rect, colored.gamma_multiply(level));
-        });
-        painter.add(Shape::mesh(mesh));
-    }
+    let pose = MatrixPose { from, to, mix: blend, blink: [gesture.blink, gesture.other_blink.unwrap_or(gesture.blink)], press, peek: gesture.peek, gaze: gesture.look, time:gesture.time };
+    let mut mesh = Mesh::default();
+    let bounds=if matches!(style,FaceStyle::Robot) {Rect::from_center_size(center,vec2(61.,28.)*u)}else{rect};
+    pose.dots(bounds, u, painter.ctx().pixels_per_point(), dark, |rect, color| mesh.add_colored_rect(rect, color));
+    painter.add(Shape::mesh(mesh));
 }
 
 pub(crate) fn preview(painter: &Painter, rect: Rect, face: usize, _dark_ink: bool, blink: f32, pointer: Option<Pos2>) {
-    let look = pointer.map_or(Vec2::ZERO, |p| crate::dabai_gestures::GazeWatch::at(rect, p).direction);
-    draw(painter, rect, face, face, 1., FaceStyle::Robot, Gesture { look, blink: blink.clamp(0., 1.), ..Default::default() });
+    let ctx=painter.ctx();
+    if !painter.clip_rect().intersects(rect){return;}
+    let animated=crate::bar_layout::animations_enabled() && ctx.style().animation_time>0.;
+    let time=ctx.input(|i| i.time);
+    // Eight phase groups keep gallery wakeups bounded even with all tiles in view.
+    let phase=time+(face%8) as f64*0.42;
+    let lids=blink_clock(phase,face==14);
+    let other=blink_clock(phase-0.026,face==14);
+    let idle=if animated {idle_glance(phase)} else {Vec2::ZERO};
+    let look=pointer.map_or(idle,|p|crate::dabai_gestures::GazeWatch::at(rect,p).direction);
+    if animated {ctx.request_repaint_after(lids.next.min(other.next).min(glance_wake(phase)).min(motion::wake(face,time)));}
+    draw(painter,rect,face,face,1.,FaceStyle::Robot,Gesture {
+        look,time:animated.then_some(time), blink:if animated {blink.max(if face==14 {0.} else {lids.amount})} else {0.},
+        other_blink:Some(if animated && face!=14 {blink.max(other.amount)} else {0.}),
+        peek:if animated && face==14 {lids.amount}else{0.},..Default::default()
+    });
+}
+
+fn idle_glance(time:f64)->Vec2 {
+    let cycle=(time.max(0.)/3.6).floor() as u64;
+    let phase=(time.max(0.)%3.6) as f32;
+    let ease=smoothstep(0.,0.55,phase);
+    let offset=|key|vec2((hash01(key)-0.5)*1.55,(hash01(key+71)-0.5)*0.8);
+    let old=offset(cycle.saturating_sub(1));
+    old+(offset(cycle)-old)*ease
+}
+
+fn glance_wake(time:f64)->Duration {
+    let phase=time.rem_euclid(3.6);
+    Duration::from_secs_f64(if phase<0.55 {1./25.}else{3.6-phase})
 }
 
 fn scheduled_lids(c: &Card<'_>, time: f64, napping: bool) -> Gesture {
@@ -313,18 +301,19 @@ fn scheduled_lids(c: &Card<'_>, time: f64, napping: bool) -> Gesture {
         return Gesture::default();
     }
     let lids = blink_clock(time, napping);
+    let other=blink_clock(time-0.026,napping);
+    let wake=lids.next.min(other.next);
     if let Some(frame) = c.face_pointer {
-        frame.blinking.set(frame.blinking.get() || lids.active);
-        frame.next_blink.set(frame.next_blink.get().min(lids.next));
+        frame.blinking.set(frame.blinking.get() || lids.active || other.active);
+        frame.next_blink.set(frame.next_blink.get().min(wake));
     } else {
-        c.ui.ctx().request_repaint_after(lids.next);
+        c.ui.ctx().request_repaint_after(wake);
     }
     if napping { Gesture { peek: lids.amount, ..Default::default() } }
-    else { Gesture { blink: lids.amount, ..Default::default() } }
+    else { Gesture { blink: lids.amount, other_blink:Some(other.amount), ..Default::default() } }
 }
 
-/// At just 38 points wide the eye pair is the character's identifying detail.
-/// Translate it as one piece; only the shell squeezes or the lids blink.
+/// Draw the same fixed-cell portrait in the compact progress indicator.
 pub(crate) fn on_progress(c: &Card<'_>, rect: Rect, from: usize, to: usize, mix: f32, time: f64, gaze: Vec2) {
     if !c.painter.clip_rect().intersects(rect) || c.painter.opacity() <= 0.001 { return; }
     in_rect(c, rect, from, to, mix, time, FaceStyle::Robot, gaze, 0., None);
@@ -348,8 +337,20 @@ pub(crate) fn in_rect(
     let animated = crate::bar_layout::animations_enabled() && c.ui.style().animation_time > 0.;
     let look = look.clamp(Vec2::splat(-1.), Vec2::splat(1.));
     let gesture = if animated {
-        let lids = scheduled_lids(c, t, face == 14 && (mix >= 1. || from == face));
-        Gesture { look, press: press.clamp(-0.15, 1.), listening, ..lids }
+        let phase=t+(face%8) as f64*0.42;
+        let look=if look.length_sq()<0.01 {
+            if c.live && c.face_pointer.is_none_or(|frame|frame.face_visible) {
+                c.ui.ctx().request_repaint_after(glance_wake(phase));
+            }
+            idle_glance(phase)
+        } else {look};
+        let lids = scheduled_lids(c, phase, face == 14 && (mix >= 1. || from == face));
+        if c.live && c.face_pointer.is_none_or(|f|f.face_visible) {
+            let after=motion::wake(face,t);
+            if let Some(frame)=c.face_pointer{frame.next_blink.set(frame.next_blink.get().min(after));}
+            else if after!=Duration::MAX {c.ui.ctx().request_repaint_after(after);}
+        }
+        Gesture { look, press: press.clamp(-0.15, 1.), listening,time:Some(t), ..lids }
     } else {
         Gesture { look, ..Default::default() }
     };

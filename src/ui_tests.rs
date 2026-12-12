@@ -2897,7 +2897,7 @@ fn island_lyrics_keep_title_fallback_and_intro_and_gaps(){
 }
 
 #[test]
-fn island_lyrics_title_fallback_shows_cover_and_scrolls_long_names_without_a_timeline(){
+fn island_lyrics_title_fallback_shows_jino_and_scrolls_long_names_without_a_timeline(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let mut h=H::new();h.app.settings.minimal=true;h.app.settings.island_lyrics=true;
     h.media=crate::smtc::NowPlaying{title:"没有歌词的钢琴曲".repeat(20),artist:"示例演奏者".into(),playing:true,artwork:Some(std::sync::Arc::new(egui::ColorImage::new([8,8],egui::Color32::BLUE))),..Default::default()};
@@ -2911,8 +2911,11 @@ fn island_lyrics_title_fallback_shows_cover_and_scrolls_long_names_without_a_tim
     let (later,next_clip)=title_rect(&h);
     assert_eq!(clip,next_clip);
     if crate::bar_layout::animations_enabled() { assert!(later.pos.x<text.pos.x-10.0); }
-    let cover=h.app.music_artwork.as_ref().unwrap().1.id();
-    assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Rect(r)if r.brush.as_ref().is_some_and(|b|b.fill_texture_id==cover)&&h.region.contains_rect(r.rect))),"无歌词时仍应绘制封面");
+    let wave=h.ctx.read_response(egui::Id::new(("card",true,"resident-music-open"))).unwrap().interact_rect;
+    h.click(egui::pos2(wave.right()-8.,wave.center().y));
+    assert!(h.app.open && h.app.page()==crate::app::MUSIC_PAGE);
+    assert!(!h.cmds.contains(&crate::app::Cmd::Media(crate::smtc::Transport::Toggle)));
+
 }
 
 #[test]
@@ -5605,10 +5608,10 @@ fn volume_hud_drag_maps_pointer_to_percentage(){
     h.click_notice_badge();
     // 缩短后的系统音量条仍支持点击和拖动。
     let (x0,y)=if h.app.compact_notices(){(h.notice_button().left()+crate::app::HUD_TRACK_X,55.0)}else{(WIN_W/2.0-h.app.current_width()/2.0+h.app.pet_space()+crate::app::HUD_TRACK_X,19.0)};
-    let press=Pos2::new(x0+52.0,y);
+    let press=Pos2::new(x0+crate::app::HUD_TRACK_W*0.35,y);
     h.cursor=Some(press);h.frame(vec![egui::Event::PointerMoved(press)]);
     h.frame(vec![egui::Event::PointerButton{pos:press,button:egui::PointerButton::Primary,pressed:true,modifiers:Default::default()}]);
-    let to=Pos2::new(x0+105.0,y);
+    let to=Pos2::new(x0+crate::app::HUD_TRACK_W*0.70,y);
     h.cursor=Some(to);h.frame(vec![egui::Event::PointerMoved(to)]);
     h.frame(vec![egui::Event::PointerButton{pos:to,button:egui::PointerButton::Primary,pressed:false,modifiers:Default::default()}]);
     let last=h.cmds.iter().rev().find_map(|c|match c{crate::app::Cmd::SetVolume(v)=>Some(*v),_=>None});
@@ -5829,7 +5832,8 @@ fn full_notifications_return_when_island_lyrics_are_not_visible(){
         let mut h=H::new();h.app.settings.pet=true;h.app.settings.island_lyrics=lyrics;
         if music {h.media=crate::smtc::NowPlaying{title:"Track".into(),artist:"Artist".into(),playing:true,duration:120.0,..Default::default()};}
         for _ in 0..90{h.frame(vec![]);}h.app.alert("大写锁定","已开启",5,false);for _ in 0..60{h.frame(vec![]);}
-        for label in ["大写锁定","已开启"]{assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text()==label&&t.opacity_factor>0.9&&s.clip_rect.contains(t.visual_bounding_rect().center()))),"非岛上歌词状态应直接显示通知文案：{label}");}
+        assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text()=="大写锁定"&&t.opacity_factor>0.9&&s.clip_rect.contains(t.visual_bounding_rect().center()))));
+        assert_eq!(h.app.notice.as_ref().unwrap().body,"已开启");
         assert!((h.app.current_width() - crate::extras::KEYBOARD_HUD_WIDTH - h.app.pet_space()).abs() < 1.0,
             "完整键盘提示为文案和Jino各自预留宽度");
     }
@@ -6124,7 +6128,7 @@ fn calendar_notice_opens_the_calendar_instead_of_mail() {
     h.app.calendar.config=Some(crate::calendar::Config{provider:crate::calendar::Provider::Feishu,username:"demo".into(),href:None,server:None});
     h.app.calendar_event(crate::calendar::Event::Synced{config:h.app.calendar.config.clone().unwrap(),events:vec![crate::mail::Meeting{ all_day:false, end:None,title:"产品评审".into(),start,at:"10-31 15:00".into(),uid:"calendar-review".into()}],at:"10-31 14:50".into()});
     for _ in 0..60 {h.frame(vec![]);}
-    h.click_notice_badge();
+    h.click_text("产品评审");h.frame(vec![]);
     assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="查看")),"会议提醒按钮使用「查看」");
     assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="产品评审")),"会议名称应独立显示");
     h.click_text("查看");
@@ -6144,6 +6148,7 @@ fn mail_meeting_notice_opens_its_calendar_day() {
     h.app.mail.recent.push(crate::mail::Item {received_unix: None, account:"demo@example.com".into(),from:"项目组".into(),subject:"会议邀请".into(),html: String::new().into(), summary:String::new().into(),links:vec![],code:None,time:"14:50".into(),uid:9,
         meeting:Some(crate::mail::Meeting{ all_day:false, end:None,title:"产品评审".into(),start:chrono::Local::now().timestamp()+600,at:"10-31 15:00".into(),uid:"mail-review".into()})});
     for _ in 0..60 {h.frame(vec![]);}
+    h.click_text("产品评审");h.frame(vec![]);
     h.click_text("查看");
     assert_eq!(h.app.page,7);
     assert!(h.app.open);
@@ -6588,12 +6593,12 @@ fn language_notice_text_is_vertically_centered() {
     h.click_notice_badge();
     fn find(shapes:&[egui::epaint::ClippedShape])->Option<Rect>{
         shapes.iter().find_map(|s|match &s.shape {
-            egui::Shape::Text(text) if text.galley.text()=="英语"=>Some(text.visual_bounding_rect()),
+            egui::Shape::Text(text) if text.galley.text()=="英"=>Some(text.visual_bounding_rect()),
             _=>None,
         })
     }
     let text=find(&h.shapes).expect("输入语言状态应可见");
-    assert!((text.center().y-19.0).abs()<1.0,"文字应与图标垂直居中：{text:?}");
+    assert!((text.center().y-crate::app::BAR_H/2.).abs()<1.0,"文字应与图标垂直居中：{text:?}");
 }
 
 #[test]
@@ -6979,21 +6984,22 @@ fn new_notification_sways_twice_then_stops_and_restarts_on_the_next_one() {
 #[test]
 fn hud_titles_and_states_share_the_icon_center_without_overlapping() {
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
-    for (title,body,left,right) in [
-        ("网络连接","Wi-Fi · 网络已连接","Wi-Fi","网络已连接"),
-        ("网络连接","以太网 · 网络已断开","以太网","网络已断开"),
-        ("大写锁定","已开启","大写锁定","已开启"),
-        ("键盘输入语言","中文","输入语言","中文"),
-        ("电源已连接","当前电量 76%","电源已连接","当前电量 76%"),
-        ("已切换电池供电","当前电量 76%","电池供电","当前电量 76%"),
+    for (title,body,label) in [
+        ("网络连接","Wi-Fi · 网络已连接","Wi-Fi 已连接"),
+        ("网络连接","以太网 · 网络已断开","以太网 已断开"),
+        ("大写锁定","已开启","大写锁定"),
+        ("键盘输入语言","中文","输入语言"),
+        ("电源已连接","当前电量 76%","正在充电"),
+        ("已切换电池供电","当前电量 76%","电池供电"),
     ] {
-        let mut h=H::new();h.frame(vec![]);h.app.alert(title,body,5,false);
+        let mut h=H::new(); h.frame(vec![]);h.app.alert(title,body,5,false);
         for _ in 0..60{h.frame(vec![]);}
-        h.click_notice_badge();
-        let find=|needle:&str|h.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t)if t.galley.text()==needle=>Some(t.visual_bounding_rect()),_=>None}).unwrap_or_else(||panic!("未显示状态文字：{needle}"));
-        let l=find(left);let r=find(right);
-        assert!((l.center().y-19.0).abs()<1.0 && (r.center().y-19.0).abs()<1.0,"{title} 应垂直居中");
-        assert!(l.right()+8.0<=r.left(),"{title} 的标题和状态应留出间距");
+        let bounds=h.shapes.iter().find_map(|s|match &s.shape {
+            egui::Shape::Text(t) if t.galley.text()==label=>Some(t.visual_bounding_rect()),_=>None,
+        }).expect(label);
+        let panel=h.app.island_rect(Rect::from_min_size(Pos2::ZERO,egui::vec2(WIN_W,WIN_H)),h.app.w.pos,h.app.h.pos);
+        assert!(panel.contains_rect(bounds) && bounds.right()+8. < panel.right()-25.,"{label}: {bounds:?}");
+        assert!((bounds.center().y-panel.center().y).abs()<1.);
     }
 }
 
@@ -7002,7 +7008,7 @@ fn low_power_notice_dismisses_without_opening_the_mail_page() {
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());let mut h=H::new();
     h.frame(vec![]);h.app.alert("电量偏低","剩余 18% · 请连接电源",5,false);
     for _ in 0..60{h.frame(vec![]);}
-    h.click_text("知道了");
+    h.click_text("电量偏低");
     assert!(h.app.notice.is_none());
     assert_eq!(h.app.page,0,"低电量提示只需确认关闭");
 }
@@ -7464,17 +7470,17 @@ fn meeting_notice_prioritizes_the_start_time_and_keeps_actions_aligned(){
         let start=chrono::Local::now()+chrono::Duration::minutes(10);
         h.app.meeting_alert(crate::mail::Meeting{ all_day:false,title:"产品评审".into(),start:start.timestamp(),end:None,at:start.format("%m-%d %H:%M").to_string(),uid:"meeting-layout".into()},"邮件 · product-and-design-team@company-example.com".into(),7);
         for _ in 0..90{h.frame(vec![]);}
-        h.click_notice_badge();
+        h.click_text("产品评审");h.frame(vec![]);
         assert!(!h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().starts_with("邮件 · "))),"软件名称仅用于识别图标，不占用提醒正文");
-        let clock=h.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==start.format("%H:%M").to_string()=>Some((t.visual_bounding_rect(),s.clip_rect,t.pos.x,t.galley.job.sections[0].format.font_id.size)),_=>None}).unwrap();
-        let countdown=h.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text().ends_with("分钟后")=>Some((t.visual_bounding_rect(),t.galley.job.sections[0].format.color)),_=>None}).unwrap();
+        let clock=h.shapes.iter().rev().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==start.format("%H:%M").to_string()=>Some((t.visual_bounding_rect(),s.clip_rect,t.pos.x,t.galley.job.sections[0].format.font_id.size)),_=>None}).unwrap();
+        let countdown=h.shapes.iter().rev().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text().ends_with("分钟后")=>Some((t.visual_bounding_rect(),t.galley.job.sections[0].format.color)),_=>None}).unwrap();
         assert!(clock.0.right()+12.0<=countdown.0.left(),"缩放 {ppp}：开始时刻与倒计时应保持间距");
         assert!(clock.1.contains_rect(clock.0),"大号时刻不能被提醒条裁切");
         assert_eq!(countdown.1,egui::Color32::WHITE,"倒计时使用白色，强调色保留给来源 Logo");
-        let title=h.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()=="产品评审"=>Some((t.pos.x,t.galley.job.sections[0].format.font_id.size)),_=>None}).unwrap();
+        let title=h.shapes.iter().rev().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()=="产品评审"=>Some((t.pos.x,t.galley.job.sections[0].format.font_id.size)),_=>None}).unwrap();
         assert!(clock.3>=28.0 && clock.3>title.1,"开始时刻应比事项名称更醒目");
         assert!((title.0-clock.2).abs()<0.5,"开始时刻与标题应沿同一列对齐");
-        let date=h.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text().contains('月') && t.galley.text().contains('日')=>Some((t.visual_bounding_rect(),t.pos.x)),_=>None}).unwrap();
+        let date=h.shapes.iter().rev().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text().contains('月') && t.galley.text().contains('日')=>Some((t.visual_bounding_rect(),t.pos.x)),_=>None}).unwrap();
         let button=h.ctx.read_response(egui::Id::new(("card",true,"meeting-action"))).unwrap().rect;
         assert!((date.0.center().y-button.center().y).abs()<0.5,"日期与查看按钮应垂直居中对齐");
         assert!(((date.1-clock.1.left())-(clock.1.right()-button.right())).abs()<0.5,"卡片左右应保留相同边距");
@@ -7515,9 +7521,9 @@ fn calendar_notice_overrides_island_lyrics_and_restores_the_current_line(){
     h.app.meeting_alert(crate::mail::Meeting{ all_day:false,title:"优先会议".into(),start:chrono::Local::now().timestamp()+600,end:None,at:String::new(),uid:"priority".into()},"飞书".into(),7);
     for _ in 0..90{h.frame(vec![]);}
     assert!(!h.app.compact_notices(),"日程提醒不应缩成歌词旁的小图标");
-    assert!(h.hit.height()>130.0,"应直接展示完整 A 版提醒");
+    assert!((h.app.h.target-crate::app::BAR_H).abs()<0.5,"日程使用单行提醒");
     assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="优先会议")));
-    assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="查看")));
+    assert!(h.ctx.read_response(egui::Id::new(("card",true,"slim-reminder"))).is_some());
     assert!(!h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="首句歌词")));
     let active=h.app.notice.as_ref().unwrap();h.t=active.at+active.duration-1.0/30.0;h.media.position=25.0;
     for _ in 0..90{

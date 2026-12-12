@@ -20,6 +20,8 @@ pub(super) enum MouseReader {
     CompX,
     #[serde(rename = "inphic-in10")]
     InphicIn10,
+    #[serde(rename = "xichen-info")]
+    XichenInfo,
     #[serde(rename = "logitech-hidpp-2")]
     LogitechHidpp20,
     #[serde(rename = "endgame-xm2we")]

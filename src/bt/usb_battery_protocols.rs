@@ -10,6 +10,7 @@ mod logitech;
 mod mchose;
 mod steelseries;
 mod xm2we;
+pub(super) mod xichen;
 
 use super::{
     compat::{AudioReader, BatteryProtocol as Protocol, MouseReader},
@@ -28,6 +29,7 @@ pub(super) fn read(instance: &str, protocol: Protocol) -> Option<Reading> {
             MouseReader::Vaxee4k => feature_mice::read_vaxee,
             MouseReader::MchoseM7Ultra => mchose::read_m7_ultra,
             MouseReader::MchoseA5ProMax => mchose::read_a5_pro_max,
+            MouseReader::XichenInfo => |id|xichen::sample(id)?.1,
             MouseReader::InphicIn10 => inphic::read_in10,
         },
         Protocol::Headset(model) => match model {

@@ -16,6 +16,74 @@ use std::{
 };
 mod pnp;
 
+fn receiver_product(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    let radio = n.contains("receiver")
+        || n.contains("dongle")
+        || n.contains("接收器")
+        || n.contains("2.4g")
+        || n.contains("2.4 g")
+        || n.contains("2,4g")
+        || (n.contains("wireless")
+            && ["mouse", "keyboard", "headset", "gamepad"]
+                .iter()
+                .any(|s| n.contains(s)));
+    radio
+        && ![
+            "wi-fi",
+            "wifi",
+            "802.11",
+            "bluetooth",
+            "wlan",
+            "无线网卡",
+            "蓝牙",
+            "ethernet",
+        ]
+        .iter()
+        .any(|s| n.contains(s))
+}
+
+fn identify(
+    name: Option<&str>,
+    d: &pnp::Description,
+    protocol: Option<super::compat::BatteryProtocol>,
+) -> Option<(String, Option<DeviceKind>)> {
+    use super::compat::BatteryProtocol::*;
+    use DeviceKind as K;
+    let label = name.unwrap_or(&d.product);
+    let lower = label.to_lowercase();
+    let has = |a: &str, b: &str| lower.contains(a) || lower.contains(b);
+    let combo = has("combo", "套装") || lower.contains("键鼠");
+    let kind = match protocol {
+        Some(Mouse(_)) => Some(K::Mouse),
+        Some(Keyboard) => Some(K::Keyboard),
+        Some(Headset(_)) => Some(K::Headphones),
+        None if combo => None,
+        None if has("mouse", "鼠标") => Some(K::Mouse),
+        None if has("keyboard", "键盘") => Some(K::Keyboard),
+        None if has("headset", "耳机") => Some(K::Headphones),
+        None if d.gamepad || has("gamepad", "手柄") => Some(K::Gamepad),
+        None if d.audio => Some(K::Headphones),
+        None if d.mouse && !d.keyboard => Some(K::Mouse),
+        None if d.keyboard && !d.mouse => Some(K::Keyboard),
+        _ => None,
+    };
+    if let Some(name) = name {
+        return Some((name.into(), kind));
+    }
+    if !receiver_product(label) || !(d.mouse || d.keyboard || d.gamepad || d.audio) {
+        return None;
+    }
+    let label = match kind {
+        Some(K::Mouse) => "2.4G 鼠标接收器",
+        Some(K::Keyboard) => "2.4G 键盘接收器",
+        Some(K::Gamepad) => "2.4G 手柄接收器",
+        Some(K::Headphones) => "2.4G 音频接收器",
+        _ => "2.4G 无线接收器",
+    };
+    Some((label.into(), kind))
+}
+
 fn enumerate(pack: Option<&Package>, ids: &[String]) -> Vec<Device> {
     let mut result = Vec::new();
     for original in ids {
@@ -29,14 +97,37 @@ fn enumerate(pack: Option<&Package>, ids: &[String]) -> Vec<Device> {
         if serial.is_empty() || serial.contains('\\') {
             continue;
         }
-        if let Some(name) = builtin_receivers()
-            .receiver_name(model)
-            .or_else(|| pack?.receiver_name(model))
-        {
+        if !model.starts_with("VID_") || model.len() != 17 || !model.contains("&PID_") {
+            continue;
+        }
+        if super::usb_battery_protocols::xichen::wired_model(model) {
             result.push(Device {
                 id: format!("usb:{instance}"),
-                name: name.into(),
+                name: "USB 有线鼠标".into(),
+                kind: DeviceKind::Mouse,
+                ..Default::default()
+            });
+            continue;
+        }
+        let known = builtin_receivers()
+            .receiver_name(model)
+            .or_else(|| pack?.receiver_name(model));
+        let protocol = builtin_receivers()
+            .battery_protocol(model)
+            .or_else(|| pack?.battery_protocol(model));
+        let desc = pnp::describe(&instance, known.is_some());
+        if let Some((name, kind)) = identify(known, &desc, protocol) {
+            let now = Instant::now();
+            let (level, charging) = desc.power.unwrap_or_default();
+            result.push(Device {
+                id: format!("usb:{instance}"),
+                name,
                 kind: DeviceKind::Receiver24G,
+                receiver_icon_kind: kind,
+                battery: level,
+                reading: level
+                    .map(|p| BatteryReading::new(p, BatterySource::Windows, now, charging)),
+                charging_only: charging.map(|value| (value, now)),
                 ..Default::default()
             });
         }
@@ -171,7 +262,7 @@ fn merged(
                     "headset" => Some(DeviceKind::Headphones),
                     "microphone" => Some(DeviceKind::Mic),
                     "gamepad" => Some(DeviceKind::Gamepad),
-                    _ => None,
+                    _ => parent.receiver_icon_kind,
                 };
                 item.reading = r.level.map(|p| {
                     let mut b = BatteryReading::new(p, BatterySource::UsbReceiver, *t, r.charging);
@@ -229,6 +320,27 @@ impl Scanner {
         let mut devices = enumerate(self.known.as_deref(), ids);
         self.native
             .sync(&devices, self.known.as_deref(), now, path.is_some());
+        // A mouse switching to its cable can leave the receiver plugged in.
+        // Refresh its own radio reading promptly without borrowing the cable's data.
+        fn cable_ids(rows: &[Device]) -> impl Iterator<Item = &str> {
+            rows.iter()
+                .filter(|d| d.kind == DeviceKind::Mouse)
+                .map(|d| d.id.as_str())
+        }
+        if let Some(previous) = self.devices.as_deref() {
+            if success && !cable_ids(previous).eq(cable_ids(&devices)) {
+                for d in &devices {
+                    if d.kind == DeviceKind::Receiver24G
+                        && d.id
+                            .split('\\')
+                            .nth(1)
+                            .is_some_and(super::usb_battery_protocols::xichen::interface_model)
+                    {
+                        self.native.invalidate(&d.id);
+                    }
+                }
+            }
+        }
         let mut seen = HashSet::new();
         let mut reconnected = false;
         if success {
@@ -259,6 +371,17 @@ impl Scanner {
             devices
                 .iter()
                 .filter(|d| !usb_battery::is_reading(&d.id))
+                .filter(|d| {
+                    d.id.strip_prefix("usb:USB\\")
+                        .and_then(|s| s.split_once('\\'))
+                        .is_some_and(|(model, _)| {
+                            builtin_receivers().receiver_name(model).is_some()
+                                || self
+                                    .known
+                                    .as_ref()
+                                    .is_some_and(|p| p.receiver_name(model).is_some())
+                        })
+                })
                 .filter_map(|d| physical(&d.id))
                 .filter(|r| !native.contains(r.usb_instance.as_str()))
                 .collect()
@@ -290,7 +413,21 @@ impl Scanner {
             .extended
             .snapshot(now)
             .and_then(|data| merged(items, &data, self.extended.since?, now));
-        let next = extra.as_deref().unwrap_or(items.as_slice());
+        let input = extra.as_deref().unwrap_or(items.as_slice());
+        let filtered;
+        let next = if input
+            .iter()
+            .any(|d| d.kind == DeviceKind::Mouse && d.reading.is_none())
+        {
+            filtered = input
+                .iter()
+                .filter(|d| d.kind != DeviceKind::Mouse || d.reading.is_some())
+                .cloned()
+                .collect::<Vec<_>>();
+            filtered.as_slice()
+        } else {
+            input
+        };
         if last.as_deref() == Some(next) {
             return true;
         }
@@ -329,13 +466,7 @@ pub(super) fn run(
         if now >= next || !same || scan.extended.path != path {
             scan.discover(pack, path, pnp::instances(), now, pnp::arrival);
             // If no receiver is attached the notification wakes us immediately.
-            let seconds = if hook.is_none() {
-                1
-            } else if scan.devices.as_ref().is_some_and(Vec::is_empty) {
-                5
-            } else {
-                2
-            };
+            let seconds = if hook.is_none() { 1 } else { 6 };
             next = now + Duration::from_secs(seconds);
         }
         if !scan.publish(now, &mut last, &tx, &wake) {
@@ -355,13 +486,103 @@ mod tests {
         let ids = super::pnp::instances().unwrap();
         let devices = super::enumerate(None, &ids);
         eprintln!(
-            "USB inventory: {} PnP entries, {} built-in receivers",
+            "USB inventory: {} PnP entries, {} receiver or supported wired candidates",
             ids.len(),
             devices.len()
         );
+        for d in &devices {
+            eprintln!("receiver category {:?}, name {}", d.icon_kind(), d.name);
+            let model =
+                d.id.strip_prefix("usb:USB\\")
+                    .unwrap()
+                    .split('\\')
+                    .next()
+                    .unwrap();
+            if super::super::usb_battery_protocols::xichen::interface_model(model) {
+                eprintln!(
+                    "validated status {:?}",
+                    super::super::usb_battery_protocols::xichen::sample(&d.id)
+                );
+            } else if let Some(p) = builtin_receivers().battery_protocol(model) {
+                eprintln!(
+                    "native power {:?}",
+                    super::super::usb_battery_protocols::read(&d.id, p)
+                );
+            }
+        }
         assert!(devices.len() <= ids.len());
     }
     use super::*;
+    #[test]
+    fn uncatalogued_receivers_use_both_radio_identity_and_function() {
+        for (product, m, k, a, g, kind) in [
+            (
+                "Wireless Receiver",
+                true,
+                false,
+                false,
+                false,
+                Some(DeviceKind::Mouse),
+            ),
+            (
+                "2.4G Dongle",
+                false,
+                true,
+                false,
+                false,
+                Some(DeviceKind::Keyboard),
+            ),
+            ("Wireless Receiver", true, true, false, false, None),
+            (
+                "Audio Receiver",
+                false,
+                false,
+                true,
+                false,
+                Some(DeviceKind::Headphones),
+            ),
+            (
+                "2.4G Receiver",
+                true,
+                true,
+                false,
+                true,
+                Some(DeviceKind::Gamepad),
+            ),
+        ] {
+            let d = pnp::Description {
+                product: product.into(),
+                mouse: m,
+                keyboard: k,
+                audio: a,
+                gamepad: g,
+                ..Default::default()
+            };
+            assert_eq!(identify(None, &d, None).unwrap().1, kind);
+        }
+        for product in [
+            "USB Gaming Mouse",
+            "Bluetooth Dongle",
+            "802.11 Wireless Receiver",
+            "Wi-Fi Dongle",
+        ] {
+            let d = pnp::Description {
+                product: product.into(),
+                mouse: true,
+                ..Default::default()
+            };
+            assert!(identify(None, &d, None).is_none());
+        }
+        assert!(identify(
+            None,
+            &pnp::Description {
+                product: "Wireless Receiver".into(),
+                ..Default::default()
+            },
+            None
+        )
+        .is_none());
+    }
     #[test]
     fn receiver_inventory_deduplicates_full_devices_but_keeps_two_ports() {
         let ids = [

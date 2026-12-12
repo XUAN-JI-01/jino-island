@@ -54,6 +54,7 @@ pub enum BatterySource {
     Windows,
     AirPods,
     UsbReceiver,
+    UsbCable,
 }
 impl BatterySource {
     pub fn label(self) -> &'static str {
@@ -62,6 +63,7 @@ impl BatterySource {
             Gatt => crate::tr!("蓝牙电池服务", "Bluetooth Battery Service"),
             Windows => crate::tr!("Windows 设备电量", "Windows device battery"),
             AirPods => crate::tr!("AirPods 蓝牙广播", "AirPods broadcast"),
+            UsbCable => crate::tr!("USB 有线鼠标", "Wired USB mouse"),
             UsbReceiver => crate::tr!("2.4G 接收器", "2.4 GHz receiver"),
         }
     }

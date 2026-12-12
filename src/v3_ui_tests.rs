@@ -213,7 +213,7 @@ fn capsule_desk_v3_expression_gallery_reflows_its_actual_artwork() {
     let mut counts=Vec::new();
     for width in [320.,640.,960.] {
         let draw=|h:&mut H|h.ctx.run(egui::RawInput{
-            screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(width,1800.))),
+            screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(width,4200.))),
             ..Default::default()
         },|ctx|{egui::CentralPanel::default().show(ctx,|ui|h.app.expression_gallery(ui));});
         let _=draw(&mut h);
@@ -229,7 +229,7 @@ fn capsule_desk_v3_expression_gallery_reflows_its_actual_artwork() {
             assert!(!matches!(&item.shape, egui::Shape::Rect(rect) if rect.brush.is_some()));
             if !art.contains(&tile) { art.push(tile); }
         }
-        assert_eq!(art.len(),crate::dabai_face::NAMES.len(),"faces at width {width}");
+        assert_eq!(art.len(),crate::dabai_face::GALLERY.len(),"faces at width {width}");
         let row:Vec<_>=art.iter().filter(|r|(r.center().y-art[0].center().y).abs()<2.).collect();
         assert!((width-row.last().unwrap().right()-row[0].left()).abs()<6.,"unequal outside margins at {width}");
         assert!(art.iter().all(|r|r.left()>0.&&r.right()<width));

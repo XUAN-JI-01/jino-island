@@ -185,4 +185,4 @@ impl App {
     }
 }
 mod host;
-pub(crate) const KEYBOARD_HUD_WIDTH:f32=159.0;
+pub(crate) const KEYBOARD_HUD_WIDTH:f32=HUD_W;

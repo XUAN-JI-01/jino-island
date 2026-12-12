@@ -168,6 +168,11 @@ impl App {
     }
 
     pub(super) fn notice_size(&self, item:&Alert)->(f32,f32) {
+        if item.slim_reminder() { return (HUD_W, BAR_H); }
+        self.notice_detail_size(item)
+    }
+
+    fn notice_detail_size(&self, item:&Alert)->(f32,f32) {
         match &item.source {
             _ if item.keyboard_hud()=>(crate::extras::KEYBOARD_HUD_WIDTH,BAR_H),
             AlertSource::MailCode(..)=>(270.,60.),
@@ -186,7 +191,7 @@ impl App {
     pub(super) fn notice_details_rect(&self,badge:Option<Rect>)->Option<Rect> {
         if !self.notice_details || self.notice.is_none(){return None;}
         let badge=badge?;
-        let (w,h)=self.notice_size(self.hud_notice.as_ref()?);
+        let (w,h)=self.notice_detail_size(self.hud_notice.as_ref()?);
         let left=self.screen.map_or(badge.left(),|m|(m.right()-w-8.).min(badge.left()).max(m.left()+8.));
         let y=match self.dock(){model::Dock::Bottom=>badge.top()-6.-h,_=>badge.bottom()+6.};
         Some(Rect::from_min_size(egui::pos2(left,y),egui::vec2(w,h)))

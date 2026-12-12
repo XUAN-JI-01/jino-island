@@ -1,5 +1,5 @@
-//! The album cover, lyric viewport and playback bars keep their places between lines.
-use crate::{paint::Card, rtl_text, theme::{self, W}};
+//! Jino, the lyric viewport and playback bars keep their places between lines.
+use crate::{paint::Card, rtl_text, theme};
 use eframe::egui::{self, Color32, Pos2};
 use std::sync::Arc;
 
@@ -17,9 +17,7 @@ pub(crate) struct Line {
 
 impl Line {
     pub fn layout(ctx: &egui::Context, text: &str, ink: Color32, elapsed: f32, duration: Option<f32>) -> Self {
-        let mut job = egui::text::LayoutJob::simple(
-            rtl_text::display(text).into_owned(), theme::font(11.0, W::Semibold), ink, f32::INFINITY,
-        );
+        let mut job = crate::paint::status_text(&rtl_text::display(text), 12., ink);
         job.break_on_newline = false;
         Self { galley: ctx.fonts(|fonts| fonts.layout_job(job)), rtl: rtl_text::starts_rtl(text), elapsed, duration }
     }

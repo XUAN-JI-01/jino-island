@@ -95,7 +95,7 @@ fn health_notice_body_and_lyrics_badge_confirm_without_recording_water(){
             assert!(h.app.compact_notices(), "播放时应显示歌词旁的提醒");
             h.hover(h.notice_button().center(),0.65);
             h.click_notice_badge();
-        } else { h.click_text("喝水时间到了"); }
+        } else { h.click_text("喝点水吧"); }
         assert!(!h.app.health_pending[0] && h.app.notice.is_none(), "提醒应接受确认，包括悬停提示出现后");
         assert_eq!(h.app.water.drunk_ml,0);
         assert!((h.app.last_reminder-h.t).abs()<0.1);

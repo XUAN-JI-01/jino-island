@@ -18,9 +18,21 @@ pub(crate) enum SystemHud {
     PowerConnected,
     OnBattery,
     Bluetooth,
+    Peripheral,
+    Music,
+    FullPower,
 }
-const HUDS: [(SystemHud, &str, &str); 8] = [
+const HUDS: [(SystemHud, &str, &str); 17] = [
     (SystemHud::Bluetooth, "蓝牙设备", "Bluetooth Device"),
+    (SystemHud::Peripheral, "USB 已接入", "USB connected"),
+    (SystemHud::Peripheral, "USB 已弹出", "USB removed"),
+    (SystemHud::Peripheral, "正在打印", "Printing"),
+    (SystemHud::Peripheral, "打印已取消", "Print canceled"),
+    (SystemHud::Peripheral, "打印完成", "Print complete"),
+    (SystemHud::Peripheral, "蓝牙已开启", "Bluetooth on"),
+    (SystemHud::Peripheral, "蓝牙已关闭", "Bluetooth off"),
+    (SystemHud::FullPower, "充电完成", "Fully charged"),
+    (SystemHud::Music, "音乐播放", "Now playing"),
     (SystemHud::Volume, "系统音量", "Volume"),
     (SystemHud::CapsLock, "大写锁定", "Caps Lock"),
     (SystemHud::NumLock, "小键盘锁定", "Num Lock"),
@@ -40,18 +52,23 @@ impl SystemHud {
 pub(crate) enum WirelessEvent {
     Connected,
     Disconnected,
+    ReceiverInserted,
+    ReceiverRemoved,
     Charging,
     Full,
     LowBattery,
     CriticalBattery,
 }
 impl WirelessEvent {
+    pub(crate) fn disconnected(self)->bool { matches!(self,Self::Disconnected|Self::ReceiverRemoved) }
     pub(crate) fn status(self) -> &'static str {
         let pair = match self {
             Self::Full => ("已充满，可以拔掉了", "Fully charged"),
             Self::LowBattery => ("电量偏低", "Low battery"),
             Self::CriticalBattery => ("电量即将耗尽，请尽快充电", "Battery critical. Charge soon."),
             Self::Charging => ("开始充电", "Started charging"),
+            Self::ReceiverInserted => ("已接入", "Inserted"),
+            Self::ReceiverRemoved => ("已拔出", "Removed"),
             Self::Connected => ("已连接", "Connected"),
             Self::Disconnected => ("已断开", "Disconnected"),
         };
@@ -135,6 +152,7 @@ pub(crate) struct Alert {
     pub meeting: Option<(crate::mail::Meeting, String)>,
     pub unread: Option<crate::app::Unread>,
     pub bluetooth: Option<(crate::bt::DeviceKind, WirelessEvent)>,
+    pub last_wireless_battery: Option<u8>,
 }
 impl Alert {
     pub(crate) fn health(&self) -> Option<HealthReminder> {
@@ -161,6 +179,9 @@ impl Alert {
     pub(crate) fn is_hud(&self) -> bool {
         self.hud().is_some()
     }
+    pub(crate) fn slim_reminder(&self) -> bool {
+        self.source == AlertSource::Internal && (self.health().is_some() || self.meeting.is_some() || matches!(self.title.as_str(), "电量偏低" | "待办到时间了"))
+    }
     pub(crate) fn keyboard_hud(&self) -> bool {
         matches!(
             self.hud(),
@@ -180,6 +201,8 @@ impl Alert {
                     prefs.bluetooth_notifications
                 }
             }
+            Some(SystemHud::Peripheral) if self.title.starts_with("蓝牙") => prefs.bluetooth_notifications && prefs.system_hud,
+            Some(SystemHud::Music) => prefs.visible_pages[crate::app::MUSIC_PAGE] && prefs.system_hud,
             Some(SystemHud::InputLanguage) => prefs.input_language_hud && prefs.system_hud,
             _ => prefs.system_hud,
         }
@@ -278,11 +301,11 @@ pub(super) fn bluetooth_notice_content(raw: &str) -> (&str, &str, Option<u8>) {
     let Some((leading, last)) = raw.rsplit_once(" · ") else {
         return (raw, "已连接", None);
     };
-    if last == "已断开" {
+    if matches!(last, "已连接" | "已断开" | "Connected" | "Disconnected" | "已接入" | "已拔出" | "Inserted" | "Removed") {
         return (leading, last, None);
     }
     let percentage = |s: &str| {
-        s.strip_suffix('%')?
+        s.trim_start_matches('≈').strip_suffix('%')?
             .parse::<u8>()
             .ok()
             .filter(|b| *b <= 100)

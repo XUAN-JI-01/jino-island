@@ -36,6 +36,11 @@ impl App {
         if different_player || sample.volume.is_none() || self.t >= self.music_volume_quiet_until {
             self.music_volume_ui = sample.volume;
         }
+        if sample.playing && !sample.title.trim().is_empty()
+            && (!self.media.playing || different_player || different_id || self.media.title != sample.title || self.media.artist != sample.artist)
+            && !self.open && !self.settings.island_lyrics && self.settings.notifications && self.settings.system_hud {
+            self.alert("音乐播放",sample.title.clone(),MUSIC_PAGE,false);
+        }
         let anchor = &mut self.media_anchor;
         if anchor.0 != sample.title || (anchor.1 - sample.position).abs() > 0.01 || anchor.3 != sample.playing {
             copy_text(&mut anchor.0, &sample.title);

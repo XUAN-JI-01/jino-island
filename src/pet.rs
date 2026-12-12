@@ -208,7 +208,7 @@ impl Pet {
     pub fn music_eyes(&self) -> Option<MusicEyes> {
         if self.state != PetState::Music { return None; }
         let (index, age) = segment(self.music_age);
-        let singing = POSES[index % POSES.len()].eyes();
+        let singing = 13; // The music pose shares the note from the 15×10 artwork.
         let expression = MUSIC_EXPRESSIONS[index].face();
         let (from, to, phase) = if age >= MUSIC_PERIOD {
             (singing, expression, age - MUSIC_PERIOD)
@@ -235,6 +235,15 @@ impl Pet {
         }
     }
 
+
+    pub(crate) fn draw_listening(&mut self,c:&Card,rect:egui::Rect,time:f64) {
+        let animate=crate::bar_layout::animations_enabled() && c.ui.style().animation_time>0.;
+        let gaze=crate::dabai_gestures::look_at(c,rect);
+        let pose=self.portrait.sample(time,13,gaze,false,animate);
+        crate::dabai_face::in_rect(c,rect,pose.from,pose.face,pose.mix,time,
+            crate::dabai_face::FaceStyle::Eyes{dark:false},pose.gaze,0.,None);
+        if pose.moving {crate::dabai_gestures::repaint_motion(c);}
+    }
 
     pub fn draw(&mut self, c: &Card, cx: f32, time: f64, palette: Option<crate::skin_paint::Palette>) {
         let ink = palette.is_some_and(|p| p.ink[0] < 128);

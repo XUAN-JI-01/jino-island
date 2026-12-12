@@ -161,7 +161,7 @@ impl App {
         ui.add_enabled_ui(active,|ui|{
             settings_label(ui,crate::tr!("歌词","Lyrics"));settings_card(ui,|ui|{
                 let s=&mut self.settings;
-                setting_row(ui,crate::tr!("灵动胶囊歌词","Capsule lyrics"),crate::tr!("在固定宽度内显示歌词，长句循环滚动。无同步歌词时显示封面和歌名。","Show lyrics in a fixed space. Long lines scroll. When synced lyrics are unavailable, show the cover and track title."),&mut s.island_lyrics);ui.separator();
+                setting_row(ui,crate::tr!("灵动胶囊歌词","Capsule lyrics"),crate::tr!("在固定宽度内显示歌词，长句循环滚动。无同步歌词时显示歌名。点击律动条打开音乐卡片。","Show lyrics in a fixed space. Long lines scroll. Show the track title when synced lyrics are unavailable. Click the playback bars to open the music card."),&mut s.island_lyrics);ui.separator();
                 setting_row(ui,crate::tr!("灵动卡片歌词","Card lyrics"),crate::tr!("在播放器右侧同步滚动","Scroll synced lyrics beside playback controls"),&mut s.lyrics_enabled);self.show_lyrics=s.lyrics_enabled;
                 ui.separator();let mut seconds=f64::from(s.lyric_delay_ms)/ -1000.;
                 if setting_number(ui,crate::tr!("时间偏移","Timing Offset"),&mut seconds,-5.,5.,crate::tr!(" 秒"," sec"),0.1){s.lyric_delay_ms=(seconds* -1000.).round()as i32;}

@@ -12,6 +12,8 @@ pub(in crate::bt) fn collections(instance: &str) -> Vec<Collection> {
     if !id.starts_with("USB\\VID_") || id.as_bytes().contains(&0) {
         return Vec::new();
     }
+    let model = id.split('\\').nth(1).unwrap_or("");
+    let info_channel = super::super::usb_battery_protocols::xichen::interface_model(model);
     let search = id.encode_utf16().chain([0]).collect::<Vec<_>>();
     let mut root = 0;
     if unsafe { CM_Locate_DevNodeW(&mut root, PCWSTR(search.as_ptr()), CM_LOCATE_DEVNODE_NORMAL) }
@@ -40,9 +42,9 @@ pub(in crate::bt) fn collections(instance: &str) -> Vec<Collection> {
             continue;
         }
         let port = local.or(parent);
-        if bus == "HID" && eligible(node, port) {
+        if bus == "HID" && eligible(node, port, info_channel) {
             paths(PCWSTR(raw.as_ptr()), |path| {
-                if let Some(c) = Collection::describe(path, port) {
+                if let Some(c) = Collection::describe(path, port, info_channel) {
                     found.push(c);
                 }
             });
@@ -71,7 +73,7 @@ fn interface_number(model: &str) -> Option<u8> {
                 .flatten()
         })
 }
-fn eligible(node: u32, port: Option<u8>) -> bool {
+fn eligible(node: u32, port: Option<u8>, info_channel: bool) -> bool {
     let mut words = [0u16; 512];
     let mut ty = DEVPROPTYPE::default();
     let mut size = std::mem::size_of_val(&words) as u32;
@@ -94,6 +96,9 @@ fn eligible(node: u32, port: Option<u8>) -> bool {
     };
     valid.split(|&w| w == 0).filter(|s| !s.is_empty()).any(|s| {
         let id = String::from_utf16_lossy(s).to_ascii_uppercase();
+        if info_channel && port == Some(2) && id == "HID_DEVICE_UP:0001_U:0000" {
+            return true;
+        }
         id.strip_prefix("HID_DEVICE_UP:")
             .and_then(|v| v.split_once("_U:"))
             .and_then(|(p, u)| {

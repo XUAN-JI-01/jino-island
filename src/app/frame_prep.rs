@@ -74,7 +74,7 @@ impl App {
     pub(super) fn animate_notice(&mut self) {
         let compact = self.compact_notices();
         let subtitle = self.notice.as_ref().map(|a| &a.title);
-        self.notice_details &= compact && subtitle.is_some() && subtitle == self.hud_notice.as_ref().map(|a| &a.title);
+        self.notice_details &= (compact || self.notice.as_ref().is_some_and(|a|a.slim_reminder())) && subtitle.is_some() && subtitle == self.hud_notice.as_ref().map(|a| &a.title);
         let (target, response) = match &self.notice {
             Some(current) => {
                 match &mut self.hud_notice {
@@ -174,7 +174,10 @@ impl App {
             if self.effective_minimal() && !self.open && self.dabai.peek.is_none() { row.only_music(); }
             let reserved = LYRIC_LEADING + LYRIC_TRAILING;
             let rest = row.width - row.widths[bar::MUSIC];
-            let text = (self.resident_limit() - rest - reserved).clamp(54., crate::resident_lyric::TEXT_WIDTH);
+            let limit=if self.effective_minimal() && !self.open {
+                self.resident_limit().min(210.)
+            }else{self.resident_limit()};
+            let text = (limit - rest - reserved).clamp(54., crate::resident_lyric::TEXT_WIDTH);
             row.widen(bar::MUSIC, reserved + text - row.widths[bar::MUSIC]);
         }
         self.order_resident_layout(&mut row);

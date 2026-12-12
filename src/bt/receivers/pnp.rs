@@ -28,6 +28,118 @@ pub(super) fn instances() -> Option<Vec<String>> {
     }
     None
 }
+#[derive(Default)]
+pub(super) struct Description {
+    pub product: String,
+    pub mouse: bool,
+    pub keyboard: bool,
+    pub audio: bool,
+    pub gamepad: bool,
+    pub power: Option<(Option<u8>, Option<bool>)>,
+}
+fn words(node: u32, key: &DEVPROPKEY, expected: DEVPROPTYPE) -> String {
+    let mut data = [0u16; 512];
+    let mut ty = DEVPROPTYPE::default();
+    let mut size = std::mem::size_of_val(&data) as u32;
+    let status = unsafe {
+        CM_Get_DevNode_PropertyW(
+            node,
+            key,
+            &mut ty,
+            Some(data.as_mut_ptr().cast()),
+            &mut size,
+            0,
+        )
+    };
+    if status != CR_SUCCESS || ty != expected {
+        return String::new();
+    }
+    let values = &data[..(size as usize / 2).min(data.len())];
+    String::from_utf16_lossy(values)
+        .trim_end_matches('\0')
+        .to_owned()
+}
+fn battery_byte(node: u32, pid: u32) -> Option<u8> {
+    let key = DEVPROPKEY {
+        fmtid: GUID::from_u128(0x49cd1f76_5626_4b17_a4e8_18b4aa1a2213),
+        pid,
+    };
+    let (mut byte, mut size, mut ty) = (0u8, 1, DEVPROPTYPE::default());
+    let status =
+        unsafe { CM_Get_DevNode_PropertyW(node, &key, &mut ty, Some(&mut byte), &mut size, 0) };
+    (status == CR_SUCCESS && size == 1 && ty == DEVPROP_TYPE_BYTE).then_some(byte)
+}
+pub(super) fn describe(id: &str, known: bool) -> Description {
+    let mut out = Description::default();
+    let id: Vec<_> = id.encode_utf16().chain([0]).collect();
+    let mut root = 0;
+    if unsafe { CM_Locate_DevNodeW(&mut root, PCWSTR(id.as_ptr()), CM_LOCATE_DEVNODE_NORMAL) }
+        != CR_SUCCESS
+    {
+        return out;
+    }
+    out.product = words(
+        root,
+        &DEVPKEY_Device_BusReportedDeviceDesc,
+        DEVPROP_TYPE_STRING,
+    );
+    if !known && !super::receiver_product(&out.product) {
+        return out;
+    }
+    let mut nodes = vec![root];
+    let mut sources = 0;
+    while let Some(node) = nodes.pop() {
+        let mut id = [0u16; MAX_DEVICE_ID_LEN as usize];
+        if unsafe { CM_Get_Device_IDW(node, &mut id, 0) } != CR_SUCCESS {
+            continue;
+        }
+        let id =
+            String::from_utf16_lossy(&id[..id.iter().position(|&v| v == 0).unwrap_or(id.len())])
+                .to_ascii_uppercase();
+        if node != root
+            && id.starts_with("USB\\")
+            && !id.split('\\').nth(1).is_some_and(|m| m.contains("&MI_"))
+        {
+            continue;
+        }
+        let class = words(node, &DEVPKEY_Device_Class, DEVPROP_TYPE_STRING);
+        match class.to_ascii_lowercase().as_str() {
+            "mouse" => out.mouse = true,
+            "keyboard" => out.keyboard = true,
+            "media" | "audioendpoint" => out.audio = true,
+            _ => {}
+        }
+        if id.starts_with("HID\\") {
+            let ids = words(node, &DEVPKEY_Device_HardwareIds, DEVPROP_TYPE_STRING_LIST)
+                .to_ascii_uppercase();
+            out.gamepad |= ids
+                .split('\0')
+                .any(|s| matches!(s, "HID_DEVICE_UP:0001_U:0004" | "HID_DEVICE_UP:0001_U:0005"));
+        }
+        let level = battery_byte(node, 10).filter(|n| *n <= 100);
+        let charge = match battery_byte(node, 11) {
+            Some(0) => Some(false),
+            Some(1) => Some(true),
+            _ => None,
+        };
+        if level.is_some() || charge.is_some() {
+            sources += 1;
+            out.power = (sources == 1).then_some((level, charge));
+        }
+        let mut child = 0;
+        if unsafe { CM_Get_Child(&mut child, node, 0) } == CR_SUCCESS {
+            loop {
+                nodes.push(child);
+                let last = child;
+                if unsafe { CM_Get_Sibling(&mut child, last, 0) } != CR_SUCCESS {
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
 pub(super) fn arrival(id: &str) -> Option<u64> {
     let instance = id
         .strip_prefix("usb:")?

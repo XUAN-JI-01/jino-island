@@ -8,6 +8,9 @@ pub(crate) struct DeviceFeed {
     pub(crate) paired: Vec<daozai::bt::Device>,
     pub(crate) receivers: Vec<daozai::bt::Device>,
     ready: bool,
+    receivers_ready: bool,
+    #[cfg(windows)]
+    peripherals: Option<super::peripherals::Feed>,
     #[cfg(windows)]
     radio: Option<daozai::bt::Service>,
     #[cfg(windows)]
@@ -16,7 +19,19 @@ pub(crate) struct DeviceFeed {
 
 #[cfg(windows)]
 impl DeviceFeed {
-    pub(crate) fn poll(&mut self, app: &App, ctx: &egui::Context) {
+    pub(crate) fn poll(&mut self, app: &mut App, ctx: &egui::Context) {
+        if app.settings.notifications && app.settings.system_hud {
+            if self.peripherals.is_none(){self.peripherals=super::peripherals::Feed::start(ctx);}
+            if let Some(feed)=&self.peripherals {
+                for event in feed.rx.try_iter(){
+                    use super::peripherals::Event;
+                    match event {
+                        Event::State(title)=>app.alert(title,"",5,false),
+                        Event::Print{job,title,progress,transition}=>app.print_feedback(job,title,progress,transition),
+                    }
+                }
+            }
+        }else{self.peripherals.take();}
         let page = app.module_on(app::BLUETOOTH_PAGE);
         if page || app.settings.bluetooth_notifications {
             let radio = self
@@ -32,7 +47,7 @@ impl DeviceFeed {
             self.paired.clear();
             self.ready = false;
         }
-        if page {
+        if page || app.settings.bluetooth_notifications {
             let service = self.usb.get_or_insert_with(|| {
                 let wake = ctx.clone();
                 daozai::bt::spawn_receivers(app.wireless_compat_store(), move || {
@@ -41,10 +56,12 @@ impl DeviceFeed {
             });
             if let Some(devices) = service.rx.try_iter().last() {
                 self.receivers = devices;
+                self.receivers_ready=true;
             }
         } else {
             self.usb.take();
             self.receivers.clear();
+            self.receivers_ready=false;
         }
     }
 }
@@ -163,6 +180,9 @@ impl Shell {
                 false,
             );
         }
+        if plug && charge==Some(100) && previous.is_some_and(|v|v<100) && self.app.settings.system_hud {
+            self.app.alert("充电完成","100%",5,false);
+        }
         if let (false, Some(old), Some(left)) = (plug, previous, charge) {
             if old > 20 && left <= 20 {
                 self.app.alert(
@@ -184,6 +204,7 @@ impl Shell {
         frame.battery = self.sys.0;
         frame.charging = self.sys.1;
         frame.bt_ready = self.devices.ready;
+        frame.receivers_ready = self.devices.receivers_ready;
         frame.media = self
             .media
             .lock()

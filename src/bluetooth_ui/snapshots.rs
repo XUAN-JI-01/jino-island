@@ -1,12 +1,12 @@
 use super::*;
 use crate::app::Env;
 use crate::extras::{Alert, AlertSource};
-/// A disconnect only needs the last advertised name and icon. Battery payloads remain in the
-/// display snapshot; caching them again here would duplicate all three AirPods part readings.
+/// Keep the last reported percentage for the disconnect ring without cloning battery histories.
 pub(crate) struct ConnectedDevice {
     pub id: String,
     pub name: String,
     pub kind: DeviceKind,
+    battery: Option<u8>,
 }
 impl ConnectedDevice {
     fn refers_to(&self, d: &Device) -> bool {
@@ -14,6 +14,75 @@ impl ConnectedDevice {
     }
 }
 impl App {
+    fn sync_receiver_links(&mut self, devices: &[Device]) {
+        use crate::extras::WirelessEvent::{ReceiverInserted, ReceiverRemoved};
+        let parent = |d: &Device| d.id.split('#').next().unwrap_or("").to_owned();
+        let same = |id: &str, d: &Device| {
+            d.kind == DeviceKind::Receiver24G && d.id.split('#').next() == Some(id)
+        };
+        let initial = self.receiver_links.is_none();
+        let mut previous = self.receiver_links.take().unwrap_or_default();
+        previous.retain(|p| {
+            if devices.iter().any(|d| same(&p.id, d)) {
+                return true;
+            }
+            let name = self.settings.dabai.wireless_name(&p.id, &p.name);
+            self.bluetooth_link_notice(
+                p.kind,
+                ReceiverRemoved,
+                format!("{name} · {}", ReceiverRemoved.status()),
+                p.battery,
+            );
+            false
+        });
+        for d in devices.iter().filter(|d| d.kind == DeviceKind::Receiver24G) {
+            let member = d.id.contains('#');
+            if let Some(p) = previous.iter_mut().find(|p| same(&p.id, d)) {
+                if !member && p.name != d.name {
+                    p.name.clone_from(&d.name);
+                    p.kind = d.icon_kind();
+                }
+                p.battery = if member || d.stale_at(std::time::Instant::now()) {
+                    None
+                } else {
+                    d.battery
+                };
+                continue;
+            }
+            let id = parent(d);
+            let kind = if member {
+                DeviceKind::Receiver24G
+            } else {
+                d.icon_kind()
+            };
+            let name = if member {
+                "2.4G 无线接收器"
+            } else {
+                &d.name
+            };
+            let battery = if member || d.stale_at(std::time::Instant::now()) {
+                None
+            } else {
+                d.battery
+            };
+            if !initial {
+                let alias = self.settings.dabai.wireless_name(&id, name);
+                self.bluetooth_link_notice(
+                    kind,
+                    ReceiverInserted,
+                    format!("{alias} · {}", ReceiverInserted.status()),
+                    battery,
+                );
+            }
+            previous.push(ConnectedDevice {
+                id,
+                name: name.into(),
+                kind,
+                battery,
+            });
+        }
+        self.receiver_links = Some(previous);
+    }
     pub(crate) fn sync_wireless(&mut self, env: &Env) {
         let enabled = self.module_on(BLUETOOTH_PAGE);
         if !self.open || self.page != BLUETOOTH_PAGE {
@@ -30,9 +99,11 @@ impl App {
             .iter()
             .eq(devices.iter().chain(receivers));
         if changed {
-            self.track_wireless_changes(devices);
             self.wireless_devices.clone_from(devices);
             self.wireless_devices.extend_from_slice(receivers);
+            let all = std::mem::take(&mut self.wireless_devices);
+            self.track_wireless_changes(&all);
+            self.wireless_devices = all;
             if self
                 .wireless_focus
                 .as_ref()
@@ -57,9 +128,13 @@ impl App {
             self.notice.take_if(|a| !keep(a));
         }
         if !links {
+            self.receiver_links = None;
             self.bt_shown.clear();
             self.bt_initialized = false;
             return;
+        }
+        if env.receivers_ready {
+            self.sync_receiver_links(&env.receivers);
         }
         if !env.bt_ready {
             return;
@@ -67,11 +142,15 @@ impl App {
         let paired = || devices.iter().filter(|d| d.connected);
         if self.bt_initialized
             && self.bt_shown.len() == paired().count()
-            && self
-                .bt_shown
-                .iter()
-                .zip(paired())
-                .all(|(s, d)| s.refers_to(d))
+            && self.bt_shown.iter_mut().zip(paired()).all(|(s, d)| {
+                if !s.refers_to(d) {
+                    return false;
+                }
+                if d.battery.is_some() {
+                    s.battery = d.battery;
+                }
+                true
+            })
         {
             return;
         }
@@ -82,7 +161,7 @@ impl App {
             }
             for s in previous.iter().filter(|s| !paired().any(|d| d.id == s.id)) {
                 let name = self.settings.dabai.wireless_name(&s.id, &s.name).to_owned();
-                self.bluetooth_disconnection(&name, s.kind);
+                self.bluetooth_disconnection(&name, s.kind, s.battery);
             }
         }
         previous.clear();
@@ -90,6 +169,7 @@ impl App {
             id: d.id.clone(),
             name: d.name.clone(),
             kind: d.kind,
+            battery: d.battery,
         }));
         self.bt_shown = previous;
         self.bt_initialized = true;

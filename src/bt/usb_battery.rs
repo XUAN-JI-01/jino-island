@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 type Read = fn(&str, BatteryProtocol) -> Option<(u8, Option<bool>)>;
 const RETRY: Duration = Duration::from_secs(20);
-const REFRESH: Duration = Duration::from_secs(60);
+const REFRESH: Duration = Duration::from_secs(20);
 
 static PENDING: Mutex<[Option<Arc<str>>; 4]> = Mutex::new([const { None }; 4]);
 
@@ -46,6 +46,7 @@ struct Completion {
     id: Arc<str>,
     generation: u64,
     value: Option<BatteryReading>,
+    label: Option<&'static str>,
 }
 struct DeviceSlot {
     protocol: BatteryProtocol,
@@ -54,6 +55,7 @@ struct DeviceSlot {
     pending: bool,
     next: Instant,
     value: Option<BatteryReading>,
+    label: Option<&'static str>,
 }
 impl DeviceSlot {
     fn new(protocol: BatteryProtocol, generation: u64, now: Instant) -> Self {
@@ -64,6 +66,7 @@ impl DeviceSlot {
             pending: false,
             next: now,
             value: None,
+            label: None,
         }
     }
 }
@@ -108,6 +111,11 @@ impl Poller {
             let Some(protocol) = builtin_receivers()
                 .battery_protocol(model)
                 .or_else(|| pack?.battery_protocol(model))
+                .or_else(|| {
+                    usb_battery_protocols::xichen::wired_model(model).then_some(
+                        BatteryProtocol::Mouse(super::compat::MouseReader::XichenInfo),
+                    )
+                })
             else {
                 continue;
             };
@@ -155,6 +163,7 @@ impl Poller {
                 } else {
                     RETRY
                 };
+            slot.label = result.label.or(slot.label);
             slot.value = result.value;
         }
     }
@@ -172,11 +181,20 @@ impl Poller {
                 .as_deref()
                 .and_then(|s| s.value.as_ref())
                 .filter(|v| now.saturating_duration_since(v.observed) <= FRESH_FOR)
-                .cloned();
+                .cloned()
+                .or_else(|| {
+                    item.reading.take().filter(|r| {
+                        r.source == BatterySource::Windows
+                            && now.saturating_duration_since(r.observed) <= FRESH_FOR
+                    })
+                });
             item.battery = item.reading.as_ref().map(|r| r.percent);
             let Some(slot) = live else {
                 continue;
             };
+            if let Some(name) = slot.label.filter(|n| *n != item.name) {
+                item.name = name.to_owned();
+            }
             if slot.pending || now < slot.next || blocked(&item.id) {
                 continue;
             }
@@ -189,19 +207,40 @@ impl Poller {
                 .name("capsule-device-battery".into())
                 .stack_size(384 * 1024)
                 .spawn(move || {
-                    let value = std::panic::catch_unwind(|| read(&owner.id, protocol))
-                        .ok()
-                        .flatten()
-                        .filter(|(p, _)| *p <= 100)
-                        .map(|(p, c)| {
-                            BatteryReading::new(p, BatterySource::UsbReceiver, Instant::now(), c)
-                        });
+                    let wired = owner
+                        .id
+                        .split('\\')
+                        .nth(1)
+                        .is_some_and(usb_battery_protocols::xichen::wired_model);
+                    let (label, reading) = std::panic::catch_unwind(|| {
+                        if protocol
+                            == BatteryProtocol::Mouse(super::compat::MouseReader::XichenInfo)
+                        {
+                            return usb_battery_protocols::xichen::sample(&owner.id)
+                                .map_or((None, None), |(label, r)| (Some(label), r));
+                        }
+                        (None, read(&owner.id, protocol))
+                    })
+                    .unwrap_or_default();
+                    let value = reading.filter(|(p, _)| *p <= 100).map(|(p, c)| {
+                        BatteryReading::new(
+                            p,
+                            if wired {
+                                BatterySource::UsbCable
+                            } else {
+                                BatterySource::UsbReceiver
+                            },
+                            Instant::now(),
+                            c,
+                        )
+                    });
                     let id = owner.id.clone();
                     drop(owner);
                     let _ = send.send(Completion {
                         id,
                         generation,
                         value,
+                        label,
                     });
                 });
             slot.pending = worker.is_ok();
@@ -245,6 +284,7 @@ mod tests {
                 .send(Completion {
                     id: id.into(),
                     generation,
+                    label: None,
                     value: Some(BatteryReading::new(
                         percent,
                         BatterySource::UsbReceiver,

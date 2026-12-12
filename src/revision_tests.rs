@@ -163,9 +163,10 @@ fn capsule_desk_keyboard_hud_and_pet_gestures() {
         assert_eq!(active.title,title);
         assert_eq!((h.app.w.target,h.app.h.target),(crate::extras::KEYBOARD_HUD_WIDTH+h.app.pet_space(),crate::app::BAR_H));
         assert!((h.app.h.pos-crate::app::BAR_H).abs()<0.25);
-        assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains(body))));
+        assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==if title=="键盘输入语言" {"输入语言"} else {title})));
         for _ in 0..190{h.frame(vec![]);}
     }
+    h.app.settings.dabai.home_enabled=false;
     let point=h.ctx.read_response(egui::Id::new(("card",true,"dabai-pet-touch"))).unwrap().rect.center();
     h.click(point);assert!(!h.app.open);assert_eq!(h.app.face_index(),3);
     h.click(point);assert!(!h.app.open);assert_eq!(h.app.face_index(),20);

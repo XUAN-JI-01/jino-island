@@ -61998,6 +61998,7 @@ https://github.com/microsoft/microsoft-ui-xaml/blob/a4e0218c82ab895523b28e6b3201
     SOFTWARE
 
 Microsoft Fluent UI System Icons
+提醒胶囊的单色图标选自 fluenticons.co，取自微软 @fluentui/svg-icons 1.1.348。网口和饮水杯由 OpenSymbols 的 Lucide 图形改为实心镂空（许可见 assets/desk-lucide/LICENSE）。
 设置侧栏采用微软 Fluent System Icons 的 24 单位彩色矢量图标，Windows 对比度主题优先使用系统符号。
 https://github.com/microsoft/fluentui-system-icons/tree/a3de63245b4fa49c30e20d9838593a105affe774
 
