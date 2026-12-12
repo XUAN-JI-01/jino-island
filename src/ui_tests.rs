@@ -818,6 +818,10 @@ fn meeting_notice_can_close_without_deleting_event_or_other_reminders(){
     h.app.meeting_alert(crate::mail::Meeting{all_day:false,title:"下一场会议".into(),start:chrono::Local::now().timestamp()+1200,end:None,at:String::new(),uid:"dismiss-next".into()},"钉钉".into(),7);
     for _ in 0..45{h.frame(vec![]);}
     let page=h.app.page;
+    let slim=h.ctx.read_response(egui::Id::new(("card",true,"slim-reminder"))).expect("日程胶囊应可展开");
+    h.click(slim.rect.center());
+    for _ in 0..45 {h.frame(vec![]);}
+    assert!(h.app.notice_details);
     let button=h.ctx.read_response(egui::Id::new(("card",true,"meeting-dismiss"))).expect("会议提醒必须有关闭按钮").rect;
     h.click(button.center());
     assert!(h.app.notice.is_none());assert_eq!(h.app.page,page);
@@ -9493,7 +9497,7 @@ fn shoot_feature(h:&mut H,raster:&mut crate::preview_raster::Raster,dest:&std::p
     let ppp=2.0;let (w,hgt)=(crate::app::CANVAS_W,WIN_H);
     for f in 0..frames {
         h.t+=1.0/60.0;
-        let env=Env{t:h.t,clock:"09:41:00".into(),today:today.into(),date:"11月4日 周三".into(),cursor,bt_ready:true,media:h.media.clone(),..Default::default()};
+        let env=Env{t:h.t,clock:"09:41:00".into(),today:today.into(),date:"11月4日 周三".into(),cursor,bt:h.bt.clone(),receivers:h.receivers.clone(),bt_ready:true,receivers_ready:true,media:h.media.clone(),..Default::default()};
         let raw=egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(w,hgt))),time:Some(h.t),focused:true,
             events:cursor.map(|p|vec![egui::Event::PointerMoved(p)]).unwrap_or_default(),
             viewports:std::iter::once((egui::ViewportId::ROOT,egui::ViewportInfo{native_pixels_per_point:Some(ppp),..Default::default()})).collect(),..Default::default()};

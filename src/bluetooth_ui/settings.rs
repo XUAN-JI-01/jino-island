@@ -1,23 +1,50 @@
 use super::*;
 use crate::extras::{setting_row, settings_control_row_right, settings_hint, settings_segmented};
 impl App {
-    pub(crate) fn wireless_alias_settings(&mut self,ui:&mut egui::Ui) {
-        ui.collapsing(crate::tr!("设备显示名称", "Device display names"), |ui| {
-            if self.wireless_devices.is_empty() {
-                settings_hint(ui, crate::tr!("连接设备后可自定义名称。", "Connect a device to give it a name."));
-            }
-            for d in &self.wireless_devices {
-                ui.push_id(("wireless-alias", &d.id), |ui| {
-                    let mut alias = self.settings.dabai.wireless_aliases.get(&d.id).cloned().unwrap_or_default();
-                    ui.label(&d.name);
-                    if ui.add(egui::TextEdit::singleline(&mut alias).char_limit(32)
-                        .hint_text(crate::tr!("使用系统名称", "Use system name"))).changed() {
-                        if alias.is_empty() { self.settings.dabai.wireless_aliases.remove(&d.id); }
-                        else { self.settings.dabai.wireless_aliases.insert(d.id.clone(), alias); }
-                    }
+    pub(crate) fn connected_device_settings(&mut self,ui:&mut egui::Ui) {
+        let slots=self.wireless_slots();
+        let mut toggle=None;
+        let mut count=0;
+        for (index,d) in self.wireless_devices.iter().enumerate().filter(|(_,d)|d.connected) {
+            if count>0 {ui.separator();}
+            count+=1;
+            ui.push_id(("device-settings",&d.id),|ui| {
+                let width=(ui.available_width()-84.).max(60.);
+                ui.horizontal(|ui| {
+                    ui.allocate_ui_with_layout(egui::vec2(width,0.),egui::Layout::top_down(egui::Align::Min),|ui|{
+                        ui.set_min_width(width);
+                        let mut alias=self.settings.dabai.wireless_aliases.get(&d.id).cloned().unwrap_or_default();
+                        let edit=egui::TextEdit::singleline(&mut alias).id_salt("name").char_limit(32)
+                            .hint_text(&d.name).desired_width(width.min(275.));
+                        if ui.add(edit).on_hover_text(crate::tr!("编辑设备名，清空可恢复系统名称","Edit name or clear to restore the system name")).changed(){
+                            if alias.trim().is_empty(){self.settings.dabai.wireless_aliases.remove(&d.id);}
+                            else{self.settings.dabai.wireless_aliases.insert(d.id.clone(),alias);}
+                        }
+                        let mut detail=d.connection_label().to_owned();
+                        if d.peer_online==Some(false) {detail.push_str(crate::tr!(" · 外设离线"," · Peripheral offline"));}
+                        if !d.stale_at(Instant::now()){
+                            if state::charge(d,self.wireless_fx.get(&d.id))==Some(true) {
+                                detail.push_str(crate::tr!(" · 充电中"," · Charging"));
+                            }else if d.battery.is_some(){detail.push_str(" · ");detail.push_str(&state::battery_label(d));}
+                        }
+                        ui.small(detail);
+                    });
+                    ui.label(crate::tr!("常驻","Pin"));
+                    let mut on=self.settings.show_bluetooth && if self.settings.bluetooth_resident_custom{
+                        self.settings.bluetooth_pinned.contains(&d.id)
+                    }else{slots.contains(&Some(index))};
+                    if crate::extras::setting_switch(ui,&mut on,crate::tr!("在岛上常驻","Pin to island")) {toggle=Some(index);}
                 });
+            });
+        }
+        if let Some(i)=toggle {
+            if !self.settings.bluetooth_resident_custom {
+                self.settings.bluetooth_pinned=slots.into_iter().flatten().map(|n|self.wireless_devices[n].id.clone()).collect();
+                self.settings.bluetooth_resident_custom=true;
             }
-        });
+            self.wireless_pin(i);
+        }
+        if count==0 {settings_hint(ui,crate::tr!("暂无已连接设备","No devices connected"));}
     }
     pub(crate) fn wireless_resident_settings(&mut self, ui: &mut egui::Ui) {
         let prefs = &mut self.settings;
@@ -31,8 +58,8 @@ impl App {
         let message = match prefs.bluetooth_resident_style {
             0 => crate::tr!("显示电量环和百分比", "Show the battery ring and percentage"),
             _ => crate::tr!(
-                "电量偏低或充电时显示百分比",
-                "Show the percentage when low or charging"
+                "低电量时显示百分比，鼠标充电时显示闪电",
+                "Show low battery percentage and a bolt for a charging mouse"
             ),
         };
         settings_hint(ui, message);
@@ -57,39 +84,10 @@ impl App {
         settings_hint(
             ui,
             crate::tr!(
-                "优先显示所选设备中电量较低的设备",
-                "Prioritize selected devices with the lowest battery"
+                "最多同时显示两台，优先显示所选设备中电量较低的设备",
+                "Show up to two selected devices, lowest battery first"
             ),
         );
-        let now = Instant::now();
-        let mut any = false;
-        for d in self
-            .wireless_devices
-            .iter()
-            .filter(|d| state::eligible(d, now))
-        {
-            any = true;
-            let label = format!("{} · {}", prefs.dabai.wireless_name(&d.id, &d.name), state::battery_label(d));
-            let mut selected = prefs.bluetooth_pinned.contains(&d.id);
-            if ui
-                .push_id(&d.id, |ui| setting_row(ui, &label, "", &mut selected))
-                .inner
-            {
-                prefs.bluetooth_pinned.retain(|id| id != &d.id);
-                if selected {
-                    prefs.bluetooth_pinned.push(d.id.clone());
-                }
-            }
-        }
-        if !any {
-            settings_hint(
-                ui,
-                crate::tr!(
-                    "连接可常驻的无线设备后，可以在这里设置。",
-                    "Connect an eligible wireless device to select it here."
-                ),
-            );
-        }
     }
     #[cfg(windows)]
     pub(crate) fn builtin_wireless_settings(&mut self, ui: &mut egui::Ui) {

@@ -5,6 +5,7 @@ mod airpods;
 mod bas;
 pub mod compat;
 mod state;
+pub(crate) use state::nearlink;
 pub use state::{AirPodsBattery, BatteryReading, BatterySource, Device, DeviceKind, FRESH_FOR};
 #[cfg(windows)]
 pub(crate) mod halo_component;

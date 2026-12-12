@@ -281,3 +281,39 @@ fn expression_sequence_preview() {
         }
     }
 }
+
+#[test]
+fn every_gallery_pair_has_a_solid_intermediate_pose_and_exact_endpoints() {
+    let pose=|from,to,mix|MatrixPose{from,to,mix,blink:[0.;2],gaze:Vec2::ZERO,press:0.,peek:0.,time:None};
+    let rest:Vec<_>=GALLERY.iter().map(|&id|pose(id,id,1.).colors(false)).collect();
+    for (i,&from) in GALLERY.iter().enumerate(){for (j,&to) in GALLERY.iter().enumerate(){
+        if i==j {continue;}
+        assert_eq!(pose(from,to,0.).colors(false),rest[i]);
+        assert_eq!(pose(from,to,1.).colors(false),rest[j]);
+        let mut distinct=false;
+        for phase in [0.15,0.31,0.45,0.60,0.78,0.9]{
+            let frame=pose(from,to,phase).colors(false);
+            assert!(frame.iter().any(|c|c.a()==255) && frame.iter().all(|c|matches!(c.a(),0|255)));
+            distinct|=frame!=rest[i] && frame!=rest[j];
+        }
+        assert!(distinct,"{} to {}",NAMES[from],NAMES[to]);
+    }}
+}
+#[test]
+fn gallery_motion_sheet() {
+    let Some(dir)=std::env::var_os("JINO_ALL_SHOTS") else{return;};
+    let dir=std::path::PathBuf::from(dir);std::fs::create_dir_all(&dir).unwrap();
+    for (i,&to) in GALLERY.iter().enumerate(){
+        let from=GALLERY[(i+GALLERY.len()-1)%GALLERY.len()];
+        let mut img=image::RgbaImage::new(15*48,10);
+        for n in 0..48 {
+            let time=f64::from(n)/18.;
+            let mix=crate::anim::smoothstep(0.,1.,(time/morph_seconds(to)) as f32);
+            let pose=MatrixPose{from,to,mix,blink:[0.;2],gaze:Vec2::ZERO,press:0.,peek:0.,time:Some(time)};
+            for (j,color) in pose.colors(false).into_iter().enumerate(){
+                img.put_pixel(n*15+(j%15) as u32,(j/15) as u32,image::Rgba(color.to_array()));
+            }
+        }
+        img.save(dir.join(format!("{from}-{to}.png"))).unwrap();
+    }
+}

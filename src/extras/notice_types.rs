@@ -152,6 +152,7 @@ pub(crate) struct Alert {
     pub meeting: Option<(crate::mail::Meeting, String)>,
     pub unread: Option<crate::app::Unread>,
     pub bluetooth: Option<(crate::bt::DeviceKind, WirelessEvent)>,
+    pub wireless_id:Option<String>,
     pub last_wireless_battery: Option<u8>,
 }
 impl Alert {

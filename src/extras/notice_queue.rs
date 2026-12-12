@@ -27,7 +27,7 @@ impl Alert {
             meeting: None,
             unread: None,
             bluetooth: None,
-            last_wireless_battery: None,
+            wireless_id:None,last_wireless_battery:None,
         }
     }
     fn replaces(&self, earlier: &Self) -> bool {
@@ -120,7 +120,7 @@ impl App {
             self.alerts.retain(|a| a.title != "系统音量");
             self.notice.take_if(|a| a.title == "系统音量");
         }
-        self.bluetooth_link_notice(device.kind, WirelessEvent::Connected, device.summary(), None);
+        self.bluetooth_link_notice(device.kind, WirelessEvent::Connected, device.summary(), None,Some(&device.id));
     }
     pub(crate) fn bluetooth_disconnection(&mut self, name: &str, device: crate::bt::DeviceKind, last_battery: Option<u8>) {
         if self.settings.bluetooth_notifications {
@@ -128,7 +128,7 @@ impl App {
                 device,
                 WirelessEvent::Disconnected,
                 format!("{name} · 已断开"),
-                last_battery,
+                last_battery,None,
             );
         }
     }
@@ -137,7 +137,7 @@ impl App {
         device: crate::bt::DeviceKind,
         event: WirelessEvent,
         description: String,
-        last_battery: Option<u8>,
+        last_battery: Option<u8>, id:Option<&str>,
     ) {
         let mut notice = Alert::new(
             AlertSource::Internal,
@@ -148,6 +148,7 @@ impl App {
         );
         notice.bluetooth = Some((device, event));
         notice.last_wireless_battery = last_battery;
+        notice.wireless_id=id.map(str::to_owned);
         self.enqueue_alert(notice, false);
     }
     pub(crate) fn enqueue_alert(&mut self, item: Alert, system: bool) {

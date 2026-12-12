@@ -276,3 +276,34 @@ fn music_capsule_opens_from_synced_lyrics() {
     assert!(h.app.open && h.app.page()==crate::app::MUSIC_PAGE);
     assert!(!h.cmds.contains(&crate::app::Cmd::Media(crate::smtc::Transport::Toggle)));
 }
+
+#[test]
+fn receiver_popup_follows_its_own_live_battery_and_charging_ring(){
+    use crate::bt::{Device,DeviceKind,BatteryReading,BatterySource};
+    use crate::extras::WirelessEvent::ReceiverInserted;
+    let _lock=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.settings.skin=crate::model::Skin::Classic;
+    h.app.settings.island_shape=crate::model::IslandShape::Pill;
+    h.app.settings.pet=true;h.app.settings.notifications=true;h.app.settings.system_hud=true;
+    h.app.settings.bluetooth_notifications=true;h.app.settings.bluetooth_battery_notifications=false;
+    h.app.settings.visible_pages.fill(true);h.frame(vec![]);
+    let id="usb:fixture-117";
+    let receiver=Device {id:id.into(),name:"2.4G 鼠标接收器".into(),kind:DeviceKind::Receiver24G,receiver_icon_kind:Some(DeviceKind::Mouse),..Default::default()};
+    h.receivers.push(receiver);h.frame(vec![]);
+    h.app.bluetooth_link_notice(DeviceKind::Mouse,ReceiverInserted,"2.4G 鼠标接收器 · 已接入".into(),None,Some(id));
+    for _ in 0..25 {h.frame(vec![]);}
+    let text=|h:&H,expected:&str|h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==expected));
+    assert!(text(&h,"—"));
+    h.receivers[0].battery=Some(96);
+    let mut raster=feature_raster();
+    for (charging,shot) in [(false,"receiver-96"),(true,"mouse-charge")] {
+        h.receivers[0].reading=Some(BatteryReading::new(96,BatterySource::UsbReceiver,std::time::Instant::now(),Some(charging)));
+        h.frame(vec![]);
+        assert_eq!(text(&h,"96%"),!charging);
+        assert!(!text(&h,"—"));
+        if let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS"){
+            shoot_feature(&mut h,&mut raster,std::path::Path::new(&dir),shot,6,None,"2026-12-12");
+        }
+    }
+}

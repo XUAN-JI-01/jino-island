@@ -16,6 +16,8 @@ pub(crate) const BORED: usize = 31;
 mod atlas;
 mod eye_regions;
 mod motion;
+mod transition;
+pub(crate) fn morph_seconds(id:usize)->f64 {transition::duration(id)}
 use motion::Lights;
 pub(crate) use atlas::*;
 
@@ -199,6 +201,22 @@ impl CellPose {
 }
 
 impl MatrixPose {
+    fn colors(&self,dark:bool)->transition::Frame {
+        let pose=|id|{
+            let (glance,lids)=self.time.map_or((Vec2::ZERO,[0.;2]),|t|transition::idle(id,t));
+            let gaze=if self.gaze.length_sq()<0.16 {self.gaze+glance}else{self.gaze};
+            CellPose::new(id,gaze,[self.blink[0].max(lids[0]),self.blink[1].max(lids[1])],self.press,self.peek)
+        };
+        let t=self.mix.clamp(0.,1.);
+        if self.from==self.to || t==0. || t==1. {
+            let id=if t==0. {self.from}else{self.to};
+            let p=pose(id);
+            let lights=Lights::new(id,self.time);
+            return std::array::from_fn(|i| lights.pixel(&p,i%15,i/15,dark));
+        }
+        transition::frame(&pose(self.from),&Lights::new(self.from,self.time),
+            &pose(self.to),&Lights::new(self.to,self.time),t,dark)
+    }
     pub(crate) fn dots(&self, bounds:Rect, unit:f32, ppp:f32, dark:bool, mut emit:impl FnMut(Rect,Color32)) {
         const ENLARGEMENT:f32=1.5;
         let space=bounds.size()*ppp;
@@ -208,15 +226,10 @@ impl MatrixPose {
         // Whole physical pixels, with the smallest available unlit seam.
         let side=(pitch-1.).max(1.).min(pitch);
         let origin=bounds.center()*ppp-vec2(7.*pitch+0.5*side,4.5*pitch+0.5*side);
-        let prev=Lights::new(self.from,self.time);
-        let next=Lights::new(self.to,self.time);
-        let before=CellPose::new(self.from,self.gaze,self.blink,self.press,self.peek);
-        let after=CellPose::new(self.to,self.gaze,self.blink,self.press,self.peek);
+        let frame=self.colors(dark);
         for row in 0..10 {
             for col in 0..15 {
-                let use_next=self.from==self.to || self.mix>=1. || self.mix>0. &&
-                    self.mix>=motion::switch_at(self.to,col,row,after.pattern[row][col]);
-                let color=if use_next {next.pixel(&after,col,row,dark)} else {prev.pixel(&before,col,row,dark)};
+                let color=frame[row*15+col];
                 if color.a()==0 {continue;}
                 let x=(origin.x+col as f32*pitch).round()/ppp;
                 let y=(origin.y+row as f32*pitch).round()/ppp;
@@ -263,7 +276,7 @@ fn draw(painter: &Painter, rect: Rect, from: usize, to: usize, mix: f32, style: 
     painter.add(Shape::mesh(mesh));
 }
 
-pub(crate) fn preview(painter: &Painter, rect: Rect, face: usize, _dark_ink: bool, blink: f32, pointer: Option<Pos2>) {
+pub(crate) fn preview(painter: &Painter, rect: Rect, face: usize, entry: Option<(usize,f32)>, pointer: Option<Pos2>) {
     let ctx=painter.ctx();
     if !painter.clip_rect().intersects(rect){return;}
     let animated=crate::bar_layout::animations_enabled() && ctx.style().animation_time>0.;
@@ -275,9 +288,10 @@ pub(crate) fn preview(painter: &Painter, rect: Rect, face: usize, _dark_ink: boo
     let idle=if animated {idle_glance(phase)} else {Vec2::ZERO};
     let look=pointer.map_or(idle,|p|crate::dabai_gestures::GazeWatch::at(rect,p).direction);
     if animated {ctx.request_repaint_after(lids.next.min(other.next).min(glance_wake(phase)).min(motion::wake(face,time)));}
-    draw(painter,rect,face,face,1.,FaceStyle::Robot,Gesture {
-        look,time:animated.then_some(time), blink:if animated {blink.max(if face==14 {0.} else {lids.amount})} else {0.},
-        other_blink:Some(if animated && face!=14 {blink.max(other.amount)} else {0.}),
+    let (from,mix)=entry.unwrap_or((face,1.));
+    draw(painter,rect,from,face,mix,FaceStyle::Robot,Gesture {
+        look,time:animated.then_some(time), blink:if animated {if face==14 {0.} else {lids.amount}} else {0.},
+        other_blink:Some(if animated && face!=14 {other.amount} else {0.}),
         peek:if animated && face==14 {lids.amount}else{0.},..Default::default()
     });
 }

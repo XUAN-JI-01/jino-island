@@ -1,6 +1,27 @@
 use super::state::{charge, connected, low, percent};
 use super::*;
 use std::f32::consts::{FRAC_PI_2, TAU};
+/// A fixed gap separates the bolt from the charging light at capsule scale.
+pub(crate) fn charging_mouse_ring(c:&Card,x:f32,y:f32,radius:f32,width:f32,symbol:f32,time:f64){
+    let middle=radius-width*0.5;
+    let angle=-0.91_f32;
+    let gap=0.46;
+    let start=angle+gap;
+    let length=TAU-gap*2.;
+    let green=Color32::from_rgb(37,199,91);
+    c.arc(x,y,middle,start,start+length,width,green);
+    let animate=c.live && crate::bar_layout::animations_enabled() && c.ui.style().animation_time>0.;
+    let phase=if animate {(time/2.1).rem_euclid(1.) as f32}else{0.5};
+    let end=start+length*phase;
+    for (span,tint) in [(0.85,Color32::from_rgb(70,221,106)),(0.49,Color32::from_rgb(111,240,146)),(0.19,Color32::from_rgb(194,255,207))]{
+        let tail=end-span;
+        if end>start {c.arc(x,y,middle,tail.max(start),end,width,tint);}
+        if tail<start {c.arc(x,y,middle,tail+length,start+length,width,tint);}
+    }
+    crate::extras::device_icon_tinted(c,DeviceKind::Mouse,x-symbol/2.,y-symbol/2.,symbol,theme::WHITE);
+    lightning(c,x+middle*angle.cos(),y+middle*angle.sin(),radius*0.76,theme::WHITE);
+    if animate {c.ui.ctx().request_repaint_after(std::time::Duration::from_millis(70));}
+}
 #[derive(Copy, Clone)]
 pub(super) struct Meter<'a> {
     pub d: &'a Device,
@@ -73,6 +94,10 @@ impl<'a> Meter<'a> {
         symbol: f32,
         hover: bool,
     ) {
+        if self.d.icon_kind()==DeviceKind::Mouse && self.on() {
+            charging_mouse_ring(c,x,y,radius,width,symbol,self.time);
+            return;
+        }
         let middle = radius - width * 0.5;
         let mut track = if hover {
             paint::mix(theme::TRACK, theme::WHITE, 0.18)
@@ -220,10 +245,14 @@ impl<'a> Meter<'a> {
                 7. * k,
                 theme::LINK,
             );
-            c.centered_text(x, ry, "2.4G", 9. * k, W::Bold, theme::WHITE, H::Center);
+            c.centered_text(x, ry, if crate::bt::nearlink(&self.d.name){crate::tr!("星闪","NL")}else{"2.4G"}, 9. * k, W::Bold, theme::WHITE, H::Center);
         }
     }
     pub(super) fn value(&self, c: &Card, x: f32, y: f32, size: f32, alignment: H) {
+        if self.d.icon_kind()==DeviceKind::Mouse && self.on() {
+            c.centered_text(x,y,crate::tr!("充电中","Charging"),size,W::Semibold,theme::GREEN,alignment);
+            return;
+        }
         if self.linked && self.d.battery.is_none() {
             let label = if self.on() {
                 crate::tr!("充电中", "Charging")

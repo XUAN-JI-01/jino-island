@@ -81,7 +81,7 @@ mod tests {
     #[test]
     fn music_eyes_blend_without_moving_the_headphone_anchor() {
         let mut pet = Pet::default();
-        pet.step(PetState::Music, 16.14,true);
+        pet.step(PetState::Music, 16.+crate::dabai_face::morph_seconds(Expression::Wink.face()) as f32/2.,true);
         let mix = pet.music_eyes().unwrap();
         assert_eq!((mix.from, mix.to), (13, Expression::Wink.face()));
         assert!((0.45..0.55).contains(&mix.amount));
@@ -216,7 +216,7 @@ impl Pet {
             let previous = if self.music_age < 1. { singing } else { MUSIC_EXPRESSIONS[(index + ENDS.len() - 1) % ENDS.len()].face() };
             (previous, singing, age)
         };
-        Some(MusicEyes { from, to, amount: crate::anim::smoothstep(0., 0.28, phase) })
+        Some(MusicEyes { from, to, amount: crate::anim::smoothstep(0., crate::dabai_face::morph_seconds(to) as f32, phase) })
     }
 
     pub fn step(&mut self, state: PetState, dt: f32, visible: bool) {

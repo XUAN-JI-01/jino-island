@@ -13,13 +13,13 @@ impl App {
         let now = Instant::now();
         let priority = |d: &Device| (d.stale_at(now), d.battery.unwrap_or(101));
         for (i, d) in self.wireless_devices.iter().enumerate() {
-            if !d.connected || !eligible(d, now) {
+            if !d.connected || (!self.settings.bluetooth_resident_custom && !eligible(d, now)) {
                 continue;
             }
             let include = if self.settings.bluetooth_resident_custom {
                 self.settings.bluetooth_pinned.contains(&d.id)
             } else {
-                d.battery.is_some()
+                d.battery.is_some() || (d.icon_kind()==DeviceKind::Mouse && charge(d,self.wireless_fx.get(&d.id))==Some(true))
             };
             if !include {
                 continue;
@@ -43,6 +43,7 @@ impl App {
     }
     fn shows_reading(&self, d: &Device) -> bool {
         let fx = self.wireless_fx.get(&d.id);
+        if d.stale_at(Instant::now()) || d.peer_online==Some(false) || (d.icon_kind()==DeviceKind::Mouse && charge(d,fx)==Some(true)){return false;}
         d.battery.is_some()
             && (self.settings.bluetooth_resident_style == 0
                 || charge(d, fx) == Some(true)
@@ -142,7 +143,8 @@ impl App {
             let response = c.hit(start - 2., 2., w + 4., 26., ("wireless-resident", &d.id));
             let clicked = response.clicked();
             if response.hovered() {
-                crate::quota_ui::bar_tooltip(response, format!("{} · {}", self.settings.dabai.wireless_name(&d.id, &d.name), battery_label(d)));
+                let state=if d.icon_kind()==DeviceKind::Mouse && charge(d,self.wireless_fx.get(&d.id))==Some(true){crate::tr!("充电中","Charging").into()}else{battery_label(d)};
+                crate::quota_ui::bar_tooltip(response, format!("{} · {}", self.settings.dabai.wireless_name(&d.id, &d.name), state));
             }
             if clicked {
                 self.wireless_focus = Some(d.id.clone());

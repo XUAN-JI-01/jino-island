@@ -108,7 +108,7 @@ pub(crate) fn paired_tap(ctx: &eframe::egui::Context, widget: eframe::egui::Id) 
 }
 
 // Expression indices are shared with the gallery and the resident capsule.
-const GREETINGS: [usize; 14] = [1, 2, 3, 4, 10, 18, 19, 32, 33, 34, 35, 37, 39, 42];
+const GREETINGS: [usize; 14] = [1, 2, 3, 4, 5, 18, 20, 32, 33, 37, 39, 40, 41, 42];
 const GREETING_COOLDOWN: f64 = 1.4;
 
 #[derive(Default)]
@@ -142,9 +142,7 @@ impl Greeting {
     }
 }
 
-fn morph_seconds(face:usize)->f64 {
-    match face { 6=>1.12,13=>1.02,4=>0.92,7=>0.86,1|18|20|22=>0.50,_=>0.28 }
-}
+use crate::dabai_face::morph_seconds;
 
 pub(super) struct Portrait {
     last_frame: Option<f64>,

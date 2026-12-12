@@ -7,6 +7,7 @@ pub(crate) struct ConnectedDevice {
     pub name: String,
     pub kind: DeviceKind,
     battery: Option<u8>,
+    receiver: bool,
 }
 impl ConnectedDevice {
     fn refers_to(&self, d: &Device) -> bool {
@@ -15,10 +16,11 @@ impl ConnectedDevice {
 }
 impl App {
     fn sync_receiver_links(&mut self, devices: &[Device]) {
-        use crate::extras::WirelessEvent::{ReceiverInserted, ReceiverRemoved};
+        use crate::extras::WirelessEvent::{Connected, Disconnected, ReceiverInserted, ReceiverRemoved};
+        let usb_link=|d:&Device|d.kind==DeviceKind::Receiver24G || (d.id.starts_with("usb:") && matches!(d.kind,DeviceKind::Keyboard|DeviceKind::Mouse));
         let parent = |d: &Device| d.id.split('#').next().unwrap_or("").to_owned();
         let same = |id: &str, d: &Device| {
-            d.kind == DeviceKind::Receiver24G && d.id.split('#').next() == Some(id)
+            usb_link(d) && d.id.split('#').next() == Some(id)
         };
         let initial = self.receiver_links.is_none();
         let mut previous = self.receiver_links.take().unwrap_or_default();
@@ -27,15 +29,16 @@ impl App {
                 return true;
             }
             let name = self.settings.dabai.wireless_name(&p.id, &p.name);
+            let event=if p.receiver {ReceiverRemoved}else{Disconnected};
             self.bluetooth_link_notice(
                 p.kind,
-                ReceiverRemoved,
-                format!("{name} · {}", ReceiverRemoved.status()),
-                p.battery,
+                event,
+                format!("{name} · {}", event.status()),
+                p.battery,Some(&p.id),
             );
             false
         });
-        for d in devices.iter().filter(|d| d.kind == DeviceKind::Receiver24G) {
+        for d in devices.iter().filter(|d| usb_link(d)) {
             let member = d.id.contains('#');
             if let Some(p) = previous.iter_mut().find(|p| same(&p.id, d)) {
                 if !member && p.name != d.name {
@@ -65,21 +68,36 @@ impl App {
             } else {
                 d.battery
             };
+            let receiver=d.kind==DeviceKind::Receiver24G;
             if !initial {
                 let alias = self.settings.dabai.wireless_name(&id, name);
+                let event=if receiver {ReceiverInserted}else{Connected};
                 self.bluetooth_link_notice(
                     kind,
-                    ReceiverInserted,
-                    format!("{alias} · {}", ReceiverInserted.status()),
-                    battery,
+                    event,
+                    format!("{alias} · {}", event.status()),
+                    battery,Some(&id),
                 );
             }
             previous.push(ConnectedDevice {
                 id,
                 name: name.into(),
+                receiver,
                 kind,
                 battery,
             });
+        }
+        self.radio_peers.retain(|id,_| devices.iter().any(|d| &d.id==id));
+        for d in devices {
+            let Some(online)=d.peer_online else{continue;};
+            if let Some(previous)=self.radio_peers.get_mut(&d.id) {
+                if *previous==online {continue;}
+                *previous=online;
+                let event=if online {Connected}else{Disconnected};
+                let system=d.name.trim_end_matches("接收器").trim_end();
+                let label=self.settings.dabai.wireless_name(&d.id,system);
+                self.bluetooth_link_notice(d.icon_kind(),event,format!("{label} · {}",event.status()),d.battery,Some(&d.id));
+            }else{self.radio_peers.insert(d.id.clone(),online);}
         }
         self.receiver_links = Some(previous);
     }
@@ -128,6 +146,7 @@ impl App {
             self.notice.take_if(|a| !keep(a));
         }
         if !links {
+            self.radio_peers.clear();
             self.receiver_links = None;
             self.bt_shown.clear();
             self.bt_initialized = false;
@@ -170,6 +189,7 @@ impl App {
             name: d.name.clone(),
             kind: d.kind,
             battery: d.battery,
+            receiver:false,
         }));
         self.bt_shown = previous;
         self.bt_initialized = true;

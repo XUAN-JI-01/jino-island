@@ -43,12 +43,16 @@ impl Drop for Reservation {
 }
 
 struct Completion {
+    peer:Option<bool>,
+    listening:bool,
     id: Arc<str>,
     generation: u64,
     value: Option<BatteryReading>,
     label: Option<&'static str>,
 }
 struct DeviceSlot {
+    listening:Arc<std::sync::atomic::AtomicBool>,
+    peer:Option<bool>,
     protocol: BatteryProtocol,
     generation: u64,
     seen: bool,
@@ -60,6 +64,7 @@ struct DeviceSlot {
 impl DeviceSlot {
     fn new(protocol: BatteryProtocol, generation: u64, now: Instant) -> Self {
         Self {
+            listening:Arc::new(std::sync::atomic::AtomicBool::new(true)),peer:None,
             protocol,
             generation,
             seen: true,
@@ -71,6 +76,9 @@ impl DeviceSlot {
     }
 }
 
+impl Drop for DeviceSlot {
+    fn drop(&mut self){self.listening.store(false,std::sync::atomic::Ordering::Release);}
+}
 pub(super) struct Poller {
     entries: BTreeMap<String, DeviceSlot>,
     generation: u64,
@@ -156,7 +164,8 @@ impl Poller {
             if result.generation != slot.generation {
                 continue;
             }
-            slot.pending = false;
+            slot.pending = result.listening;
+            slot.peer=result.peer.or(slot.peer);
             slot.next = now
                 + if result.value.is_some() {
                     REFRESH
@@ -192,6 +201,8 @@ impl Poller {
             let Some(slot) = live else {
                 continue;
             };
+            item.peer_online=slot.peer;
+            if item.peer_online==Some(false){item.battery=None;item.reading=None;item.charging_only=None;}
             if let Some(name) = slot.label.filter(|n| *n != item.name) {
                 item.name = name.to_owned();
             }
@@ -203,6 +214,7 @@ impl Poller {
             };
             let (send, read, protocol, generation) =
                 (self.send.clone(), self.read, slot.protocol, slot.generation);
+            let live=slot.listening.clone();
             let worker = std::thread::Builder::new()
                 .name("capsule-device-battery".into())
                 .stack_size(384 * 1024)
@@ -212,12 +224,20 @@ impl Poller {
                         .split('\\')
                         .nth(1)
                         .is_some_and(usb_battery_protocols::xichen::wired_model);
+                    if !wired && protocol==BatteryProtocol::Mouse(super::compat::MouseReader::XichenInfo) {
+                        usb_battery_protocols::xichen::listen(&owner.id,&live,|(label,power,peer)|{
+                            let value=power.map(|(p,c)|BatteryReading::new(p,BatterySource::UsbReceiver,Instant::now(),c));
+                            send.send(Completion{id:owner.id.clone(),generation,label:Some(label),value,peer,listening:true}).is_ok()
+                        });
+                        let _=send.send(Completion{id:owner.id.clone(),generation,label:None,value:None,peer:None,listening:false});
+                        return;
+                    }
                     let (label, reading) = std::panic::catch_unwind(|| {
                         if protocol
                             == BatteryProtocol::Mouse(super::compat::MouseReader::XichenInfo)
                         {
                             return usb_battery_protocols::xichen::sample(&owner.id)
-                                .map_or((None, None), |(label, r)| (Some(label), r));
+                                .map_or((None, None), |(label, r, _)| (Some(label), r));
                         }
                         (None, read(&owner.id, protocol))
                     })
@@ -241,6 +261,7 @@ impl Poller {
                         generation,
                         value,
                         label,
+                        peer:None,listening:false,
                     });
                 });
             slot.pending = worker.is_ok();
@@ -284,7 +305,7 @@ mod tests {
                 .send(Completion {
                     id: id.into(),
                     generation,
-                    label: None,
+                    label: None,peer:None,listening:false,
                     value: Some(BatteryReading::new(
                         percent,
                         BatterySource::UsbReceiver,

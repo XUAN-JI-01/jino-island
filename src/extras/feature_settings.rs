@@ -15,14 +15,15 @@ impl App {
             ui,
             BLUETOOTH_PAGE,
             crate::tr!(
-                "查看蓝牙电量和 2.4G 接收器状态",
-                "Bluetooth battery levels and 2.4 GHz receiver status"
+                "查看蓝牙、有线设备和接收器状态",
+                "Bluetooth, USB devices and receiver status"
             ),
         );
         ui.add_enabled_ui(on, |ui| {
+            settings_label(ui,crate::tr!("已连接设备","Connected devices"));
+            settings_card(ui,|ui| self.connected_device_settings(ui));
             #[cfg(windows)]
             self.builtin_wireless_settings(ui);
-            settings_card(ui,|ui| self.wireless_alias_settings(ui));
             settings_label(ui, crate::tr!("岛上常驻", "Always on the Island"));
             settings_card(ui, |ui| {
                 resident_setting_row(

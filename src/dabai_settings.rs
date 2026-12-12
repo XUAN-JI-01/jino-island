@@ -193,7 +193,7 @@ impl App {
             let art_width=(cell-8.0).clamp(1.0,65.0);
             let height=(art_width*40.0/67.0+25.0).max(49.0);
             let preview_id = ui.make_persistent_id("dabai-gallery-preview");
-            let preview = ui.data(|data| data.get_temp::<(usize, f64)>(preview_id));
+            let preview = ui.data(|data| data.get_temp::<(usize, usize, f64)>(preview_id));
             let now = ui.input(|i| i.time);
             let animate = crate::bar_layout::animations_enabled() && ui.style().animation_time > 0.0;
             for ids in crate::dabai_face::GALLERY.chunks(columns){
@@ -215,22 +215,19 @@ impl App {
                     }
                     let art = egui::Rect::from_center_size(rect.center()-egui::vec2(0.,7.5), egui::vec2(art_width, art_width*40.0/67.0));
                     if ui.is_rect_visible(art) {
-                        let blink = preview.filter(|(id, _)| *id == i && animate)
-                            .map(|(_, start)| ((now - start) / 0.18) as f32)
-                            .filter(|phase| (0.0..1.0).contains(phase));
-                        if blink.is_some() {
-                            ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
-                        }
-                        let painter = ui.painter().with_clip_rect(art.intersect(ui.clip_rect()));
-                        crate::dabai_face::preview(&painter, art, i, !ui.visuals().dark_mode,
-                            blink.map_or(0.0, |phase| (phase * std::f32::consts::PI).sin()), response.hover_pos());
+                        let entry=preview.filter(|&(_,to,_)| to==i && animate)
+                            .map(|(from,_,start)| (from,((now-start)/crate::dabai_face::morph_seconds(i)) as f32))
+                            .filter(|&(_,phase)|phase<1.);
+                        if entry.is_some(){ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));}
+                        let painter=ui.painter().with_clip_rect(art.intersect(ui.clip_rect()));
+                        crate::dabai_face::preview(&painter,art,i,entry,response.hover_pos());
                     }
                     ui.painter().text(rect.center_bottom()-egui::vec2(0.,3.),egui::Align2::CENTER_BOTTOM,*name,
                         egui::FontId::new(11.,egui::FontFamily::Name("jino-han".into())),ui.visuals().text_color());
                     response.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::Button,true,*name));
                     if response.clicked() {
                         self.react_face(i);
-                        ui.data_mut(|data| data.insert_temp(preview_id, (i, now)));
+                        ui.data_mut(|data| data.insert_temp(preview_id, (preview.map_or(0,|(_,to,_)|if to==i {0}else{to}), i, now)));
                         ui.ctx().request_repaint();
                     }
                     if let Some((_, until)) = self.dabai.reaction.filter(|(face, until)| *face == i && *until > self.t) {

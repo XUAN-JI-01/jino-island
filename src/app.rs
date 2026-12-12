@@ -890,6 +890,7 @@ pub struct App {
     /// 点了上一首 / 下一首的时刻：先本地把进度归零，等播放器报回新歌位置再交还。
     pub(crate) music_restart_at: Option<f64>,
     /// 上一次看到的蓝牙设备，用来只在连接/断开时提示一次。
+    pub(crate) radio_peers:std::collections::HashMap<String,bool>,
     pub(crate) receiver_links: Option<Vec<crate::bluetooth_ui::ConnectedDevice>>,
     pub(crate) bt_shown: Vec<crate::bluetooth_ui::ConnectedDevice>,
     pub(crate) wireless_devices: Vec<crate::bt::Device>,
@@ -1068,7 +1069,7 @@ impl App {
             music_seek_ui: None,
             music_seek_quiet_until: 0.0,
             music_restart_at: None,
-            receiver_links:None, bt_shown: Vec::new(), wireless_devices:Vec::new(),wireless_offset:0,wireless_focus:None,wireless_enter_at:None,wireless_fx:Default::default(),wireless_alerted:Default::default(),wireless_seen_at:Default::default(),
+            radio_peers:Default::default(),receiver_links:None, bt_shown: Vec::new(), wireless_devices:Vec::new(),wireless_offset:0,wireless_focus:None,wireless_enter_at:None,wireless_fx:Default::default(),wireless_alerted:Default::default(),wireless_seen_at:Default::default(),
             bt_initialized: false,
             mail: MailState { accounts: mail::load_accounts(), ..Default::default() },
             mail_lines_cache: Vec::new(),

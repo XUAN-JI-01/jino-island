@@ -218,7 +218,7 @@ fn wireless_airpods_detail_shows_case_without_headphone_levels() {
 }
 
 #[test]
-fn wireless_receiver_shows_presence_and_stays_out_of_resident_controls() {
+fn wireless_receiver_can_be_explicitly_pinned_without_a_battery_reading() {
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let mut h=H::new();
     h.bt=vec![fixture().remove(0)];
@@ -229,7 +229,7 @@ fn wireless_receiver_shows_presence_and_stays_out_of_resident_controls() {
     let t=texts(&h);
     assert!(t.iter().any(|s|s=="已连接")&&t.iter().any(|s|s=="2.4G"),"接收器一插上就是已连接，并带 2.4G 角标");
     assert!(!t.iter().any(|s|s=="···"));
-    assert_eq!(h.app.wireless_resident().iter().map(|d|d.id.as_str()).collect::<Vec<_>>(),["device-0"]);
+    assert_eq!(h.app.wireless_resident().iter().map(|d|d.id.as_str()).collect::<Vec<_>>(),["device-0","usb:test"]);
 
     let tile=h.ctx.read_response(egui::Id::new(("card",true,("wireless-device","usb:test")))).unwrap();
     h.click(tile.rect.center());
@@ -243,12 +243,12 @@ fn wireless_receiver_shows_presence_and_stays_out_of_resident_controls() {
 
     h.t+=1.0/60.0;
     let out=h.ctx.run(egui::RawInput{time:Some(h.t),screen_rect:Some(Rect::from_min_size(Pos2::ZERO,egui::vec2(640.0,390.0))),..Default::default()},|ctx|{
-        egui::CentralPanel::default().show(ctx,|ui|h.app.wireless_resident_settings(ui));
+        egui::CentralPanel::default().show(ctx,|ui|h.app.connected_device_settings(ui));
     });
     h.shapes=out.shapes;
     let settings_labels=texts(&h);
-    assert!(settings_labels.iter().any(|s|s.contains("耳机 · 82%")));
-    assert!(!settings_labels.iter().any(|s|s.contains("Bolt")));
+    assert!(settings_labels.iter().any(|s|s.contains("82%")));
+    assert!(settings_labels.iter().any(|s|s.contains("Bolt")));
 
     h.receivers.clear();
     h.frame(vec![]);
@@ -285,7 +285,7 @@ fn wireless_receiver_zero_percent_is_not_an_unknown_reading() {
     let mut h=H::new();
     let mut mouse=powered_receiver_fixture();
     mouse.receiver_icon_kind=Some(DeviceKind::Mouse);
-    set_level(&mut mouse,0);
+    set_level(&mut mouse,0);mouse.reading.as_mut().unwrap().charging=Some(false);
     h.receivers=vec![mouse];
     open_page(&mut h);
     let labels=texts(&h);
@@ -302,7 +302,7 @@ fn wireless_powered_receiver_can_pin_and_recovers_after_reconnect() {
     let mut powered=powered_receiver_fixture();
     powered.id="usb:test#mouse".into();
     powered.receiver_icon_kind=Some(DeviceKind::Mouse);
-    set_level(&mut powered,0);
+    set_level(&mut powered,0);powered.reading.as_mut().unwrap().charging=Some(false);
     let unknown=receiver_fixture();
     h.receivers=vec![powered.clone(),unknown.clone()];
     open_page(&mut h);
@@ -320,18 +320,18 @@ fn wireless_powered_receiver_can_pin_and_recovers_after_reconnect() {
 
     h.t+=1.0/60.0;
     let out=h.ctx.run(egui::RawInput{time:Some(h.t),screen_rect:Some(Rect::from_min_size(Pos2::ZERO,egui::vec2(640.0,390.0))),..Default::default()},|ctx|{
-        egui::CentralPanel::default().show(ctx,|ui|h.app.wireless_resident_settings(ui));
+        egui::CentralPanel::default().show(ctx,|ui|h.app.connected_device_settings(ui));
     });
     h.shapes=out.shapes;
     let labels=texts(&h);
-    assert!(labels.iter().any(|s|s.contains(&powered.name)&&s.contains("0%")));
-    assert!(!labels.iter().any(|s|s.contains(&unknown.name)));
+    assert!(labels.iter().any(|s|s.contains(&powered.name)) && labels.iter().any(|s|s.contains("0%")));
+    assert!(labels.iter().any(|s|s.contains(&unknown.name)));
 
     let mut stale=powered.clone();
     stale.reading.as_mut().unwrap().observed-=crate::bt::FRESH_FOR+std::time::Duration::from_secs(1);
     h.receivers=vec![stale,unknown.clone()];
     h.frame(vec![]);
-    assert!(resident_ids(&h).is_empty(),"旧读数不应继续上岛");
+    assert_eq!(resident_ids(&h),[powered.id.clone()],"手动常驻保留设备身份");
     h.receivers=vec![unknown.clone()];
     h.frame(vec![]);
     assert!(resident_ids(&h).is_empty());
@@ -650,4 +650,33 @@ fn receiver_hotplug_has_independent_baseline_and_ignores_helper_churn(){
     assert_eq!(count(&h,ReceiverInserted),1);
     env.receivers.clear();h.app.sync_wireless(&env);
     assert_eq!(count(&h,ReceiverRemoved),1);
+}
+
+#[test]
+fn wired_keyboard_generates_one_connection_and_disconnection_with_its_own_icon(){
+    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();h.app.settings.bluetooth_notifications=true;
+    let mut env=Env {receivers_ready:true,..Default::default()};
+    let keyboard=Device {id:"usb:USB\\\\VID_05AC&PID_024F\\\\FIXTURE".into(),name:"XS98T".into(),kind:DeviceKind::Keyboard,connected:true,..Default::default()};
+    env.receivers.push(keyboard.clone());h.app.sync_wireless(&env);
+    assert!(!h.app.history.iter().any(|a|a.body.contains("XS98T")));
+    env.receivers.clear();h.app.sync_wireless(&env);
+    env.receivers.push(keyboard);h.app.sync_wireless(&env);h.app.sync_wireless(&env);
+    for event in [crate::extras::WirelessEvent::Connected,crate::extras::WirelessEvent::Disconnected]{
+        assert_eq!(h.app.history.iter().filter(|a|a.body.contains("XS98T")&&a.bluetooth==Some((DeviceKind::Keyboard,event))).count(),1);
+    }
+}
+
+#[test]
+fn receiver_peer_power_changes_survive_unknown_samples_without_duplicate_alerts(){
+    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();h.app.settings.bluetooth_notifications=true;
+    let mut d=receiver_fixture();d.receiver_icon_kind=Some(DeviceKind::Mouse);d.name="英菲克 IN9 接收器".into();
+    let mut env=Env{receivers_ready:true,..Default::default()};
+    for state in [Some(true),None,Some(false),Some(false),None,Some(true)] {
+        d.peer_online=state;env.receivers=vec![d.clone()];h.app.sync_wireless(&env);
+    }
+    for event in [crate::extras::WirelessEvent::Connected,crate::extras::WirelessEvent::Disconnected] {
+        assert_eq!(h.app.history.iter().filter(|a|a.bluetooth==Some((DeviceKind::Mouse,event)) && a.wireless_id.as_deref()==Some("usb:test")).count(),1);
+    }
 }

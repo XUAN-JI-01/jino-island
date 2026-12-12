@@ -110,6 +110,7 @@ pub struct Device {
     pub connected: bool,
     pub battery: Option<u8>,
     pub reading: Option<BatteryReading>,
+    pub(crate) peer_online: Option<bool>,
     pub charging_only: Option<(bool, Instant)>,
     pub(crate) receiver_icon_kind: Option<DeviceKind>,
     pub airpods_supported: bool,
@@ -124,6 +125,7 @@ impl Default for Device {
             connected: true,
             battery: None,
             reading: None,
+            peer_online:None,
             charging_only: None,
             receiver_icon_kind: None,
             airpods_supported: false,
@@ -131,7 +133,17 @@ impl Default for Device {
         }
     }
 }
+pub(crate) fn nearlink(name:&str)->bool{
+    name.contains("星闪") || name.to_ascii_lowercase().contains("nearlink")
+}
 impl Device {
+    pub(crate) fn connection_label(&self)->&'static str {
+        if self.id.starts_with("usb:") {
+            if self.kind==DeviceKind::Receiver24G {
+                if nearlink(&self.name){crate::tr!("星闪接收器","NearLink receiver")}else{crate::tr!("USB 接收器","USB receiver")}
+            } else {crate::tr!("USB 有线","Wired USB")}
+        } else {crate::tr!("蓝牙","Bluetooth")}
+    }
     pub(crate) fn icon_kind(&self) -> DeviceKind {
         match (self.kind, self.receiver_icon_kind) {
             (DeviceKind::Receiver24G, Some(kind)) => kind,

@@ -137,7 +137,7 @@ fn caption(c: &Card, text: &str, ink: Color32, trailing: f32) {
     fitted(c,width/2.,BAR_H/2.,width-6.,text,12.,W::Semibold,ink,H::Center);
 }
 
-fn bluetooth_hud(c: &Card, notice: &Alert) {
+fn bluetooth_hud(c: &Card, notice: &Alert, time:f64, app:&App) {
     use crate::bt::DeviceKind::*;
     let (name,raw,battery)=bluetooth_notice_content(&notice.body);
     let event=notice.bluetooth.map(|(_,event)|event);
@@ -145,17 +145,39 @@ fn bluetooth_hud(c: &Card, notice: &Alert) {
     let status=event.map_or_else(||bluetooth_hud_status(raw),|e|e.status());
     let separator=if crate::locale::is_english() {" · "} else {""};
     let suffix=format!("{separator}{status}");
-    let name=c.fit(name,12.,W::Semibold,(HUD_W-42.-c.text_w(&suffix,12.,W::Semibold)).max(0.));
+    let device=notice.wireless_id.as_deref().and_then(|id|app.wireless_devices.iter().find(|d|d.id==id));
+    let live=device.filter(|d|!disconnected && d.peer_online!=Some(false) && !d.stale_at(std::time::Instant::now()));
+    let level=if !disconnected && device.is_some(){live.and_then(|d|d.battery)}else{battery.or(notice.last_wireless_battery)};
+    let kind=notice.bluetooth.map_or(Other,|v| v.0);
+    let charging=kind==Mouse && !disconnected &&
+        (event==Some(crate::extras::WirelessEvent::Charging) || live.is_some_and(|d|crate::bluetooth_ui::charge(d,None)==Some(true)));
+    let show_value=!charging && matches!(event,Some(crate::extras::WirelessEvent::ReceiverInserted|crate::extras::WirelessEvent::Connected)) && notice.wireless_id.is_some();
+    let reading=if show_value{level.map_or_else(||"—".to_owned(),|n|format!("{n}%"))}else{String::new()};
+    let trailing=36.+if show_value{c.text_w(&reading,10.,W::Semibold)+4.}else{0.};
+    let label_width=(HUD_W-trailing-6.).max(0.);
+    let available=(label_width-c.text_w(&suffix,12.,W::Semibold)).max(0.);
+    let display=if event==Some(crate::extras::WirelessEvent::ReceiverInserted) {
+        device.map_or(name,|d|app.settings.dabai.wireless_name(&d.id,&d.name))
+    }else{name};
+    let short=if event==Some(crate::extras::WirelessEvent::ReceiverInserted) && c.text_w(display,12.,W::Semibold)>available {
+        display.strip_suffix("接收器").map(str::trim_end).filter(|s|!s.is_empty()).unwrap_or(display)
+    }else{display};
+    let name=c.fit(short,12.,W::Semibold,available);
     let label=format!("{name}{suffix}");
     let text_color=if disconnected {Color32::from_gray(178)}else{theme::WHITE};
-    caption(c,&label,text_color,36.);
-    let battery=battery.or(notice.last_wireless_battery);
-    let kind=notice.bluetooth.map_or(Other,|v| v.0);
-    let ink=battery.map_or(theme::GRAY,crate::bluetooth_ui::level_color);
-    progress_ring(c,battery.map(|p|f32::from(p.min(100))/100.),-std::f32::consts::FRAC_PI_2,ink);
-    super::signals::device_icon_tinted(c,kind,HUD_W-23.5,BAR_H/2.-5.5,11.,theme::WHITE);
+    c.centered_status_line((HUD_W-trailing)/2.,BAR_H/2.,&label,12.,text_color);
+    let battery=level;
+    if charging {
+        crate::bluetooth_ui::charging_mouse_ring(c,HUD_W-18.,BAR_H/2.,10.1,2.6,11.,time);
+    } else {
+        if show_value {c.centered_text(HUD_W-32.,BAR_H/2.,&reading,10.,W::Semibold,theme::WHITE,H::Right);}
+        let ink=battery.map_or(theme::GRAY,crate::bluetooth_ui::level_color);
+        progress_ring(c,battery.map(|p|f32::from(p.min(100))/100.),-std::f32::consts::FRAC_PI_2,ink);
+        super::signals::device_icon_tinted(c,kind,HUD_W-23.5,BAR_H/2.-5.5,11.,theme::WHITE);
+    }
     let hint=match (disconnected, battery) {
         (true,Some(p))=>format!("{} · {} {p}%",notice.display_body(),crate::tr!("上次电量","Last battery level")),
+        _ if show_value && level.is_none()=>format!("{} · {}",notice.display_body(),crate::tr!("电量未知","Battery unknown")),
         _=>notice.display_body().into_owned(),
     };
     c.hit(HUD_W-32.,0.,32.,BAR_H,"wireless-power").on_hover_text(hint);
@@ -378,7 +400,7 @@ impl App {
         let red=Color32::from_rgb(255,84,84);
         match hud {
             SystemHud::Volume => self.draw_volume_hud(c),
-            SystemHud::Bluetooth => bluetooth_hud(c,item),
+            SystemHud::Bluetooth => bluetooth_hud(c,item,self.t,self),
             SystemHud::InputLanguage | SystemHud::CapsLock | SystemHud::NumLock => {
                 caption(c,if hud==SystemHud::InputLanguage {crate::tr!("输入语言","Language")} else {item.display_title()},theme::WHITE,34.);
                 let on=item.body=="已开启";
@@ -458,6 +480,15 @@ impl App {
         }
     }
 
+    fn reminder_chip(c:&Card,label:&str,width:f32)->f32 {
+        const HEIGHT:f32=16.;
+        let inset=(BAR_H-HEIGHT)*0.5;
+        let left=HUD_W-inset-width;
+        c.fill(left,inset,width,HEIGHT,HEIGHT*0.5,Color32::from_gray(35));
+        c.centered_text(left+width*0.5,BAR_H*0.5,label,10.,W::Semibold,theme::WHITE,H::Center);
+        inset+width+5.
+    }
+
     pub(crate) fn draw_slim_reminder(&mut self,c:&Card,item:&Alert){
         let styled=Card{status_type:true,..c.clone()};
         let c=&styled;
@@ -466,9 +497,7 @@ impl App {
         let label=if let Some((event,_))=&item.meeting {
             let clock=chrono::DateTime::from_timestamp(event.start,0)
                 .map(|t|t.with_timezone(&chrono::Local).format("%H:%M").to_string()).unwrap_or_default();
-            c.fill(x-20.,y-8.,40.,16.,8.,Color32::from_gray(35));
-            c.centered_text(x,y,&clock,10.,W::Semibold,theme::WHITE,H::Center);
-            trailing=48.;
+            trailing=Self::reminder_chip(c,&clock,40.);
             &event.title
         }else if let Some(kind)=item.health(){
             let (key,text,ink)=match kind {
@@ -485,9 +514,7 @@ impl App {
             battery_meter(c,"battery-low",percentage(&item.body),Color32::from_rgb(255,84,84));
             item.display_title()
         }else{
-            c.fill(x-18.,y-8.,36.,16.,8.,Color32::from_gray(35));
-            c.centered_text(x,y,crate::tr!("查看","View"),10.,W::Semibold,theme::WHITE,H::Center);
-            trailing=46.;
+            trailing=Self::reminder_chip(c,crate::tr!("查看","View"),36.);
             &item.body
         };
         let width=HUD_W-trailing-6.;

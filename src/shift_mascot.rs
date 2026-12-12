@@ -35,18 +35,18 @@ pub(crate) fn draw(
     capsule(2.,29.,5.,14.,51);capsule(93.,29.,5.,14.,51);
     capsule(9.,11.,82.,50.,150);capsule(10.,12.,80.,48.,26);
     capsule(15.,17.,70.,38.,85);capsule(16.,18.,68.,36.,8);
-    let face = match (scene,reaction>0.1) {
-        (ShiftOccasion::Lunch,true)=>4, (ShiftOccasion::Lunch,false)=>60,
-        (ShiftOccasion::OffWork,true)=>22, (ShiftOccasion::OffWork,false)=>61,
-        (ShiftOccasion::FocusComplete,true)=>22, (ShiftOccasion::FocusComplete,false)=>66,
-        (ShiftOccasion::BreakComplete,true)=>1, (ShiftOccasion::BreakComplete,false)=>62,
-        (ShiftOccasion::Water,true)=>66, (ShiftOccasion::Water,false)=>58,
-        (ShiftOccasion::Stand,true)=>1, (ShiftOccasion::Stand,false)=>59,
+    let (from,to)=match scene {
+        ShiftOccasion::Lunch=>(60,4), ShiftOccasion::OffWork=>(61,22),
+        ShiftOccasion::FocusComplete=>(66,22), ShiftOccasion::BreakComplete=>(62,1),
+        ShiftOccasion::Water=>(58,66), ShiftOccasion::Stand=>(59,1),
+    };
+    let mix=if reduced_motion {if reaction>0.1 {1.}else{0.}} else {
+        crate::anim::smoothstep(0.,0.20,1.-reaction)*crate::anim::smoothstep(0.,0.42,reaction)
     };
     let blink=[0.,0.026].map(|lag| if reduced_motion {0.} else { (1.-((time-lag).rem_euclid(3.7)-1.6).abs()/0.14).clamp(0.,1.) });
     let mut ink=Paint::default();
     let pose = crate::dabai_face::MatrixPose {
-        from:face, to:face, mix:1., blink, press:0., peek:0.,time:(!reduced_motion).then_some(f64::from(time)),
+        from, to, mix, blink, press:0., peek:0.,time:(!reduced_motion).then_some(f64::from(time)),
         gaze:if reduced_motion {eframe::egui::Vec2::ZERO} else {eframe::egui::vec2(gaze[0],gaze[1])},
     };
     let center = eframe::egui::pos2(w as f32/2., h as f32/2.);
@@ -94,7 +94,8 @@ mod tests {
         ] {
             let idle = render(scene, 0., [0., 0.], 0., false);
             let look = render(scene, 0., [1., 0.], 0., false);
-            let tap = render(scene, 0., [0., 0.], 1., false);
+            assert_eq!(idle, render(scene,0.,[0.,0.],1.,false));
+            let tap = render(scene, 0., [0., 0.], 0.60, false);
             assert_eq!(&idle[..4], &[0; 4]);
             let alpha = |x: usize, y: usize| idle[4 * (320 * y + x) + 3];
             assert_eq!(alpha(160,200),255);

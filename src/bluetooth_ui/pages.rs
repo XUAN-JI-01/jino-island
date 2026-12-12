@@ -13,7 +13,7 @@ fn details_tip(d: &Device, linked: bool, name: &str) -> String {
     let description = if let Some(r) = d.reading.as_ref() {
         format!("{} · {}", r.source.label(), reading_age(r))
     } else if d.kind == DeviceKind::Receiver24G {
-        receiver_note().to_owned()
+        receiver_note(d).to_owned()
     } else if linked {
         format!("{} · {}", connected(), unavailable(d))
     } else {
@@ -81,7 +81,7 @@ impl App {
                 PW / 2.,
                 135.,
                 crate::tr!(
-                    "连接蓝牙设备或插入支持的 2.4G 接收器",
+                    "连接蓝牙设备、USB 键盘或接收器",
                     "Connect a Bluetooth device or a supported 2.4 GHz receiver"
                 ),
                 10.5,
@@ -252,7 +252,7 @@ impl App {
             c.text(
                 x,
                 140.,
-                receiver_note(),
+                receiver_note(d),
                 10.5,
                 W::Regular,
                 theme::DIM,

@@ -18,7 +18,7 @@ mod pnp;
 
 fn receiver_product(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
-    let radio = n.contains("receiver")
+    let radio = super::state::nearlink(&n) || n.contains("receiver")
         || n.contains("dongle")
         || n.contains("接收器")
         || n.contains("2.4g")
@@ -74,6 +74,7 @@ fn identify(
     if !receiver_product(label) || !(d.mouse || d.keyboard || d.gamepad || d.audio) {
         return None;
     }
+    if super::state::nearlink(label){return Some((label.to_owned(),kind));}
     let label = match kind {
         Some(K::Mouse) => "2.4G 鼠标接收器",
         Some(K::Keyboard) => "2.4G 键盘接收器",
@@ -82,6 +83,19 @@ fn identify(
         _ => "2.4G 无线接收器",
     };
     Some((label.into(), kind))
+}
+
+/// A USB keyboard can also expose mouse and consumer-control collections.
+fn usb_keyboard(d:&pnp::Description)->Option<&str> {
+    if !d.keyboard || d.gamepad || d.audio || (d.mouse && !d.primary_keyboard)
+        || receiver_product(&d.product) {return None;}
+    let product=d.product.trim();
+    let lower=product.to_ascii_lowercase();
+    if ["dongle","receiver","wireless","bluetooth","2.4g","wlan","wi-fi","接收器","无线","蓝牙"].iter().any(|s|lower.contains(s)){return None;}
+    Some(match lower.as_str() {
+        ""|"usb composite device"|"usb input device"|"hid keyboard device"|"keyboard"=>"USB 键盘",
+        _=>product,
+    })
 }
 
 fn enumerate(pack: Option<&Package>, ids: &[String]) -> Vec<Device> {
@@ -129,6 +143,11 @@ fn enumerate(pack: Option<&Package>, ids: &[String]) -> Vec<Device> {
                     .map(|p| BatteryReading::new(p, BatterySource::Windows, now, charging)),
                 charging_only: charging.map(|value| (value, now)),
                 ..Default::default()
+            });
+        } else if let Some(name)=usb_keyboard(&desc) {
+            result.push(Device {
+                id:format!("usb:{instance}"), name:name.into(), kind:DeviceKind::Keyboard,
+                connected:true, ..Default::default()
             });
         }
     }
@@ -235,8 +254,7 @@ fn merged(
         .iter()
         .filter_map(|r| {
             let at = r.sampled_at?;
-            (r.online != Some(false)
-                && at >= since
+            (at >= since
                 && now.saturating_duration_since(at) <= super::FRESH_FOR)
                 .then_some((r.usb_instance.as_deref()?, r.key.as_str(), r, at))
         })
@@ -255,7 +273,9 @@ fn merged(
                 let mut item = parent.clone();
                 item.id = format!("{}#{}", parent.id, r.key);
                 item.name.clone_from(&r.name);
-                item.battery = r.level;
+                item.peer_online=r.online;
+                item.connected=r.online!=Some(false);
+                item.battery = r.level.filter(|_|item.connected);
                 item.receiver_icon_kind = match r.kind.as_str() {
                     "keyboard" => Some(DeviceKind::Keyboard),
                     "mouse" => Some(DeviceKind::Mouse),
@@ -264,13 +284,13 @@ fn merged(
                     "gamepad" => Some(DeviceKind::Gamepad),
                     _ => parent.receiver_icon_kind,
                 };
-                item.reading = r.level.map(|p| {
+                item.reading = item.battery.map(|p| {
                     let mut b = BatteryReading::new(p, BatterySource::UsbReceiver, *t, r.charging);
                     b.approximate = r.approximate;
                     b
                 });
                 if item.reading.is_none() {
-                    item.charging_only = r.charging.map(|charge| (charge, *t));
+                    item.charging_only = r.charging.filter(|_|item.connected).map(|charge| (charge, *t));
                 }
                 result.push(item);
             }
@@ -413,21 +433,7 @@ impl Scanner {
             .extended
             .snapshot(now)
             .and_then(|data| merged(items, &data, self.extended.since?, now));
-        let input = extra.as_deref().unwrap_or(items.as_slice());
-        let filtered;
-        let next = if input
-            .iter()
-            .any(|d| d.kind == DeviceKind::Mouse && d.reading.is_none())
-        {
-            filtered = input
-                .iter()
-                .filter(|d| d.kind != DeviceKind::Mouse || d.reading.is_some())
-                .cloned()
-                .collect::<Vec<_>>();
-            filtered.as_slice()
-        } else {
-            input
-        };
+        let next=extra.as_deref().unwrap_or(items.as_slice());
         if last.as_deref() == Some(next) {
             return true;
         }
@@ -450,7 +456,10 @@ pub(super) fn run(
     wake: impl Fn(),
 ) {
     let (send, events) = mpsc::sync_channel(1);
-    let hook = pnp::Watch::new(send.clone());
+    use ::windows::core::GUID;
+    let hook = pnp::Watch::new(send.clone(),GUID::from_u128(0xa5dcbf10_6530_11d2_901f_00c04fb951ed));
+    // HID keyboard interfaces can become available after the parent USB arrival.
+    let keyboard_hook=pnp::Watch::new(send.clone(),GUID::from_u128(0x884b96c3_56ef_11d1_bcad_00a0c91405dd));
     let mut scan = Scanner::new();
     let mut last = None;
     let mut next = Instant::now();
@@ -466,7 +475,7 @@ pub(super) fn run(
         if now >= next || !same || scan.extended.path != path {
             scan.discover(pack, path, pnp::instances(), now, pnp::arrival);
             // If no receiver is attached the notification wakes us immediately.
-            let seconds = if hook.is_none() { 1 } else { 6 };
+            let seconds = if hook.is_none() || keyboard_hook.is_none() { 1 } else { 6 };
             next = now + Duration::from_secs(seconds);
         }
         if !scan.publish(now, &mut last, &tx, &wake) {
@@ -513,6 +522,16 @@ mod tests {
         assert!(devices.len() <= ids.len());
     }
     use super::*;
+    #[test]
+    fn wired_keyboards_use_the_physical_product_and_primary_hid_role() {
+        let mut d=pnp::Description {product:"XS98T".into(),keyboard:true,mouse:true,primary_keyboard:true,..Default::default()};
+        assert_eq!(usb_keyboard(&d),Some("XS98T"));
+        d.product="Other Board 75".into();assert_eq!(usb_keyboard(&d),Some("Other Board 75"));
+        d.primary_keyboard=false;assert_eq!(usb_keyboard(&d),None);
+        d.mouse=false;d.product=String::new();assert_eq!(usb_keyboard(&d),Some("USB 键盘"));
+        d.product="Wireless-Receiver".into();assert_eq!(usb_keyboard(&d),None);
+        d.product="USB Audio".into();d.audio=true;assert_eq!(usb_keyboard(&d),None);
+    }
     #[test]
     fn uncatalogued_receivers_use_both_radio_identity_and_function() {
         for (product, m, k, a, g, kind) in [

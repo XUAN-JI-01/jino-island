@@ -33,6 +33,7 @@ pub(super) struct Description {
     pub product: String,
     pub mouse: bool,
     pub keyboard: bool,
+    pub primary_keyboard: bool,
     pub audio: bool,
     pub gamepad: bool,
     pub power: Option<(Option<u8>, Option<bool>)>,
@@ -83,9 +84,7 @@ pub(super) fn describe(id: &str, known: bool) -> Description {
         &DEVPKEY_Device_BusReportedDeviceDesc,
         DEVPROP_TYPE_STRING,
     );
-    if !known && !super::receiver_product(&out.product) {
-        return out;
-    }
+    let read_power = known || super::receiver_product(&out.product);
     let mut nodes = vec![root];
     let mut sources = 0;
     while let Some(node) = nodes.pop() {
@@ -105,7 +104,12 @@ pub(super) fn describe(id: &str, known: bool) -> Description {
         let class = words(node, &DEVPKEY_Device_Class, DEVPROP_TYPE_STRING);
         match class.to_ascii_lowercase().as_str() {
             "mouse" => out.mouse = true,
-            "keyboard" => out.keyboard = true,
+            "keyboard" => {
+                out.keyboard = true;
+                // Composite gaming keyboards often also export a macro mouse.
+                let model=id.split('\\').nth(1).unwrap_or("");
+                out.primary_keyboard |= !model.contains("&MI_") || model.contains("&MI_00");
+            }
             "media" | "audioendpoint" => out.audio = true,
             _ => {}
         }
@@ -116,15 +120,17 @@ pub(super) fn describe(id: &str, known: bool) -> Description {
                 .split('\0')
                 .any(|s| matches!(s, "HID_DEVICE_UP:0001_U:0004" | "HID_DEVICE_UP:0001_U:0005"));
         }
-        let level = battery_byte(node, 10).filter(|n| *n <= 100);
-        let charge = match battery_byte(node, 11) {
-            Some(0) => Some(false),
-            Some(1) => Some(true),
-            _ => None,
-        };
-        if level.is_some() || charge.is_some() {
-            sources += 1;
-            out.power = (sources == 1).then_some((level, charge));
+        if read_power {
+            let level = battery_byte(node, 10).filter(|n| *n <= 100);
+            let charge = match battery_byte(node, 11) {
+                Some(0) => Some(false),
+                Some(1) => Some(true),
+                _ => None,
+            };
+            if level.is_some() || charge.is_some() {
+                sources += 1;
+                out.power = (sources == 1).then_some((level, charge));
+            }
         }
         let mut child = 0;
         if unsafe { CM_Get_Child(&mut child, node, 0) } == CR_SUCCESS {
@@ -179,7 +185,7 @@ pub(super) struct Watch {
     sender: Option<Box<SyncSender<()>>>,
 }
 impl Watch {
-    pub(super) fn new(tx: SyncSender<()>) -> Option<Self> {
+    pub(super) fn new(tx: SyncSender<()>, class:GUID) -> Option<Self> {
         let mut sender = Box::new(tx);
         let mut filter = CM_NOTIFY_FILTER {
             cbSize: std::mem::size_of::<CM_NOTIFY_FILTER>() as u32,
@@ -187,7 +193,7 @@ impl Watch {
             ..Default::default()
         };
         filter.u.DeviceInterface = CM_NOTIFY_FILTER_0_2 {
-            ClassGuid: GUID::from_u128(0xa5dcbf10_6530_11d2_901f_00c04fb951ed),
+            ClassGuid: class,
         };
         let mut token = HCMNOTIFICATION::default();
         let res = unsafe {

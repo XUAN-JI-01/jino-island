@@ -11,7 +11,7 @@ pub(in crate::bt) fn wired_model(model: &str) -> bool {
 pub(in crate::bt) fn interface_model(model: &str) -> bool {
     wired_model(model) || matches!(model, "VID_248A&PID_5C2F" | "VID_249A&PID_5C2F")
 }
-type Status = (&'static str, Option<Reading>);
+type Status = (&'static str, Option<Reading>, Option<bool>);
 fn decode(data: &[u8], wired: bool) -> Option<Status> {
     let f = data.strip_prefix(&[0]).unwrap_or(data);
     if f.len() != 32 || f[..4] != [16, 0, 1, 11] || byte_sum(&f[4..31]) != f[31] {
@@ -37,26 +37,76 @@ fn decode(data: &[u8], wired: bool) -> Option<Status> {
         };
         Some((f[13], charging))
     };
-    Some((name, power))
+    Some((name, power, if wired {None} else {match f[14] {0=>Some(false),1=>Some(true),_=>None}}))
 }
 pub(in crate::bt) fn sample(id: &str) -> Option<Status> {
     let model = id.split('\\').nth(1)?;
     if !interface_model(model) {
         return None;
     }
-    let mut dev = channel::open(id, |c| {
-        c.interface == Some(2)
-            && (c.usage_page >= 0xff00 || (c.usage_page, c.usage) == (1, 0))
-            && c.input_len == 33
-            && c.output_len == 33
-    })?;
+    let mut dev=open(id)?;
     let stop = deadline(650);
     dev.write(&[0, 16], stop).then_some(())?;
     receive(&mut dev, stop, |f| decode(f, wired_model(model)))
 }
+fn open(id:&str)->Option<super::usb_hid::Handle>{
+    channel::open(id, |c| {
+        c.interface == Some(2)
+            && (c.usage_page >= 0xff00 || (c.usage_page, c.usage) == (1, 0))
+            && c.input_len == 33
+            && c.output_len == 33
+    })
+}
+
+fn announcement(frame:&[u8])->Option<(bool,Option<Reading>)>{
+    let f=frame.strip_prefix(&[0]).unwrap_or(frame);
+    if f.len()!=32 || f[0]!=0xc0 || f[1]>1{return None;}
+    let on=f[1]==1;
+    let reading=(on && f[2]<=100).then(||(f[2],match f[3]{0=>Some(false),1..=3=>Some(true),_=>None}));
+    Some((on,reading))
+}
+
+/// Listen on the same validated vendor collection as the identity query. The
+/// unsolicited 0xC0 report carries peer power changes while USB stays present.
+pub(in crate::bt) fn listen(id:&str,live:&std::sync::atomic::AtomicBool,mut emit:impl FnMut(Status)->bool) {
+    use std::{sync::atomic::Ordering,time::{Duration,Instant}};
+    let Some(mut dev)=open(id) else{return;};
+    let mut label=None;
+    let mut next=Instant::now();
+    let mut missed=0;
+    while live.load(Ordering::Acquire){
+        if Instant::now()>=next{
+            let stop=deadline(650);
+            if !dev.write(&[0,16],stop){return;}
+            next=Instant::now()+Duration::from_secs(8);
+            missed+=1;
+            if missed>3{return;}
+        }
+        let stop=deadline(600);
+        let Some(raw)=dev.read(stop)else{
+            // A removed HID handle can fail immediately. Allow the owner to cancel.
+            if Instant::now()+Duration::from_millis(100)<stop{return;}
+            continue;
+        };
+        if let Some(status)=decode(&raw,false){
+            label=Some(status.0);missed=0;
+            if !emit(status){return;}
+        }else if let (Some(name),Some((on,reading)))=(label,announcement(&raw)){
+            if !emit((name,reading,Some(on))){return;}
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn receiver_announcements_separate_live_power_from_cached_offline_bytes(){
+        let mut frame=[0;33];frame[1..5].copy_from_slice(&[0xc0,0,100,0]);
+        assert_eq!(announcement(&frame),Some((false,None)));
+        frame[2]=1;assert_eq!(announcement(&frame),Some((true,Some((100,Some(false))))));
+        frame[2]=2;assert_eq!(announcement(&frame),None);
+        assert_eq!(announcement(&frame[..4]),None);
+    }
     #[test]
     fn checked_m909_reports_distinguish_absent_wireless_and_wired_charging() {
         for (wired, prefix, power) in [

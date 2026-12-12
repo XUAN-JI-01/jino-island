@@ -9,7 +9,7 @@ fn timing(id: usize) -> Option<(f32, f32)> {
         7 => (2.1, 1.65),
         13 => (2.8, 1.10),
         11 | 18 | 22 | 33 => (3.7, 0.85),
-        _ => return None,
+        _ => super::transition::idle_timing(id),
     })
 }
 pub(super) fn wake(id: usize, time: f64) -> Duration {
@@ -17,35 +17,12 @@ pub(super) fn wake(id: usize, time: f64) -> Duration {
         return Duration::MAX;
     };
     let phase = time.rem_euclid(f64::from(period)) as f32;
-    Duration::from_secs_f32(if phase < active {
-        1. / 18.
-    } else {
-        (period - phase).max(0.015)
-    })
+    let wake=|phase:f32,active:f32,period:f32| if phase<active {1./18.}else{(period-phase).max(0.015)};
+    let (p,a)=super::transition::idle_timing(id);
+    Duration::from_secs_f32(wake(phase,active,period).min(wake(time.rem_euclid(f64::from(p)) as f32,a,p)))
 }
-/// Switch complete cells in a spatial order. The last part of the old face
-/// remains visible until the feature taking its place has been drawn.
-pub(super) fn switch_at(to: usize, x: usize, y: usize, cell: u8) -> f32 {
-    let x = x as f32;
-    let y = y as f32;
-    let fine = (x * 0.009 + y * 0.006).fract();
-    match to {
-        6 if cell == b'3' => 0.76 + fine,
-        6 => 0.12 + 0.055 * y + 0.035 * (7. - (x - 7.).abs()) + fine,
-        13 if cell == b'2' => 0.08 + 0.045 * y + 0.012 * (x - 6.).abs(),
-        13 => 0.48 + 0.035 * y + fine,
-        4 => {
-            0.18 + 0.085 * ((if x < 7. { x - 3. } else { x - 11. }).abs() + (y - 3.).abs()).min(7.)
-                + fine
-        }
-        7 if cell == b'4' => 0.42 + 0.045 * y,
-        _ => 0.025 + 0.093 * y + 0.009 * x,
-    }
-    .clamp(0.03, 0.97)
-}
-
 pub(super) struct Lights {
-    id: usize,
+    pub(super) id: usize,
     phase: Option<f32>,
 }
 impl Lights {

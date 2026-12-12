@@ -158,6 +158,22 @@ impl<'a> Card<'a> {
         self.paint_readout(anchored, galley, ink);
         width / self.s
     }
+    /// Center the visible ink of each font run on one optical axis. Keep digits
+    /// with their punctuation so a decimal point stays on its numeric baseline.
+    pub(crate) fn centered_status_line(&self,x:f32,y:f32,text:&str,size:f32,ink:Color32){
+        let job=status_text(text,size*self.s,ink);
+        if job.sections.len()<=1 {self.centered_text(x,y,text,size,W::Semibold,ink,H::Center);return;}
+        let runs:Vec<_>=job.sections.iter().map(|s|self.galley(&text[s.byte_range.clone()],size,W::Semibold,ink)).collect();
+        let mut left=x-runs.iter().map(|g|g.size().x).sum::<f32>()/(2.*self.s);
+        for (section,run) in job.sections.iter().zip(runs){
+            let word=&text[section.byte_range.clone()];
+            let sample=if word.chars().all(|ch|ch.is_ascii_digit() || ":.%".contains(ch)) {"88"}
+                else if word.chars().any(|ch|!ch.is_ascii()) {"中"}else{"G"};
+            let offset=self.galley(sample,size,W::Semibold,ink).mesh_bounds.center().y;
+            let w=self.aligned(left,y,run,offset,ink,H::Left);
+            left+=w;
+        }
+    }
     pub fn centered_text(
         &self,
         x: f32,

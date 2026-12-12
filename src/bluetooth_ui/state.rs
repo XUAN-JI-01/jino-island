@@ -28,7 +28,7 @@ pub(super) fn fresh(at: Instant) -> bool {
     Instant::now().saturating_duration_since(at) <= crate::bt::FRESH_FOR
 }
 pub(super) fn eligible(d: &Device, now: Instant) -> bool {
-    d.kind != DeviceKind::Receiver24G || d.connected && d.battery.is_some() && !d.stale_at(now)
+    d.kind != DeviceKind::Receiver24G || d.connected && (d.battery.is_some() || (d.icon_kind()==DeviceKind::Mouse && charge(d,None)==Some(true))) && !d.stale_at(now)
 }
 fn display_level(d: &Device, fx: Option<&WirelessFx>) -> Option<u8> {
     d.battery.map(|value| {
@@ -42,7 +42,7 @@ pub(crate) fn color(d: &Device, fx: Option<&WirelessFx>) -> Color32 {
     }
     display_level(d, fx).map_or(theme::DIM, level_color)
 }
-pub(super) fn charge(d: &Device, fx: Option<&WirelessFx>) -> Option<bool> {
+pub(crate) fn charge(d: &Device, fx: Option<&WirelessFx>) -> Option<bool> {
     if d.stale_at(Instant::now()) {
         return None;
     }
@@ -110,7 +110,8 @@ pub(super) fn reading_age(sample: &BatteryReading) -> String {
 pub(super) fn connected() -> &'static str {
     crate::tr!("已连接", "Connected")
 }
-pub(super) fn receiver_note() -> &'static str {
+pub(super) fn receiver_note(d:&Device) -> &'static str {
+    if crate::bt::nearlink(&d.name){return crate::tr!("星闪接收器 · 电量未知","NearLink receiver · Battery unknown");}
     crate::tr!(
         "2.4G 接收器 · 电量未知",
         "2.4 GHz receiver · Battery unknown"
@@ -248,7 +249,7 @@ impl App {
                             page: BLUETOOTH_PAGE,
                             at: self.t,
                             duration: 2.6,
-                            last_wireless_battery: None,
+                            wireless_id:Some(d.id.clone()),last_wireless_battery:None,
                             bluetooth: Some((d.icon_kind(), e)),
                             meeting: None,
                             unread: None,
