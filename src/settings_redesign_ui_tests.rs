@@ -448,10 +448,10 @@ fn settings_every_tab_renders_with_modules_on_and_off(){
         let mut h=H::new();h.app.open_settings();h.ctx.set_embed_viewports(true);
         if !on {for page in 0..9 {if page!=crate::app::MUSIC_PAGE {h.app.settings.visible_pages[page]=false;}}}
         if on {h.app.set_page_visible(crate::app::PERFORMANCE_PAGE,true);}
-        for tab in (0..=16).chain([19, 20, crate::extras::SETTINGS_TAB_HOME, crate::extras::SETTINGS_TAB_PRIVACY]) {
+        for tab in (0..=16).chain([19, 20, crate::extras::SETTINGS_TAB_HOME, crate::extras::SETTINGS_TAB_PRIVACY, crate::extras::SETTINGS_TAB_MARKET]) {
             h.app.settings_tab=tab;
             for _ in 0..2 {let _=h.ctx.run(egui::RawInput::default(),|ctx|h.app.settings_ui(ctx,false));}
-            assert_eq!(h.app.settings_tab,tab,"绘制分页 {tab} 不应自行跳转");
+            assert_eq!(h.app.settings_tab,if tab==7 {6}else{tab},"旧邮箱入口应合并到通知来源，其他分页应保持不变 {tab}");
         }
     }
 }
@@ -535,7 +535,7 @@ fn privacy_switches_expose_names_values_and_disabled_children_to_windows() {
     }
 }
 
-/// 设置窗口拉到最小（600×450）时，侧栏 13 项都在可见区内，「关于」不会被挤出去。
+/// 小窗口中间区域可滚动，皮肤市场和关于固定在底部。
 #[test]
 fn settings_sidebar_keeps_about_visible_at_minimum_height(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
@@ -549,7 +549,7 @@ fn settings_sidebar_keeps_about_visible_at_minimum_height(){
     });
     for _ in 0..3 {let _=h.ctx.run(Default::default(),|ctx|h.app.settings_ui(ctx,false));}
     let frame=output.lock().unwrap().take().unwrap();
-    for label in ["通用","天气","关于"] {
+    for label in ["通用","皮肤市场","关于"] {
         let rect=frame.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label && t.pos.x<180.0=>Some(t.visual_bounding_rect()),_=>None})
             .unwrap_or_else(||panic!("侧栏缺少 {label}"));
         assert!(rect.bottom()<=450.0,"{label} 超出窗口底部：{rect:?}");

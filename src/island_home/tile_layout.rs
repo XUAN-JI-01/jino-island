@@ -89,14 +89,15 @@ pub(super) fn limit(id: usize, size: egui::Vec2) -> egui::Vec2 {
 
 impl App {
     pub(super) fn automatic_tile_layout(&self, available: f32) -> Layout {
-        let prefs = &self.settings.dabai;
-        let mut tiles = Vec::<Tile>::with_capacity(prefs.home_widgets.len().min(super::dashboard::WIDGETS.len()));
-        for &id in &prefs.home_widgets {
+        let widgets=self.home_widgets();
+        let sizes=self.home_sizes();
+        let mut tiles = Vec::<Tile>::with_capacity(widgets.len().min(super::dashboard::WIDGETS.len()));
+        for &id in widgets {
             if super::dashboard::WIDGETS.contains(&id) && self.widget_enabled(id) && !tiles.iter().any(|tile| tile.id == id) {
                 tiles.push(Tile { id, x: 0., y: 0., size: egui::Vec2::ZERO, page: 0 });
             }
         }
-        let size_for = |id, default| prefs.home_tile_sizes.get(&id)
+        let size_for = |id, default| sizes.get(&id)
             .map_or(default, |&[w, h]| limit(id, egui::vec2(f32::from(w), f32::from(h))));
         let mut clock = size_for(CLOCK, egui::vec2(122., HEIGHT));
         clock.x=clock.x.min((available-40.-7.-82.).max(56.));
@@ -128,7 +129,7 @@ impl App {
             // A saved tile is always authoritative. Other tiles use the full
             // column width, and a lone tile may use the otherwise empty row.
             for tile in &mut tiles[start..index] {
-                if !prefs.home_tile_sizes.contains_key(&tile.id) {
+                if !sizes.contains_key(&tile.id) {
                     tile.size.x = col_width;
                     if index == start + 1 {
                         tile.size.y = HEIGHT;
@@ -185,7 +186,7 @@ impl App {
         let grip = c.hit_drag(right - 15., bottom - 15., 15., 15., ("home-resize", id))
             .on_hover_cursor(egui::CursorIcon::ResizeNwSe);
         let over_tile = c.ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| c.rect(x, y, size.x, size.y).contains(p));
-        if over_tile || grip.dragged() {
+        if self.editing_home() || over_tile || grip.dragged() {
             for offset in [4., 7.] {
                 c.seg((right - offset - 3., bottom - 3.), (right - 3., bottom - offset - 3.), 1., crate::theme::GRAY);
             }
@@ -202,12 +203,12 @@ impl App {
                 let width = if delta.x.abs()>0.5 {drag.horizontal.apply(raw.x)} else {drag.horizontal.locked=None;raw.x};
                 let height = if delta.y.abs()>0.5 {drag.vertical.apply(raw.y)} else {drag.vertical.locked=None;raw.y};
                 let value = [width.round() as u16, height.round() as u16];
-                self.settings.dabai.home_tile_sizes.insert(id, value);
+                if let Some(d)=self.dabai.home.edit.as_mut(){d.sizes.insert(id,value);}else{self.settings.dabai.home_tile_sizes.insert(id, value);}
             }
             self.forced_open_until = self.forced_open_until.max(self.t + 0.5);
             c.ui.ctx().request_repaint();
             if grip.drag_stopped() || !c.ui.input(|i| i.pointer.primary_down()) {
-                self.settings.save();
+                if self.dabai.home.edit.is_none(){self.settings.save();}
                 self.dabai.home.resizing = None;
             }
         }

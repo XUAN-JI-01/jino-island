@@ -9,6 +9,8 @@ use eframe::egui::{self, pos2, vec2, Color32, Rect};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 mod studio;
+mod festival;
+pub(crate) const NEW_YEAR:u8=4;
 mod transfers;
 mod winter;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -60,8 +62,8 @@ pub(crate) struct State {
     next: f64,
     prev: Option<(u64, u64)>,
     light: f32,
-    pub(crate) preview: Option<f64>,
-    pub(crate) preview_kind: u8,
+    pub(crate) brand: Option<[Color32; 3]>,
+    #[cfg(test)] pub(crate) test_transfer:Option<f64>,
     downloads: transfers::Monitor,
     winter: winter::Winter,
 }
@@ -94,8 +96,6 @@ fn palette(pack: u8, l: f32) -> [Color32; 3] {
     let rgb = Color32::from_rgb;
     match pack {
         1 => [rgb(23, 51, 105), rgb(48, 196, 230), rgb(134, 114, 251)],
-        2 => [rgb(84, 23, 57), rgb(255, 103, 93), rgb(255, 190, 78)],
-        3 => [rgb(13, 69, 62), rgb(66, 228, 158), rgb(178, 210, 82)],
         _ => [
             rgb(18, 27, 50),
             color(rgb(56, 213, 201), rgb(60, 97, 239), l),
@@ -145,15 +145,15 @@ impl App {
                 )
             )
     }
-    fn pack(&self) -> u8 {
-        self.atmosphere
-            .trial
-            .filter(|(_, end)| self.t < *end)
-            .map_or(self.settings.dabai.atmosphere.pack, |v| v.0)
-            .min(3)
+    pub(crate) fn new_year(&self) -> bool {
+        // 1, 2, 3 were the retired color packs. Never opt an existing user into a new skin.
+        self.settings.dabai.atmosphere.pack == NEW_YEAR ||
+            self.atmosphere.trial.is_some_and(|(id,end)|id==NEW_YEAR && self.t<end)
     }
-    pub fn ambient_enabled(&self) -> bool {
-        self.settings.dabai.atmosphere.ambient || self.pack() != 0
+    pub fn ambient_enabled(&self) -> bool { self.settings.dabai.atmosphere.ambient }
+    pub(crate) fn festival_margin(&self) -> f32 {
+        if self.new_year() && !self.side() && self.notice.is_none() && self.dabai.peek.is_none() &&
+            !self.download_banner() && self.resident.target.width+72.<=self.resident_limit() {72.} else {0.}
     }
     pub(crate) fn advance_atmosphere(&mut self, ctx: &egui::Context, env: &Env) {
         let on = self.ambient_enabled();
@@ -162,9 +162,11 @@ impl App {
         if state.trial.is_some_and(|(_, until)| env.t >= until) {
             state.trial = None;
         }
-        if state.preview.is_some_and(|until| env.t >= until) {
-            state.preview = None;
+        let festive=prefs.pack==NEW_YEAR || state.trial.is_some_and(|(id,end)|id==NEW_YEAR && env.t<end);
+        if let Some((_,end))=state.trial {
+            ctx.request_repaint_after(Duration::from_secs_f64((end-env.t).clamp(0.,30.)));
         }
+        if !festive {state.winter.until=0.;}
         let live = !env.screen_locked && !env.fullscreen_hidden;
         let motion = live && bar_layout::animations_enabled() && ctx.style().animation_time > 0.;
         if on && live {
@@ -180,14 +182,14 @@ impl App {
                 self.dt,
             );
         }
-        if motion && (on || prefs.downloads || state.preview.is_some()) {
+        if motion && (on || prefs.downloads) {
             state.phase =
                 (state.phase + self.dt * (0.56 + state.load * 2.8)) % std::f32::consts::TAU;
         }
         state
             .downloads
             .update(ctx, prefs.downloads && !env.screen_locked, env.t);
-        state.winter.update(ctx, prefs, env, motion, self.dt);
+        state.winter.update(ctx, prefs, env, motion && festive, self.dt);
         if env.screen_locked
             || env.fullscreen_hidden
             || self.page != crate::app::WEATHER_PAGE
@@ -201,7 +203,8 @@ impl App {
     }
     fn transfer(&self) -> Option<(Option<f32>, bool)> {
         let s = &self.atmosphere;
-        if let Some(end) = s.preview.filter(|_| s.preview_kind == 1) {
+        #[cfg(test)]
+        if let Some(end) = s.test_transfer.filter(|end| *end>self.t) {
             let t = ((self.t + 7. - end) / 5.5).clamp(0., 1.) as f32;
             return Some((Some(t), t >= 1.));
         }
@@ -233,21 +236,14 @@ impl App {
         let Some((progress, done)) = self.transfer() else {
             return;
         };
-        let preview = self.atmosphere.preview.is_some() && self.atmosphere.preview_kind == 1;
         let label = if done {
-            if preview {
-                "演示完成".to_owned()
-            } else {
-                "下载完成".to_owned()
-            }
-        } else if preview {
-            "演示下载".to_owned()
+            "下载完成".to_owned()
         } else if self.atmosphere.downloads.count > 1 {
             format!("下载中 · {} 项", self.atmosphere.downloads.count)
         } else {
             "正在下载".to_owned()
         };
-        let right = if done && !preview {
+        let right = if done {
             "查看 ›".to_string()
         } else if let Some(p) = progress {
             format!("{}%", (p * 100.).floor() as u32)
@@ -286,7 +282,7 @@ impl App {
             H::Left,
         );
         panel.centered_text(b.width() - 17., y, &right, 11.5, W::Semibold, ink, H::Right);
-        if done && !preview {
+        if done {
             let button = panel
                 .hit(0., 0., b.width(), b.height(), "locate-download")
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -311,19 +307,21 @@ impl App {
             .message_at
             .filter(|_| {
                 (self.dabai.peek.is_some() && self.settings.dabai.atmosphere.message_light)
-                    || (state.preview.is_some() && state.preview_kind == 2)
             })
             .map(|at| ((self.t - at) / 1.55) as f32)
             .filter(|v| (0.0..=1.0).contains(v) && motion);
         let download = self
             .transfer()
             .filter(|_| self.notice.is_none() && self.dabai.peek.is_none() && !self.focus_quiet());
-        let pack = self.pack();
+        let festive = self.new_year();
         if b.width() < 3. || b.height() < 3. {
             return;
         }
         let glow = self.ambient_enabled() && self.notice.is_none() && self.dabai.peek.is_none();
-        if glow || sweep.is_some() || download.is_some() || pack > 0 {
+        let decorated=festive && !strip && !self.open && self.festival_margin()>0. && b.height()>=26. && b.height()<40.
+            && b.width()>=self.resident.target.width+68.;
+        if festive {festival::silk(p,b,r,self.glassy());}
+        if glow || sweep.is_some() || download.is_some() {
             let stopped = download.is_some_and(|v| v.1);
             if motion && (glow || sweep.is_some() || (download.is_some() && !stopped)) {
                 p.ctx()
@@ -335,7 +333,7 @@ impl App {
                         40
                     }));
             }
-            let mut pal = palette(pack, state.light);
+            let mut pal = if festive {festival::WARM} else {palette(0, state.light)};
             if stopped {
                 pal = [
                     Color32::from_rgb(9, 75, 46),
@@ -345,14 +343,15 @@ impl App {
             } else if download.is_some() {
                 pal = palette(1, state.light);
             } else if sweep.is_some() {
-                pal = [
+                pal = state.brand.unwrap_or([
                     Color32::from_rgb(54, 29, 90),
                     Color32::from_rgb(249, 167, 106),
                     Color32::from_rgb(247, 122, 230),
-                ]
+                ])
             }
-            wash(p, b, r, pal, state.phase, pack != 0, download, sweep, strip);
+            wash(p, b, r, pal, state.phase, download, sweep, strip);
         }
+        if decorated {festival::ornaments(p,b);}
         self.atmosphere
             .winter
             .paint(p, b, env, self.settings.dabai.atmosphere.snow);
@@ -365,7 +364,6 @@ fn wash(
     r: f32,
     pal: [Color32; 3],
     phase: f32,
-    skin: bool,
     download: Option<(Option<f32>, bool)>,
     sweep: Option<f32>,
     strip: bool,
@@ -406,7 +404,7 @@ fn wash(
                 let flash = (-(offset * offset) * 540.).exp();
                 (
                     color(hot, Color32::WHITE, flash * 0.58),
-                    tail * (0.12 + edge * 0.3) + flash * (0.16 + edge * 0.26),
+                    tail * (0.075 + edge * edge * 0.36) + flash * (0.085 + edge * edge * 0.33),
                 )
             } else if let Some((level, done)) = download {
                 let line = level.unwrap_or(crest);
@@ -439,7 +437,7 @@ fn wash(
                         hot,
                         (0.14 + edge * 0.36 + 0.31 * lens - 0.19 * rib).clamp(0., 1.),
                     ),
-                    (if skin { 0.66 } else { 0.27 })
+                    0.27
                         + edge * edge * (0.08 + 0.22 * arc)
                         + 0.08 * lens,
                 )

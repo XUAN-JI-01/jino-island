@@ -28,6 +28,7 @@ pub(super) fn glyph_for_tab(tab: usize) -> char {
         16 => '\u{e702}',        // Bluetooth
         19 => '\u{e8bd}',        // Message
         20 => '\u{e8c7}',        // PaymentCard
+        super::SETTINGS_TAB_MARKET => '\u{e790}',
         super::SETTINGS_TAB_HOME => '\u{e80f}', // Home
         super::SETTINGS_TAB_PRIVACY => '\u{ea18}', // Shield
         _ => '\u{e770}',         // System
@@ -85,13 +86,14 @@ fn keywords(tab: usize) -> &'static str {
         9 => "关于 about 版本 更新 日志 许可 诊断 update diagnostics license",
         10 => "页面管理 常驻 顺序 图标 排列 pages pinned reorder",
         11 => "ai 额度 ai usage 积分 余额 即梦 jimeng workbuddy claude codex deepseek quota",
-        12 => "天气 weather 城市 位置 温度 forecast",
+        12 => "天气 weather 城市 位置 温度 和风天气 天气预警 播报 forecast",
         13 => "外观 appearance 液态玻璃 磨砂 经典 glass 皮肤 表情 形状 宠物 Jino",
         14 => "位置 position 自动避让 浏览器 browser 应用 全屏 显示器 monitor avoidance 闲置时折叠 闲置时贴边 轮播 idle fold rotate edge",
         15 => "系统性能 performance cpu gpu 内存 网络 磁盘",
         16 => "无线设备 蓝牙 wireless bluetooth 耳机 电量 鼠标 键盘 接收器",
         19 => "ai agent 会话 审批 工作台 session approval claude codex workbuddy",
         20 => "实时工资 live pay salary 排班 工资 薪水 薪资 发薪",
+        super::SETTINGS_TAB_MARKET => "皮肤市场 新年 羊年 春节 羊 灯笼 迎春 桌面飘雪 岛顶积雪 互动 雪量 skin market lunar snow",
         super::SETTINGS_TAB_HOME => "主页 快捷应用 快捷工具 快捷方式 计算器 记事本 资源管理器 home app shortcuts launcher",
         super::SETTINGS_TAB_PRIVACY => "隐私指示 状态点 指示灯 权限 未读 消息 摄像头 相机 麦克风 位置 定位 颜色 privacy indicators camera microphone location unread colors",
         _ => "",
@@ -106,7 +108,7 @@ fn result_title(tab: usize) -> &'static str {
     }
 }
 
-const SEARCH_TABS: [usize; 21] = [0, 13, 14, super::SETTINGS_TAB_PRIVACY, 10, super::SETTINGS_TAB_HOME, 19, 6, 7, 1, 2, 3, 4, 5, 8, 11, 20, 12, 15, 16, 9];
+const SEARCH_TABS: [usize; 22] = [0, 13, 14, super::SETTINGS_TAB_PRIVACY, 10, super::SETTINGS_TAB_HOME, 19, 6, 7, 1, 2, 3, 4, 5, 8, 11, 20, 12, 15, 16, super::SETTINGS_TAB_MARKET, 9];
 
 fn matches(query: &str, visible: impl Fn(usize) -> bool) -> Vec<usize> {
     let query = query.trim().to_lowercase();

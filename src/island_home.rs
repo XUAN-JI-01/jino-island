@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::dabai_gestures as gestures;
 mod dashboard;
 mod overview;
+mod editor;
 mod tile_layout;
 mod placement;
 mod tile_content;
@@ -21,6 +22,7 @@ pub(crate) fn defaults()->Vec<Shortcut>{
 
 #[derive(Default)]
 pub(crate) struct State{
+    edit:Option<editor::Draft>,
     page:usize,
     scroll:f32,
     pub(crate) storage:Option<(f64,u64,u64)>,
@@ -131,15 +133,22 @@ impl App {
     }
 
     pub(crate) fn draw_home(&mut self,c:&Card,env:&crate::app::Env,cmds:&mut Vec<Cmd>){
+        let editing=self.editing_home();
         if self.overview_mode() {
-            self.overview(c,env,cmds);
+            if editing {
+                let mut preview=c.shifted(0.,0.);
+                preview.live=false;
+                self.overview(&preview,env,cmds);
+                self.edit_panel(c);
+            }else{self.overview(c,env,cmds);}
             return;
         }
-        self.home_dashboard(c,env,cmds);
-        self.home_layout_switch(c,false);
+        if !self.dabai.home.edit.as_ref().is_some_and(|d|d.picker) {self.home_dashboard(c,env,cmds);}
+        if editing {self.edit_panel(c);return;}
         let width=self.expanded_width();
-        let mid=209.5;
-        let left=mid-width/2.+24.;
+        self.edit_button(c,209.5+width*0.5-34.,172.);
+        let mid=209.5-22.;
+        let left=209.5-width/2.+17.;
         let shortcuts=c.shifted(0.,-6.);
         let c=&shortcuts;
         let count=self.settings.dabai.home_apps.len();
@@ -149,11 +158,11 @@ impl App {
             if add.clicked(){self.open_home_shortcut_settings();}
             return;
         }
-        let per_page=((width-78.)/66.).floor().clamp(1.,5.) as usize;
+        let per_page=((width-120.)/66.).floor().clamp(1.,5.) as usize;
         let pages=count.div_ceil(per_page);
         self.dabai.home.page=self.dabai.home.page.min(pages-1);
         if pages>1{
-            for (x,dir,label) in [(left-8.,-1,"‹"),(mid+width*0.5-37.,1,"›")]{
+            for (x,dir,label) in [(left-8.,-1,"‹"),(mid+width*0.5-53.,1,"›")]{
                 c.centered_text(x+10.,176.,label,18.,W::Semibold,theme::GRAY,H::Center);
                 if c.hit(x,153.,21.,46.,("home-page",dir)).clicked(){self.dabai.home.page=(self.dabai.home.page as isize+dir).rem_euclid(pages as isize) as usize;}
             }

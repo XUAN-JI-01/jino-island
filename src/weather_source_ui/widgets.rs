@@ -160,29 +160,22 @@ pub(crate) fn provider_option(
             ),
         )
     } else {
-        (crate::tr!("国内","China"),crate::tr!("免费额度","Free tier"),crate::tr!("和风天气：国内源·精准。自备 API Host 与 Key；有免费额度，超额可能收费。","QWeather offers precise data for China. Enter your API host and key. Usage beyond the free tier may be billed."))
+        (crate::tr!("国内","China"),crate::tr!("免费额度","Free tier"),crate::tr!("和风天气支持岛上天气预警播报。自备 API Host 与 Key；有免费额度，超额可能收费。","QWeather offers precise data for China. Enter your API host and key. Usage beyond the free tier may be billed."))
     };
-    let region_box = badge(
-        ui,
-        egui::pos2(x, rect.top() + 40.),
-        region,
-        10.,
-        weak,
-        surface,
-    );
-    let green = color(
-        ctx,
-        Color32::from_rgb(130, 211, 168),
-        Color32::from_rgb(30, 127, 79),
-    );
-    badge(
-        ui,
-        region_box.right_top() + egui::vec2(5., 0.),
-        price,
-        10.,
-        green,
-        surface,
-    );
+    let green = color(ctx, Color32::from_rgb(130,211,168), Color32::from_rgb(30,127,79));
+    let origin=egui::pos2(if width < 218. { rect.left()+10. } else {x},rect.top()+38.);
+    if global {
+        let region_box=badge(ui,origin,region,10.,weak,surface);
+        badge(ui,region_box.right_top()+egui::vec2(5.,0.),price,10.,green,surface);
+    } else {
+        let ink=color(ctx,Color32::from_rgb(255,191,101), Color32::from_rgb(155,79,8));
+        let title=crate::tr!("支持天气预警播报","Weather alerts");
+        let flag=badge(ui,origin,title,11.,ink,surface);
+        let need=ui.painter().layout_no_wrap(price.to_owned(),egui::FontId::proportional(10.),green).size().x+24.;
+        if flag.right()+need<rect.right(){
+            badge(ui,flag.right_top()+egui::vec2(5.,0.),price,10.,green,surface);
+        }
+    }
     response.widget_info(|| {
         egui::WidgetInfo::selected(
             egui::WidgetType::SelectableLabel,

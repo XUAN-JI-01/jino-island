@@ -70,6 +70,7 @@ fn settings_fluent_icon(tab: usize) -> egui::ImageSource<'static> {
         20 => fluent!("payroll"),
         SETTINGS_TAB_HOME => fluent!("home"),
         SETTINGS_TAB_PRIVACY => fluent!("privacy"),
+        SETTINGS_TAB_MARKET => fluent!("boutique"),
         _ => fluent!("system"),
     }
 }
@@ -91,8 +92,9 @@ pub(crate) const SETTINGS_TAB_PAGES: usize = 10;
 pub(crate) const SETTINGS_TAB_WIRELESS: usize = 16;
 pub(crate) const SETTINGS_TAB_HOME: usize = 21;
 pub(crate) const SETTINGS_TAB_PRIVACY: usize = 22;
+pub(crate) const SETTINGS_TAB_MARKET: usize = 23;
 /// Each sidebar entry owns an inclusive range of stable route IDs.
-fn settings_groups()->[(&'static str,usize,usize,&'static str);19] {
+fn settings_groups()->[(&'static str,usize,usize,&'static str);20] {
     [
         (crate::tr!("通用", "General"),0,0,crate::tr!("外观与行为", "Appearance & behavior")),
         (crate::tr!("外观", "Appearance"),SETTINGS_TAB_APPEARANCE,SETTINGS_TAB_APPEARANCE,""),
@@ -113,10 +115,11 @@ fn settings_groups()->[(&'static str,usize,usize,&'static str);19] {
         (crate::tr!("天气", "Weather"),12,12,""),
         (crate::tr!("系统性能", "Performance"),15,15,""),
         (crate::tr!("无线设备", "Wireless Devices"),SETTINGS_TAB_WIRELESS,SETTINGS_TAB_WIRELESS,""),
+        (crate::tr!("皮肤市场", "Skin market"),SETTINGS_TAB_MARKET,SETTINGS_TAB_MARKET,""),
         (crate::tr!("关于", "About"),9,9,""),
     ]
 }
-const SETTINGS_BOTTOM_ROWS: usize = 1;
+const SETTINGS_BOTTOM_ROWS: usize = 2;
 /// Look up the sidebar title for a direct or nested settings route.
 fn settings_tab_title(tab:usize)->&'static str{
     settings_groups().iter().find(|(_,start,end,_)|(*start..=*end).contains(&tab)).map_or(crate::tr!("通用", "General"),|g|g.0)

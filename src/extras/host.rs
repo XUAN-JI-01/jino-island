@@ -276,6 +276,7 @@ impl App {
                 }
                 SETTINGS_TAB_WIRELESS => self.wireless_preferences(ui),
                 SETTINGS_TAB_PAGES => self.page_preferences(ui),
+                super::SETTINGS_TAB_MARKET => self.market_settings(ui),
                 SETTINGS_TAB_APPEARANCE => self.appearance_preferences(ui),
                 SETTINGS_TAB_POSITION => self.position_preferences(ui),
                 SETTINGS_TAB_HOME => self.home_shortcut_settings(ui),

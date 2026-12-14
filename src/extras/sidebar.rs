@@ -109,7 +109,7 @@ impl App {
                 let height = 36.;
                 let gap = 3.;
                 let above_footer =
-                    (ui.available_height() - height - gap - ui.spacing().item_spacing.y - 17.)
+                    (ui.available_height() - (height + gap + ui.spacing().item_spacing.y * 2.) * super::SETTINGS_BOTTOM_ROWS as f32 - 17.)
                         .max(0.);
                 egui::ScrollArea::vertical()
                     .id_salt("settings-sidebar-scroll")
@@ -131,7 +131,7 @@ impl App {
                                 self.native_nav(ui, group, height, gap);
                             }
                         }
-                        let features = &all[8..all.len() - 1];
+                        let features = &all[8..all.len() - super::SETTINGS_BOTTOM_ROWS];
                         heading(ui, features[0].3, 8.);
                         let mut seen = 0u32;
                         let mut feature = |app: &mut App, ui: &mut Ui, page: usize| {
@@ -167,7 +167,9 @@ impl App {
                     ),
                 );
                 ui.add_space(9.);
-                self.native_nav(ui, all.last().unwrap(), height, gap);
+                for row in &all[all.len()-super::SETTINGS_BOTTOM_ROWS..] {
+                    self.native_nav(ui, row, height, gap);
+                }
             });
     }
 }

@@ -9,7 +9,7 @@ const GAP: f32 = 5.;
 const HOME_MAX_WIDTH: f32 = 840.;
 
 pub(super) struct Move {
-    id: usize,
+    pub(super) id: usize,
     page: usize,
     offset: Vec2,
     target: Pos2,
@@ -36,7 +36,7 @@ fn snap(point: Pos2, size: Vec2, width: f32, neighbours: &[Slot], page: usize, i
         choices
             .iter()
             .copied()
-            .filter(|stop| (current - stop).abs() <= 6.)
+            .filter(|stop| (current - stop).abs() < 5.)
             .min_by(|a, b| (current - a).abs().total_cmp(&(current - b).abs()))
             .unwrap_or(current)
     };
@@ -195,30 +195,27 @@ impl App {
         if let Some(drag) = &self.dabai.home.moving {
             return drag.visible;
         }
-        let auto = self.automatic_tile_layout(f32::INFINITY);
-        let mut width = auto.width;
-        for (id, [_, x, _]) in &self.settings.dabai.home_tile_positions {
-            if let Some(r) = auto.tile_rect(*id) {
-                width = width.max(40. + f32::from(*x) + r.width());
-            }
-        }
-        width.min(HOME_MAX_WIDTH)
+        // A manual move can make the content wider, but must not recenter the
+        // native window under the pointer on release. Keep overflow pannable.
+        self.automatic_tile_layout(f32::INFINITY)
+            .width
+            .min(HOME_MAX_WIDTH)
     }
 
     pub(crate) fn home_tile_layout(&self, available: f32) -> Layout {
         let mut layout = self.automatic_tile_layout(available);
         let state = &self.dabai.home;
-        let saved = &self.settings.dabai.home_tile_positions;
+        let saved = self.home_positions();
         if !saved.is_empty() || state.moving.is_some() {
             let board = (available - 40.).max(1.);
             for tile in &mut layout.tiles {
-                if let Some(&[w, h]) = self.settings.dabai.home_tile_sizes.get(&tile.id) {
+                if let Some(&[w, h]) = self.home_sizes().get(&tile.id) {
                     tile.size =
                         super::tile_layout::limit(tile.id, egui::vec2(f32::from(w), f32::from(h)));
                     tile.size.x = tile.size.x.min(board);
                 }
             }
-            if let Some(&[w, h]) = self.settings.dabai.home_tile_sizes.get(&CLOCK) {
+            if let Some(&[w, h]) = self.home_sizes().get(&CLOCK) {
                 layout.clock =
                     super::tile_layout::limit(CLOCK, egui::vec2(f32::from(w), f32::from(h)));
                 layout.clock.x = layout.clock.x.min(board);
@@ -248,8 +245,14 @@ impl App {
             .moving
             .as_ref()
             .map_or(view.max(auto.width), |m| m.width);
+        for (id, [_, x, _]) in self.home_positions() {
+            if let Some(rect) = auto.tile_rect(*id) {
+                width = width.max(40. + f32::from(*x) + rect.width());
+            }
+        }
         let mut layout = self.home_tile_layout(width);
         if layout.pages > 1
+            && self.home_positions().values().any(|p| p[0] != 0)
             && self.dabai.home.moving.is_none()
             && self.dabai.home.resizing.is_none()
         {
@@ -374,8 +377,13 @@ impl App {
         c.ui.ctx().request_repaint();
         if hit.drag_stopped() || !pointer.2 {
             let (after, _) = self.home_canvas(width);
+            let positions = if let Some(d) = &mut self.dabai.home.edit {
+                &mut d.positions
+            } else {
+                &mut self.settings.dabai.home_tile_positions
+            };
             for s in after.slots(page) {
-                self.settings.dabai.home_tile_positions.insert(
+                positions.insert(
                     s.id,
                     [
                         s.page as u16,
@@ -385,7 +393,9 @@ impl App {
                 );
             }
             self.dabai.home.moving = None;
-            self.settings.save();
+            if !self.editing_home() {
+                self.settings.save();
+            }
         }
     }
 }

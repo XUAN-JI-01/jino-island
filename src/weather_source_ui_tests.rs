@@ -299,3 +299,51 @@ fn qweather_frontend_gallery(){
     h.app.show_page(8);let mut raster=feature_raster();
     shoot_feature(&mut h,&mut raster,&dest,"qweather-attribution",90,Some(H::local(180.0,185.0)),&chrono::Local::now().format("%Y-%m-%d").to_string());
 }
+
+#[test]
+fn market_123_settings_and_live_trial(){
+    let _lock=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=fixture(SettingsTheme::Dark);
+    h.app.settings.dabai.atmosphere.pack=2;
+    assert!(!h.app.new_year(),"旧配色不能映射成新皮肤");
+    let size=egui::vec2(740.,1100.);
+    let mut raster=crate::preview_raster::Raster::new(740,1100);
+    let mut visit=|h:&mut H,tab:usize,name:&str|{
+        let id=egui::ViewportId::from_hash_of("daozai-settings");
+        h.app.settings_tab=tab;
+        for frame in 0..5{
+            let (outer,windows)=draw(h,vec![],size,1.);
+            raster.update_textures(&outer.textures_delta);
+            for (_,w) in &windows{raster.update_textures(&w.textures_delta);}
+            if frame!=4{continue;}
+            let out=&windows.iter().find(|(wid,_)|*wid==id).unwrap().1;
+            if let Some(dest)=std::env::var_os("JINO_STATUS_SHOTS"){
+                let atlas=h.ctx.fonts(|f|f.image());
+                raster.update_textures(&egui::TexturesDelta{set:vec![(egui::TextureId::Managed(0),egui::epaint::ImageDelta::full(atlas,egui::TextureOptions::LINEAR))],free:vec![]});
+                raster.buf.fill([0.,0.,0.,1.]);
+                raster.draw(&h.ctx.tessellate(out.shapes.clone(),1.),1.);
+                let mut bytes=Vec::new();raster.to_rgba8(&mut bytes);
+                image::save_buffer(std::path::Path::new(&dest).join(format!("{name}.png")),&bytes,740,1100,image::ColorType::Rgba8).unwrap();
+            }
+        }
+    };
+    let texts=|h:&H|h.shapes.iter().filter_map(|s|if let egui::Shape::Text(t)=&s.shape{Some(t.galley.text().to_string())}else{None}).collect::<Vec<_>>();
+    visit(&mut h,crate::extras::SETTINGS_TAB_MARKET,"market123");
+    assert!(texts(&h).iter().any(|s|s=="瑞羊迎春"));
+    click(&mut h,"试用 30 秒");
+    assert_eq!(h.app.settings.dabai.atmosphere.pack,2);
+    assert!(h.app.atmosphere.trial.is_some());
+    draw(&mut h,vec![],size,1.);
+    click(&mut h,"应用皮肤");
+    assert!(h.app.new_year() && h.app.atmosphere.trial.is_none());
+    assert_eq!(crate::model::Settings::load().dabai.atmosphere.pack,crate::atmosphere::NEW_YEAR);
+    draw(&mut h,vec![],size,1.);
+    click(&mut h,"恢复原主题");
+    assert!(!h.app.new_year());
+    visit(&mut h,13,"appearance123");
+    let labels=texts(&h);
+    assert_eq!(labels.iter().filter(|s|*s=="简洁模式").count(),1);
+    assert!(!labels.iter().any(|s|matches!(s.as_str(),"演示下载"|"演示消息光效"|"新年桌面"|"潮汐蓝"|"暮杏"|"竹影")));
+    visit(&mut h,12,"weather123");
+    assert!(texts(&h).iter().any(|s|s=="支持天气预警播报"));
+}

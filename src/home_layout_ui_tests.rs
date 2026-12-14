@@ -87,7 +87,7 @@ fn check_visible(h: &H) {
 }
 
 #[test]
-fn home_native_width_and_paging_keep_both_ends_interactive() {
+fn home_native_width_and_panning_keep_both_ends_interactive() {
     let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     for (w, x) in [(1536., -180.), (495., 70.)] {
         let mut h = fixture(w, x, &IDS);
@@ -104,17 +104,14 @@ fn home_native_width_and_paging_keep_both_ends_interactive() {
         for _ in 0..IDS.len() + 1 {
             check_visible(&h);
             visited.extend(IDS.iter().copied().filter(|&id| widget(&h, id).is_some()));
-            let pager = h
-                .ctx
-                .read_response(egui::Id::new(("card", true, "home-widget-next")))
-                .unwrap();
-            h.click(pager.rect.center());
+            let Some(pan) = h.ctx.read_response(egui::Id::new(("card", true, ("home-pan", 1i32)))) else { break };
+            h.click(pan.rect.center());
             for _ in 0..3 {
                 h.frame(vec![]);
             }
         }
         assert!(
-            visited.contains(&8) && visited.contains(&0) && visited.len() >= 8,
+            visited.len() == IDS.len(),
             "{visited:?}"
         );
     }
@@ -158,7 +155,7 @@ fn home_body_drag_moves_on_both_axes_persists_and_keeps_controls() {
 }
 
 #[test]
-fn home_drag_to_adjacent_page_and_escape_without_saving() {
+fn home_drag_to_pan_and_escape_without_saving() {
     let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut h = fixture(495., 70., &IDS);
     let start = widget(&h, 8).unwrap().min + Vec2::new(18., 12.);
@@ -182,11 +179,9 @@ fn home_drag_to_adjacent_page_and_escape_without_saving() {
         h.frame(vec![]);
     }
     let saved = h.app.settings.dabai.home_tile_positions.clone();
-    assert_eq!(
-        saved.get(&8).unwrap()[0],
-        1,
-        "tile should follow the pointer across the page boundary"
-    );
+    assert_eq!(saved[&8][0], 0, "all widgets use a single scrollable canvas");
+    assert!(saved[&8][1] > 129, "tile should follow the pointer during pan: {saved:?}");
+    assert_eq!(crate::model::Settings::load().dabai.home_tile_positions, saved);
     let next = widget(&h, 8).unwrap().min + Vec2::new(18., 12.);
     h.hover(next, 0.1);
     h.frame(vec![button(next, true)]);

@@ -4,6 +4,7 @@ impl App {
     pub(super) fn handle_page_input(&mut self, ctx:&egui::Context, env:&Env, inside:bool, hovered:bool, content:Pos2) {
         let (escape, back, forward, dy) = ctx.input(|i| (i.key_pressed(egui::Key::Escape),
             i.key_pressed(egui::Key::ArrowLeft), i.key_pressed(egui::Key::ArrowRight), i.raw_scroll_delta.y));
+        if escape && self.editing_home() { self.layout_escape();return; }
         if self.music_volume_open && ctx.input_mut(|i|i.consume_key(egui::Modifiers::NONE,egui::Key::Escape)) {
             self.music_volume_open = false;
         } else if escape && self.is_editing() {

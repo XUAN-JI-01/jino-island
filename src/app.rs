@@ -1248,6 +1248,7 @@ impl App {
     }
 
     pub fn is_editing(&self) -> bool {
+        (self.editing_home() && self.desk.view==crate::capsule_desk::View::Home) ||
         (self.desk.view==crate::capsule_desk::View::Agent && self.desk.composer.is_some() && self.desk.sending.is_none()) || self.adding || self.editing.is_some() || self.todo_choosing || self.task_dialog.is_some() || self.calendar.draft.is_some() || self.settings_editing
     }
 
@@ -1403,7 +1404,7 @@ impl App {
         if !self.island_lyrics_active() && self.effective_minimal() && self.notification_bell().is_none() {
             (BAR_W_MIN, BAR_H_MIN)
         } else {
-            (self.resident.target.width.min(self.resident_limit()), BAR_H)
+            (self.resident.target.width.min(self.resident_limit())+self.festival_margin(), BAR_H)
         }
     }
 
@@ -1422,7 +1423,7 @@ impl App {
     pub fn requested_horizontal_width(&self) -> f32 {
         // Size the native backing before the pointer arrives. The extra space to
         // the right of this anchor belongs to notifications and cannot hold a left endcap.
-        let row = self.resident.target.width.min(MAX_RESIDENT_ROW);
+        let row = (self.resident.target.width+if self.new_year(){72.}else{0.}).min(MAX_RESIDENT_ROW);
         let with_hover = row * SWELL.0 + 2.0 * RESIDENT_MARGIN;
         // At the far end of a saved offset the legacy anchor can overhang the
         // work area. Grow into its wide placement before a hover at that edge.
@@ -1637,6 +1638,7 @@ impl App {
         let hover_wants_open = !self.download_link() && can_keep_hover && (self.open || !primary_down)
             && (page_hover || self.open && opening_area_hovered) && !self.hover_lock && (self.dabai.peek.is_none() || self.open)
             && (self.compact_notices() || self.notice.is_none() || self.open);
+        if self.editing_home() && (env.screen_locked || env.fullscreen_hidden || self.desk.view!=crate::capsule_desk::View::Home || self.settings_open) {self.finish_layout(false);}
         let want = by_key || self.hold_open || hover_wants_open || self.open && on_notice || (self.open && self.t<self.forced_open_until) || self.drag_hot || volume_dragging || (self.is_editing() && self.open);
         let was_open = self.open;
         self.idle_edge(&ctx,inside,env.t,self.drag_hot);
@@ -2102,6 +2104,7 @@ impl App {
     }
 
     pub(crate) fn island_palette(&self)->Option<crate::skin_paint::Palette> {
+        if self.new_year(){return None;}
         #[cfg(all(windows, feature = "sdk-material"))]
         if self.glassy() {
             return Some(if self.glass_surface_is_light() { crate::skin_paint::GLASS_LIGHT_READABLE } else { crate::skin_paint::GLASS_DARK });

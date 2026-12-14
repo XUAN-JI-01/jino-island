@@ -28,6 +28,7 @@ impl App {
     }
 
     pub(super) fn home_dashboard(&mut self,c:&Card,env:&Env,cmds:&mut Vec<Cmd>) {
+        let editing=self.editing_home();
         let view = self.expanded_width();
         let (layout,width) = self.home_canvas(view);
         let left = (419. - view) * 0.5 + 20.;
@@ -57,8 +58,15 @@ impl App {
         let c=&board;
         let (face_w, face_h) = (layout.clock.x, layout.clock.y);
         let current=0;
-        if layout.clock_page.is_none_or(|page| page==current) {
-            let at=layout.clock_at+egui::vec2(left,37.);
+        // Keep the active gesture alive across the viewport edge. Fully hidden
+        // tiles must not register clipped, inverted hit boxes.
+        let active_move=state.moving.as_ref().map(|m|m.id);
+        let active_resize=state.resizing.as_ref().map(|r|r.id);
+        let visible=|id,x,y,w,h| active_move==Some(id) || active_resize==Some(id)
+            || c.painter.clip_rect().intersect(c.rect(x,y,w,h)).is_positive();
+        let at=layout.clock_at+egui::vec2(left,37.);
+        if layout.clock_page.is_none_or(|page| page==current)
+            && visible(tile_layout::CLOCK,at.x,at.y,face_w,face_h) {
             let clock_bounds=egui::Rect::from_min_size(at,layout.clock);
             let clock_hit=c.movable_tile(clock_bounds,("home-widget",tile_layout::CLOCK))
                 .on_hover_cursor(egui::CursorIcon::Grab);
@@ -68,6 +76,8 @@ impl App {
             let portrait = c.clipped(at.x, at.y, face_w, eye_height)
                 .shifted(at.x + face_w / 2. - 209.5, at.y + eye_height / 2. - 89.)
                 .scaled(209.5, 89., scale);
+            let mut portrait=portrait;
+            if editing {portrait.live=false;self.editor_tile(c,tile_layout::CLOCK,clock_bounds,self.tab_color(&Tab::Home));}
             let eyes=self.home_portrait(&portrait, 209.5);
             let clock = env.clock.get(..5).unwrap_or(&env.clock);
             c.centered_text(at.x+face_w/2.,at.y+face_h-25.,clock,18.,W::Semibold,theme::WHITE,H::Center);
@@ -80,6 +90,7 @@ impl App {
         for entry in layout.tiles.iter().filter(|tile| tile.page == current) {
             let page = entry.id;
             let (x,y,w,h) = (left+entry.x,37.+entry.y,entry.size.x,entry.size.y);
+            if !visible(page,x,y,w,h) {continue;}
             let tab=widget_tab(page);
             let title=self.tab_name(&tab);
             let bounds=egui::Rect::from_min_size(egui::pos2(x,y),entry.size);
@@ -93,10 +104,10 @@ impl App {
             let content=self.home_readout(page,env);
             let clipped=content.draw(&tile,&placement,title,self.tab_icon(&tab),tint);
             if clipped { hit.clone().on_hover_text(content.description()); }
-            self.home_tile_controls(&tile,page,placement.actions.x,placement.actions.y,placement.buttons,env,cmds);
+            if editing {self.editor_tile(c,page,bounds,tint);}else {self.home_tile_controls(&tile,page,placement.actions.x,placement.actions.y,placement.buttons,env,cmds);}
             self.move_home_tile(c,page,&hit,&layout,left,current,width);
             self.resize_home_tile(c, page, left, 37., &layout, current);
-            if hit.clicked(){self.choose_tab(&tab);}
+            if !editing && hit.clicked(){self.choose_tab(&tab);}
         }
         self.draw_home_alignment(c, left, 37., &layout, current);
         if layout.tiles.is_empty() {
@@ -111,7 +122,7 @@ impl App {
                 let r = c.hit(left + start, 40., end - start, 87., "home-add-widget");
                 let label = c.fit(crate::tr!("选择首页板块","Choose Home widgets"), 12., W::Semibold, end - start);
                 c.centered_text(left + (start + end) / 2., 83., &label, 12., W::Semibold, theme::GRAY, H::Center);
-                if r.clicked() { self.open_home_shortcut_settings(); }
+                if r.clicked() { if let Some(d)=&mut self.dabai.home.edit {d.picker=true;}else{self.start_layout();} }
             }
         }
         self.move_guides(c,left,37.,&layout);

@@ -222,7 +222,12 @@ impl App {
                     if !self.is_editing() && self.desk.approvals.is_empty(){self.desk.select_message(id);self.desk.message_focus=None;}
                     else{self.desk.message_focus=Some(id);}
                 }else{
-                    self.dabai.hidden=false;self.atmosphere.message_at=Some(env.t);self.dabai.peek=Some((id,env.t+if self.settings.dabai.atmosphere.message_light {15.5}else{5.5}));self.dabai.reaction=Some((25,env.t+7.0));
+                    self.dabai.hidden=false;
+                    self.atmosphere.message_at=Some(env.t);
+                    self.atmosphere.brand=self.desk.inbox.iter().find(|m|m.id==id)
+                        .and_then(message_source).and_then(Source::sweep);
+                    self.dabai.peek=Some((id,env.t+if self.settings.dabai.atmosphere.message_light {15.5}else{5.5}));
+                    self.dabai.reaction=Some((25,env.t+7.0));
                     ctx.request_repaint_after(std::time::Duration::from_millis(if self.settings.dabai.atmosphere.message_light {15500}else{5500}));
                 }
             }else{ctx.request_repaint_after(when.saturating_duration_since(Instant::now()));}
@@ -252,7 +257,8 @@ impl App {
         let title=msg.source.clone();
         let text=format!("有新消息 · 请到{}查看",msg.source);
         c.centered_text(text_x,mid-8.5,&c.fit(&title,12.5,W::Semibold,text_w),12.5,W::Semibold,theme::WHITE,H::Left);
-        c.centered_text(text_x,mid+9.0,&c.fit(&text,11.5,W::Regular,text_w),11.5,W::Regular,theme::GRAY,H::Left);
+        let secondary=if self.settings.dabai.atmosphere.message_light && self.atmosphere.message_at.is_some_and(|at|self.t-at<=1.55) {Color32::from_gray(222)}else{theme::GRAY};
+        c.centered_text(text_x,mid+9.0,&c.fit(&text,11.5,W::Regular,text_w),11.5,W::Regular,secondary,H::Left);
         let body=c.hit(6.0,3.0,actions_x-10.0,height-6.0,("peek-read",msg.id)).on_hover_text("查看这条提醒").on_hover_cursor(egui::CursorIcon::PointingHand);
         let button=|x:f32,label:&str,id:&str|{
             let (r,card)=crate::paint::capsule(c,x,mid-12.0,42.0,24.0,(id,msg.id),theme::BTN,theme::BTN_HOVER);

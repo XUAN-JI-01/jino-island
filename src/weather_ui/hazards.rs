@@ -181,8 +181,9 @@ impl App {
             ui.add_enabled_ui(active, |ui| {
                 if setting_row(
                     ui,
-                    "天气预警",
-                    "需要使用和风天气才能启用。请先测试连接并选择城市。",
+                    crate::tr!("天气预警播报","Weather alerts"),
+                    if active {crate::tr!("收到和风天气预警时，在岛上展示预警等级和 Jino 表情。","Show the alert level and Jino on the island.")}
+                    else {crate::tr!("仅和风天气支持。测试连接并选择城市后可开启。","Requires QWeather. Test the connection and choose a city first.")},
                     &mut on,
                 ) {
                     self.settings.dabai.atmosphere.warnings = on;

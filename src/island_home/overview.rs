@@ -141,6 +141,7 @@ impl State {
 
 impl App {
     pub(crate) fn overview_mode(&self) -> bool {
+        if let Some(d)=&self.dabai.home.edit {return d.overview;}
         self.settings
             .dabai
             .atmosphere
@@ -148,68 +149,11 @@ impl App {
             .unwrap_or(self.settings.dabai.home_widgets == [8, 4, 1, 0])
     }
     pub(super) fn switch_home_layout(&mut self, overview: bool) {
+        self.finish_layout(false);
         self.dabai.home.scroll = 0.;
         self.dabai.home.leave_face(self.t);
         self.settings.dabai.atmosphere.overview = Some(overview);
         self.settings.save();
-    }
-    pub(super) fn home_layout_switch(&mut self, c: &Card, overview: bool) {
-        let (x, y, title) = if overview {
-            (375., 185., crate::tr!("自定义", "Edit"))
-        } else {
-            (209.5, 142., crate::tr!("信息概览", "Overview"))
-        };
-        let r = c
-            .hit(x - 30., y - 8., 60., 16., "home-layout")
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
-        c.centered_text(
-            x,
-            y,
-            title,
-            9.5,
-            W::Semibold,
-            if r.hovered() {
-                theme::WHITE
-            } else {
-                theme::GRAY
-            },
-            H::Center,
-        );
-        if r.clicked() {
-            self.switch_home_layout(!overview);
-        }
-        if !overview {
-            for (cx, key, text) in [
-                (137., 0, crate::tr!("自动对齐", "Align")),
-                (282., 1, crate::tr!("管理组件", "Widgets")),
-            ] {
-                let a = c
-                    .hit(cx - 31., y - 8., 62., 16., ("home-tools", key))
-                    .on_hover_cursor(egui::CursorIcon::PointingHand);
-                c.centered_text(
-                    cx,
-                    y,
-                    text,
-                    9.5,
-                    W::Semibold,
-                    if a.hovered() {
-                        theme::WHITE
-                    } else {
-                        theme::GRAY
-                    },
-                    H::Center,
-                );
-                if a.clicked() {
-                    if key == 1 {
-                        self.open_home_shortcut_settings();
-                    } else {
-                        self.settings.dabai.home_tile_positions.clear();
-                        self.dabai.home.scroll = 0.;
-                        self.settings.save();
-                    }
-                }
-            }
-        }
     }
     pub(super) fn overview(&mut self, c: &Card, env: &Env, cmds: &mut Vec<Cmd>) {
         let perf = self.module_on(PERFORMANCE_PAGE);
@@ -417,8 +361,10 @@ impl App {
             icon(c, "bluetooth", 365., 125., 17., theme::GRAY);
             c.centered_text(373.5, 155., "设备", 9.5, W::Regular, theme::GRAY, H::Center);
         }
-        self.overview_apps(c, cmds);
-        self.home_layout_switch(c, true);
+        if !self.editing_home(){
+            self.overview_apps(c, cmds);
+            self.edit_button(c,378.,185.);
+        }
         if let Some(tab) = next {
             self.choose_tab(&tab);
         }

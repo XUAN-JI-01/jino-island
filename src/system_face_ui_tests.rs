@@ -740,7 +740,7 @@ fn island_122_active_row_and_trial_restore_without_changing_themes(){
     h.app.settings.skin=crate::model::Skin::Classic;
     h.app.settings.pet=true;h.app.settings.minimal=false;h.app.settings.island_lyrics=true;
     h.app.settings.dabai.atmosphere.active=true;
-    h.app.atmosphere.trial=Some((1,h.t+3.));
+    h.app.atmosphere.trial=Some((crate::atmosphere::NEW_YEAR,h.t+3.));
     h.media=crate::smtc::NowPlaying{title:"沿着月光航行".into(),artist:"Jino".into(),playing:true,position:3.,duration:240.,..Default::default()};
     let mut raster=feature_raster();
     let shoot=|h:&mut H,raster:&mut crate::preview_raster::Raster,name:&str|{
@@ -758,11 +758,11 @@ fn island_122_active_row_and_trial_restore_without_changing_themes(){
     assert!(h.app.atmosphere.trial.is_none());assert!(!h.app.ambient_enabled());
     shoot(&mut h,&mut raster,"simple-idle");
     h.app.settings.dabai.atmosphere.active=false;
-    h.app.atmosphere.preview_kind=1;h.app.atmosphere.preview=Some(h.t+7.);
+    h.app.atmosphere.test_transfer=Some(h.t+7.);
     for _ in 0..130{h.frame(vec![]);}
     shoot(&mut h,&mut raster,"downloading");
     assert!(h.app.download_banner());
-    h.app.atmosphere.preview=Some(h.t+1.);
+    h.app.atmosphere.test_transfer=Some(h.t+1.);
     shoot(&mut h,&mut raster,"complete");
     assert!(h.app.download_link());
     for _ in 0..96{h.frame(vec![]);}
@@ -934,4 +934,110 @@ fn island_122_lyric_alignment_gallery(){
             shoot_feature(&mut h,&mut raster,std::path::Path::new(&dir),&format!("lyric-{name}"),48,None,"2026-12-14");
         }
     }
+}
+
+#[test]
+fn market_123_edit_home_saves_only_on_command(){
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.settings.visible_pages.fill(true);
+    h.app.settings.dabai.home_widgets=vec![8,4,1,0];
+    h.preview_textures=Some(Default::default());
+    h.app.settings.dabai.atmosphere.overview=Some(true);
+    h.app.settings.save();
+    h.app.show_page(8);h.app.choose_tab(&crate::dabai::Tab::Home);
+    h.app.forced_open_until=50.;
+    let settle=|h:&mut H|h.hover(H::local(209.,33.),0.5);
+    let mut raster=feature_raster();
+    let shoot=|h:&mut H,raster:&mut crate::preview_raster::Raster,name:&str|{
+        if let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS"){
+            shoot_feature(h,raster,std::path::Path::new(&dir),name,12,None,"2026-12-14");
+        }
+    };
+    settle(&mut h);settle(&mut h);
+    h.click_card_control("home-layout");settle(&mut h);
+    assert!(h.app.editing_home()&&!h.app.overview_mode());
+    shoot(&mut h,&mut raster,"editor123");
+    let grip=egui::Id::new(("card-drag",true,("home-resize",100usize)));
+    let start=h.ctx.read_response(grip).unwrap().rect.center();
+    let end=start+egui::vec2(-12.,-10.);
+    let mouse=|pos,pressed|egui::Event::PointerButton {pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()};
+    h.hover(start,0.2);h.frame(vec![mouse(start,true)]);h.hover(end,0.2);h.frame(vec![mouse(end,false)]);settle(&mut h);
+    assert!(h.app.settings.dabai.home_tile_sizes.is_empty());
+    h.click_card_control(("home-remove",8usize));settle(&mut h);
+    h.click_card_control("home-picker");settle(&mut h);
+    shoot(&mut h,&mut raster,"picker123");
+    h.click_card_control(("pick-home",crate::app::PERFORMANCE_PAGE));settle(&mut h);
+    h.app.settings.save();
+    assert_eq!(crate::model::Settings::load().dabai.home_widgets,vec![8,4,1,0]);
+    h.click_card_control("home-picker");settle(&mut h);
+    h.click_card_control("home-save");settle(&mut h);
+    assert!(!h.app.editing_home()&&!h.app.overview_mode());
+    if let Some(pending)=&mut h.preview_textures {
+        raster.update_textures(&std::mem::take(pending));
+    }
+    shoot(&mut h,&mut raster,"saved123");
+    let saved=crate::model::Settings::load().dabai;
+    assert_eq!(saved.home_widgets,vec![4,1,0,crate::app::PERFORMANCE_PAGE]);
+    assert_eq!(saved.home_tile_sizes[&100],[110,85]);
+    assert_eq!(saved.atmosphere.overview,Some(false));
+    h.click_card_control("home-layout");settle(&mut h);
+    h.click_card_control(("home-remove",4usize));settle(&mut h);
+    h.click_card_control("home-align");settle(&mut h);
+    h.click_card_control("home-layout");settle(&mut h);
+    assert!(!h.app.editing_home());
+    assert_eq!(h.app.settings.dabai.home_widgets,saved.home_widgets);
+    h.click_card_control("home-layout");settle(&mut h);
+    h.click_card_control("home-mode");settle(&mut h);
+    h.click_card_control("home-save");settle(&mut h);
+    assert_eq!(crate::model::Settings::load().dabai.atmosphere.overview,Some(true));
+}
+
+#[test]
+fn market_123_sweep_selects_the_current_source(){
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.settings.notifications=true;
+    h.app.settings.wechat_notifications=true;
+    h.app.settings.dingtalk_notifications=true;
+    h.app.settings.dabai.atmosphere.message_light=true;
+    for _ in 0..55{h.frame(vec![]);}
+    for (source,tag) in [(crate::messenger::Messenger::Wechat,"wechat"),(crate::messenger::Messenger::DingTalk,"ding")]{
+        h.app.receive_messenger_reminder(crate::messenger::Unread::of(source));
+        h.app.desk.pending.as_mut().unwrap().1=std::time::Instant::now();
+        h.frame(vec![]);
+        assert!(h.app.dabai.peek.is_some());
+        let pal=h.app.atmosphere.brand.unwrap();
+        if tag=="wechat"{assert!(pal[1].g()>pal[1].b());}else{assert!(pal[1].b()>pal[1].g());}
+        if let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS"){
+            shoot_feature(&mut h,&mut feature_raster(),std::path::Path::new(&dir),&format!("sweep-{tag}"),46,None,"2026-12-14");
+        }
+    }
+    h.app.desk.add("Test Client","","",crate::capsule_desk::Target::Windows{client:None,unread:None,app_id:"test.unknown".into(),chat:String::new()},true);
+    h.app.desk.pending.as_mut().unwrap().1=std::time::Instant::now();
+    h.frame(vec![]);
+    assert!(h.app.atmosphere.brand.is_none());
+    if let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS"){
+        shoot_feature(&mut h,&mut feature_raster(),std::path::Path::new(&dir),"sweep-default",46,None,"2026-12-14");
+    }
+}
+
+#[test]
+fn market_123_messenger_palettes_are_distinct() {
+    use crate::message_source::Source;
+    let mut seen=Vec::new();
+    for source in Source::all() {
+        if source==Source::Mail {
+            assert!(source.sweep().is_none());
+            continue;
+        }
+        assert_eq!(Source::identify(source.name(), ""), Some(source));
+        let tones=source.sweep().unwrap();
+        assert_ne!(tones[0],tones[1]);
+        assert_ne!(tones[1],tones[2]);
+        assert!(!seen.contains(&tones), "duplicate gradient for {source:?}");
+        seen.push(tones);
+    }
+    assert_eq!(seen.len(),10);
+    assert!(Source::Windows(usize::MAX).sweep().is_none());
 }

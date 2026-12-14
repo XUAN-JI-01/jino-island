@@ -27,6 +27,27 @@ impl Source {
         if matches!(app,"邮件"|"邮箱"){return Some(Self::Mail);}
         APPS.iter().position(|a|[app,id].iter().any(|v|a.name.eq_ignore_ascii_case(v.trim())||a.identities.iter().any(|alias|alias.eq_ignore_ascii_case(v.trim())))).map(Self::Windows)
     }
+    pub(crate) fn sweep(self) -> Option<[Color32;3]> {
+        use Messenger::*;
+        let rgb=Color32::from_rgb;
+        let (base, middle, edge)=match self {
+            Self::Client(Wechat) => (rgb(0,76,40),rgb(7,193,96),rgb(101,255,174)),
+            Self::Client(DingTalk) => (rgb(7,48,137),rgb(0,137,255),rgb(75,214,255)),
+            Self::Client(Qq) => (rgb(14,66,156),rgb(18,183,245),rgb(255,196,59)),
+            Self::Client(WeCom) => (rgb(9,51,133),rgb(55,128,255),rgb(80,231,190)),
+            Self::Client(Feishu) => (rgb(34,52,177),rgb(63,106,255),rgb(0,225,199)),
+            Self::Windows(i) => match APPS.get(i)?.key {
+                "teams"=>(rgb(39,27,114),rgb(105,103,220),rgb(185,177,255)),
+                "slack"=>(rgb(79,19,69),rgb(224,30,90),rgb(255,193,54)),
+                "telegram"=>(rgb(3,72,138),rgb(38,166,232),rgb(129,232,255)),
+                "whatsapp"=>(rgb(7,86,75),rgb(20,174,135),rgb(67,240,122)),
+                "discord"=>(rgb(46,36,127),rgb(88,101,242),rgb(163,146,255)),
+                _=>return None
+            },
+            Self::Mail => return None,
+        };
+        Some([base,middle,edge])
+    }
     pub(crate) fn name(self)->&'static str{
         match self{Self::Client(c)=>c.name(),Self::Mail=>"邮件",Self::Windows(i)=>APPS[i].name}
     }

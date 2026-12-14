@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+<defs><linearGradient id="silk" x1="0" x2=".6" y2="1"><stop stop-color="#ffcb72"/><stop offset=".48" stop-color="#fb716b"/><stop offset="1" stop-color="#de3076"/></linearGradient></defs>
+<path fill="none" stroke="#ffd17e" stroke-width="2" d="M8 10V7a4 4 0 0 1 8 0v3"/>
+<path fill="url(#silk)" d="M6 7h12q2.2 0 2.4 2l.9 9q.3 3.5-3.4 3.5H6q-3.6 0-3.3-3.5l.9-9Q3.8 7 6 7"/>
+<path fill="#fff6d2" d="M12 9.5q.65 4 4.5 4.5-3.9.7-4.5 4.5-.6-3.9-4.5-4.5 3.9-.6 4.5-4.5"/>
+</svg>

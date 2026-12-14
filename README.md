@@ -1,12 +1,12 @@
 # Jino的小岛
 
-**Windows 10 / 11 x64 · V1.2.0 岛上四时 · XUAN-JI**
+**Windows 10 / 11 x64 · V1.2.1 光随信来 · XUAN-JI**
 
 Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。专注时，把它收成一条进度条。想调音量、看日历或打开常用应用，把鼠标移到那双点阵眼睛上就好。
 
-[下载安装包](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.0/Jino-Island-v1.2-windows-x64-Setup.exe)　[便携版 ZIP](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.0/Jino-Island-v1.2-windows-x64.zip)　[让 AI 帮我安装](docs/AI-INSTALL.md)　[本版更新](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.2.0)
+[下载安装包](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.1/Jino-Island-v1.2.1-windows-x64-Setup.exe)　[便携版 ZIP](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.1/Jino-Island-v1.2.1-windows-x64.zip)　[让 AI 帮我安装](docs/AI-INSTALL.md)　[本版更新](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.2.1)
 
-<p align="center"><img src="docs/images/v1.2.0/home.png" width="670" alt="黑色经典胶囊展开后的首页，包含音量、亮度、日历、设备与性能"></p>
+<p align="center"><img src="docs/images/v1.2.1/home.png" width="670" alt="黑色经典胶囊展开后的首页，包含音量、亮度、日历、设备与性能"></p>
 
 ## 把小岛放在顺手的位置
 
@@ -14,13 +14,31 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 - **展开**　悬停在项目上打开对应卡片。悬停在 Jino 或空白处回到首页。自定义画布支持拖放、缩放和邻边对齐。
 - **收起**　托盘右键开启「简洁模式」，只留活跃内容。在「通用」里还能为小岛设置唤起快捷键、按键穿透和全屏游戏防误触。
 
+## 一眼认出来信
+
+<p align="center"><img src="docs/images/v1.2.1/wechat.png" width="48%" alt="微信新消息的绿色掠光"> <img src="docs/images/v1.2.1/dingtalk.png" width="48%" alt="钉钉新消息的蓝色掠光"></p>
+
+在「设置 → 外观」开启消息掠光。微信、钉钉等 10 个聊天应用有各自的渐变色，识别不到来源时保留原有光效。点「查看」打开对应应用，点「已读」清除岛上的未读标记。
+
+## 把首页排成自己喜欢的样子
+
+<p align="center"><img src="docs/images/v1.2.1/editor.png" width="48%" alt="首页编辑工具栏，含取消、组件、对齐、概览和保存"> <img src="docs/images/v1.2.1/components.png" width="48%" alt="挑选要在首页显示的组件"></p>
+
+点首页右下角的铅笔进入编辑。点「＋组件」挑选常用工具，按住组件移动，拖动右下角改变大小。满意后点「保存」，想回到原来的布局就点「取消」。
+
+## 瑞羊迎春
+
+<p align="center"><img src="docs/images/v1.2.1/lantern.png" width="570" alt="红金胶囊上的抱灯小羊、听歌的 Jino 和祥云"></p>
+
+在「设置 → 皮肤市场」[预览新年皮肤](docs/images/v1.2.1/market.png)，可以先试用 30 秒。桌面飘雪、岛顶积雪和迎新互动都在同一页。经典、磨砂玻璃和液态玻璃仍在外观设置中。
+
 ## 听一首歌，看看窗外
 
 <p align="center"><img src="docs/images/v1.2.0/music.png" width="48%" alt="网易云音乐兼容模式下的时间校准与播放控制"> <img src="docs/images/v1.2.0/rain.png" width="48%" alt="漫游中的小雨场景"></p>
 
 **音乐**　歌词长句在固定宽度内滚动，点歌词或律动条进入音乐卡片。网易云音乐缺少系统媒体会话时会尝试备用识别，进度不准可点当前句校准。内置字体补充彝、藏、泰、日、韩等文字的缺字。
 
-**天气**　查看分时和七日预报，在「漫游」里体验 13 种天气。退出即回到实况。和风天气用户可开启预警，Jino 会根据天气变化提醒你。
+**天气**　查看分时和七日预报，在「漫游」里体验 13 种天气。退出即回到实况。[和风天气](docs/images/v1.2.1/weather.png)支持预警提醒。测试连接并选好城市后即可开启。
 
 <p align="center"><img src="docs/images/v1.2.0/alert.png" width="360" alt="高温橙色预警示例"></p>
 
@@ -40,7 +58,7 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 
 这是个人非盈利项目。图中为 Windows 客户端使用示例数据运行的界面。不同硬件、播放器和第三方接口的能力有差异。WorkBuddy 部分个人账户仍可能遇到 HTTP 403，真实余额自动同步有待验证。
 
-[使用说明](使用说明.md) · [隐私说明](PRIVACY.md) · [更新日志](CHANGELOG.md) · [校验文件](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.0/SHA256SUMS.txt)
+[使用说明](使用说明.md) · [隐私说明](PRIVACY.md) · [更新日志](CHANGELOG.md) · [校验文件](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.1/SHA256SUMS.txt)
 
 ## 源码
 
