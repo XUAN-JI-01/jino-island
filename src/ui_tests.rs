@@ -398,8 +398,8 @@ fn weather_cities_switch_from_the_island_title_and_keep_their_own_cache(){
     // 打开天气页，点标题展开下拉框，选「杭州」。
     h.app.weather.snapshot=Some(crate::weather::Snapshot{place:"北京".into(),position:Some(bj.clone()),temp:-3.0,code:71,day:true,at:chrono::Utc::now().timestamp(),..Default::default()});
     h.app.show_page(8);h.hover(H::local(250.0,65.0),1.0);
-    assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text()=="当地")),"标题保持「当地天气」");
-    h.click(H::local(115.0,112.0));h.hover(H::local(330.0,200.0),0.4);
+    assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text()=="北京")),"定位成功显示实际城市");
+    h.click_card_control("weather-place");h.hover(H::local(330.0,200.0),0.4);
     assert!(h.app.weather.picker_open,"点地点行展开城市下拉");
     for phrase in ["自动定位","杭州","北京","添加或管理城市"] {
         assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text().contains(phrase))),"下拉框缺少 {phrase}");
@@ -409,7 +409,7 @@ fn weather_cities_switch_from_the_island_title_and_keep_their_own_cache(){
     assert_eq!(h.app.settings.weather_city,"杭州");assert!(!h.app.weather.picker_open);
     assert!(h.app.weather.snapshot.is_none(),"杭州没有缓存时不能显示北京的天气");
     // 点面板外收起，不触发日照视图。
-    h.click(H::local(209.0,147.0));h.hover(H::local(330.0,200.0),0.4);assert!(h.app.weather.picker_open,"无数据时入口在页面中下方");
+    h.click_card_control("weather-place");h.hover(H::local(330.0,200.0),0.4);assert!(h.app.weather.picker_open,"无数据时入口在页面中下方");
     h.click(H::local(330.0,200.0));h.hover(H::local(330.0,200.0),0.3);
     assert!(!h.app.weather.picker_open);
     // 删除当前城市：回到自动定位。
@@ -1432,6 +1432,7 @@ impl H {
             media:self.media.clone(),
             battery:self.power.0,
             charging:self.power.1,
+            volume:self.media.volume,
             network:self.network,
             idle_seconds:self.system_idle,
             screen_locked:self.screen_locked,
@@ -1569,6 +1570,7 @@ fn resident_hover_requires_a_pause_and_primary_press_takes_priority() {
         h.app.settings.pet = false;
         h.app.settings.minimal = false;
         h.app.settings.dabai.auto_edge = false;
+        h.app.settings.dabai.dwell=0.65; // explicit longer dwell remains configurable
         let mut screen = Rect::NOTHING;
         for _ in 0..75 { screen = island_drag_frame(&mut h, bounds, 1.0, None, None); }
         let center = h.hit.center() - screen.min.to_vec2();
@@ -3101,7 +3103,7 @@ fn browser_minimal_closes_the_open_island_but_still_allows_deliberate_hover(){
     assert!(h.app.open);
     h.browser_at_top=Some(true);h.frame(vec![]);
     assert!(!h.app.open,"切到浏览器时不能继续保留展开状态遮挡标签栏");
-    assert!(!h.hit.contains(Pos2::new(WIN_W/2.0,12.0)),"收起动画期间也应让标签栏接收点击");
+    assert!(!h.hit.contains(Pos2::new(WIN_W/2.0,crate::app::PILL_GAP+12.0)),"收起动画期间也应让标签栏接收点击");
     h.hover(Pos2::new(1.0,WIN_H-2.0),0.8);
     let strip=h.hit.center();
     h.hover(strip,0.46);
@@ -5342,7 +5344,7 @@ fn todo_edit_choice_keeps_a_single_completed_task_editable(){
 fn todo_edit_choice_reaches_scrolled_items_and_cancels_without_changes(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());let mut h=H::new();h.app.todos.items=(0..7).map(|i|crate::model::TodoItem::new(format!("任务 {i}"))).collect();
     h.app.show_page(4);h.hover(H::local(300.0,60.0),1.0);h.click_text("改一下");assert!(h.app.editing.is_none());
-    h.hover(H::local(300.0,60.0),0.2);for _ in 0..7{h.wheel(-24.0);}assert_eq!(h.app.page(),4,"选择事项时滚到末尾也不能翻页");h.frame(vec![]);h.click_text("任务 6");assert_eq!(h.app.editing,Some(6));
+    h.hover(H::local(300.0,60.0+crate::desk_ui::HEADER),0.2);for _ in 0..7{h.wheel(-24.0);}assert_eq!(h.app.page(),4,"选择事项时滚到末尾也不能翻页");h.frame(vec![]);h.click_text("任务 6");assert_eq!(h.app.editing,Some(6));
     h.frame(vec![egui::Event::Key{key:egui::Key::Escape,physical_key:None,pressed:true,repeat:false,modifiers:Default::default()}]);assert!(!h.app.is_editing());assert_eq!(h.app.todos.items[6].text,"任务 6");assert!(h.app.todos.items.iter().all(|t|t.done_on.is_none()));
 }
 
@@ -5402,26 +5404,32 @@ fn switching_to_rest_waits_for_the_start_button(){
 }
 
 #[test]
-fn starting_timer_keeps_lyrics_album_and_mascot_with_a_compact_countdown(){
+fn starting_timer_keeps_lyrics_single_mascot_with_a_compact_countdown(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());let mut h=H::new();
     h.app.settings.island_lyrics=true;h.app.settings.pet=true;
     h.media=crate::smtc::NowPlaying{title:"Track".into(),artist:"Artist".into(),playing:true,position:7.0,duration:120.0,
         artwork:Some(std::sync::Arc::new(egui::ColorImage::new([32,32],egui::Color32::from_rgb(70,120,220)))),..Default::default()};
     h.app.set_lyrics("Track","Artist",120.0,crate::lyrics::parse_lrc("[00:05]晚风吹过了山岗\n[00:15]下一句"));
-    for _ in 0..120 {h.frame(vec![]);}
+    for _ in 0..96 {h.frame(vec![]);}
     for phase in [crate::app::Phase::Focus,crate::app::Phase::Rest] {
         h.app.pomo.phase=phase;h.app.pomo.remaining=h.app.phase_secs(phase);h.app.pomo.running=true;
-        for _ in 0..120 {
+        for _ in 0..96 {
             h.frame(vec![]);
             assert_eq!(h.app.island_lyric().map(|(_,line)|line),Some("晚风吹过了山岗"),"计时不能关闭岛上歌词");
             assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="晚风吹过了山岗" && t.galley.rows.len()==1)));
             assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="09:41")));
         }
         let texture=h.app.music_artwork.as_ref().unwrap().1.id();
-        assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Rect(r) if r.brush.as_ref().is_some_and(|b|b.fill_texture_id==texture))));
+        assert!(!h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Rect(r) if r.brush.as_ref().is_some_and(|b|b.fill_texture_id==texture))),"resident lyrics use the listening portrait");
+        let portraits=h.shapes.iter().filter(|s|matches!(&s.shape,egui::Shape::Mesh(m)
+            if m.vertices.iter().filter(|v|v.color==egui::Color32::from_rgb(255,219,98)).count()>=4*18)).count();
+        // While focusing, Jino can put away the yellow headphones for a timed expression.
+        assert!(portraits<=1);
+        let slots=h.app.resident.current();
+        assert!(slots.x[crate::bar_layout::PET].is_some() && slots.x[crate::bar_layout::MUSIC].is_some());
         let secs=h.app.pomo.remaining.ceil() as u32;let countdown=format!("{:02}:{:02}",secs/60,secs%60);
         assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==countdown)),"歌词模式中也应显示计时");
-        assert!(h.app.current_width()<=h.app.resident_limit()+0.1);assert!((h.hit.height()-34.0).abs()<0.1);
+        assert!(h.app.current_width()<=h.app.resident_limit()+0.1);assert!((h.hit.height()-crate::app::PILL_GAP-34.0).abs()<0.1);
     }
     h.app.pomo.running=false;for _ in 0..90 {h.frame(vec![]);}
     assert_eq!(h.app.island_lyric().map(|(_,line)|line),Some("晚风吹过了山岗"));
@@ -5441,7 +5449,7 @@ fn timer_keeps_the_existing_lyric_marquee_and_content_bounds(){
         for position in [6.0,14.0] {
             h.media.position=position;h.app.pomo.running=false;
             for _ in 0..90 {h.frame(vec![]);}let expected=shown(&h).0;
-            h.app.pomo.running=true;for _ in 0..120 {h.frame(vec![]);}
+            h.app.pomo.running=true;for _ in 0..105 {h.frame(vec![]);}
             let (text,bounds,rows,elided)=shown(&h);assert_eq!(text,expected,"计时不应改变当前歌词");
             assert_eq!(rows,1);assert!(!elided);
             let secs=h.app.pomo.remaining.ceil() as u32;let countdown=format!("{:02}:{:02}",secs/60,secs%60);
@@ -8891,14 +8899,25 @@ fn wechat_notifications_work_without_toast_permission_and_stop_when_disabled(){
     h.app.settings.wechat_notifications=true;
     h.app.settings.save();assert!(crate::model::Settings::load().wechat_notifications);
     assert!(!h.app.settings.read_notifications);
-    h.app.receive_wechat_reminder();h.app.tick_alerts();
-    let notice=h.app.notice.as_ref().unwrap();
-    assert_eq!(notice.title,"微信");assert_eq!(notice.body,"有新消息 · 请到微信查看");
+    h.app.receive_wechat_reminder();
+    // The current inbox waits briefly so it can merge a matching Windows toast.
+    let id=h.app.desk.pending.as_mut().unwrap();
+    id.1=std::time::Instant::now();
+    let message_id=id.0;
+    h.frame(vec![]);
+    let (shown,until)=h.app.dabai.peek.expect("微信未读应显示消息胶囊");
+    assert_eq!(shown,message_id);
+    assert!((until-h.t-15.5).abs()<0.01);
+    let message=h.app.desk.inbox.iter().find(|m|m.id==shown).unwrap();
+    assert!(message.generic && message.unread);
+    assert_eq!(message.source,"微信");
     assert!(h.app.history.is_empty());
     assert!(!h.app.pending.iter().any(|c|matches!(c,crate::app::Cmd::Notify(..))));
-    h.app.settings.wechat_notifications=false;h.app.tick_alerts();assert!(h.app.notice.is_none());
+    h.app.settings.wechat_notifications=false;h.frame(vec![]);
+    assert!(h.app.dabai.peek.is_none() && h.app.pending_messengers.is_empty());
+    assert!(h.app.desk.inbox.iter().all(|m|!m.unread));
     h.app.settings.wechat_notifications=true;h.app.settings.notifications=false;
-    h.app.receive_wechat_reminder();assert!(h.app.alerts.is_empty());
+    h.app.receive_wechat_reminder();assert!(h.app.alerts.is_empty() && h.app.desk.pending.is_none());
 }
 
 #[test]
@@ -9499,10 +9518,11 @@ fn quota_cards_settings_gallery(){
 /// 新功能画面：按需导出，检查排版。
 fn feature_raster()->crate::preview_raster::Raster{crate::preview_raster::Raster::new((crate::app::CANVAS_W*2.0) as usize,(WIN_H*2.0) as usize)}
 fn shoot_feature(h:&mut H,raster:&mut crate::preview_raster::Raster,dest:&std::path::Path,name:&str,frames:usize,cursor:Option<Pos2>,today:&str){
+    h.app.settings.island_shape=crate::model::IslandShape::Pill;
     let ppp=2.0;let (w,hgt)=(crate::app::CANVAS_W,WIN_H);
     for f in 0..frames {
         h.t+=1.0/60.0;
-        let env=Env{t:h.t,clock:"09:41:00".into(),today:today.into(),date:"11月4日 周三".into(),cursor,bt:h.bt.clone(),receivers:h.receivers.clone(),bt_ready:true,receivers_ready:true,media:h.media.clone(),..Default::default()};
+        let env=Env{t:h.t,clock:"09:41:00".into(),today:today.into(),date:"12月14日 周一".into(),battery:h.power.0,charging:h.power.1,volume:h.media.volume,cursor,bt:h.bt.clone(),receivers:h.receivers.clone(),bt_ready:true,receivers_ready:true,media:h.media.clone(),..Default::default()};
         let raw=egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(w,hgt))),time:Some(h.t),focused:true,
             events:cursor.map(|p|vec![egui::Event::PointerMoved(p)]).unwrap_or_default(),
             viewports:std::iter::once((egui::ViewportId::ROOT,egui::ViewportInfo{native_pixels_per_point:Some(ppp),..Default::default()})).collect(),..Default::default()};
@@ -9782,10 +9802,10 @@ fn home_regions_follow_custom_sizes_and_use_the_free_row() {
     assert!(tall.height()>small.height()*2.);
     assert!((second.bottom()-tall.bottom()).abs()<0.6);
     assert!(small.right()<tall.left() && small.bottom()<second.top());
-    // The outline is present at rest even when the pointer is in the toolbar.
+    // At rest the tile uses a background with no white stroke.
     for outer in [small,second,tall] {
         assert!(h.shapes.iter().any(|shape| matches!(&shape.shape,egui::Shape::Rect(r)
-            if r.stroke.width>0. && r.rect.center().distance(outer.center())<1. && (r.rect.width()+1.-outer.width()).abs()<1.5)));
+            if r.stroke.width==0. && r.fill.a()>0 && r.rect.center().distance(outer.center())<1. && (r.rect.width()+1.-outer.width()).abs()<1.5)));
     }
     assert!(h.app.settings.dabai.home_tile_sizes.is_empty());
     h.app.settings.dabai.home_tile_sizes.insert(MUSIC_PAGE,[82,36]);
@@ -9858,7 +9878,7 @@ fn adaptive_home_screenshots() {
 #[test]
 fn home_resize_snaps_to_the_neighbour_and_releases_when_dragged_past_it() {
     let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
-    let mut h=H::new();
+    let mut h=H::new();h.app.settings.dabai.atmosphere.overview=Some(false);
     h.app.settings.visible_pages.fill(true);
     h.app.settings.dabai.home_widgets=vec![8,4,1,0];
     h.app.settings.dabai.home_tile_sizes.insert(8,[103,45]);
@@ -9881,7 +9901,7 @@ fn home_resize_snaps_to_the_neighbour_and_releases_when_dragged_past_it() {
 #[test]
 fn home_drag_resizes_clock_and_widgets_and_survives_restart() {
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
-    let mut h=H::new();
+    let mut h=H::new();h.app.settings.dabai.atmosphere.overview=Some(false);
     h.app.show_page(8);
     h.app.choose_tab(&crate::dabai::Tab::Home);
     h.app.forced_open_until=100.;
@@ -9998,8 +10018,15 @@ fn minimal_side_pill_returns_to_line_while_wechat_is_unread(){
         let idle=side_frame_with(&mut h,None);
         h.app.receive_wechat_reminder_from(4242,0x1234);
         for _ in 0..30 {side_frame_with(&mut h,None);}
-        assert_eq!(h.app.notice.as_ref().and_then(|a|a.messenger()),Some(crate::app::Messenger::Wechat));
-        for _ in 0..480 {side_frame_with(&mut h,None);}
+        let pending=h.app.desk.pending.as_mut().expect("微信任务栏事件");
+        pending.1=std::time::Instant::now();
+        let wanted=pending.0;
+        side_frame_with(&mut h,None);
+        let (id,until)=h.app.dabai.peek.expect("侧边消息提示");
+        assert_eq!(id,wanted);
+        h.t=until+0.1;
+        for _ in 0..120 {side_frame_with(&mut h,None);}
+        assert!(h.app.dabai.peek.is_none());
         let collapsed=side_frame_with(&mut h,None);
         assert!(h.app.notice.is_none() && collapsed.notice_hit.is_none());
         assert_eq!(h.app.pending_messengers.len(),1);
@@ -10007,7 +10034,12 @@ fn minimal_side_pill_returns_to_line_while_wechat_is_unread(){
         assert_eq!(collapsed.region,idle.region);
         let edge=Some(idle.hit.center());
         for _ in 0..90 {side_frame_with(&mut h,edge);}
-        assert!(h.app.open && side_frame_with(&mut h,edge).notice_hit.is_some());
+        let shown=side_frame_with(&mut h,edge);
+        assert!(h.app.open && shown.expanded && !shown.click_through);
+        // Messages are opened from the toolbar. The detached target is for health only.
+        assert!(h.app.desk.inbox.iter().any(|m|m.unread && m.id==wanted));
+        let tab=h.ctx.read_response(egui::Id::new(("card",true,("desk-tab",crate::dabai::Tab::Messages))));
+        assert!(tab.is_some_and(|r|r.interact_rect.is_positive()),"侧边展开后消息入口应可点");
     }
 }
 
@@ -10021,10 +10053,13 @@ fn automatic_minimal_hides_unread_hit_area_until_reopened(){
         h.app.settings.wechat_notifications=true;
         h.app.settings.read_notifications=true;
         h.app.receive_wechat_reminder();
-        h.app.receive_notification("QQ".into(),"QQ".into(),"测试".into());
+        h.app.settings.dabai.inbox_qq=Some(true);
+        h.app.receive_notification_from("QQ".into(),"QQ".into(),"测试".into(),Some(crate::messenger::Unread::of(crate::app::Messenger::Qq)));
         h.app.alerts.clear();
         h.app.notice=None;
         h.app.notification_bell_until=0.0;
+        // Wait for the transient message preview before checking persistent badges.
+        for _ in 0..1020 {side_frame_with(&mut h,None);}
         h.browser_at_top=Some(true);
         for _ in 0..90 {side_frame_with(&mut h,None);}
         let out=side_frame_with(&mut h,None);
@@ -10034,10 +10069,15 @@ fn automatic_minimal_hides_unread_hit_area_until_reopened(){
         h.app.show_page(0);
         for _ in 0..60 {side_frame_with(&mut h,None);}
         let opened=side_frame_with(&mut h,None);
-        assert!(opened.notice_hit.is_some() && !opened.click_through);
+        // Unread chats live in the Messages toolbar button. Only health uses a separate hit area.
+        assert!(opened.expanded && !opened.click_through);
+        assert!(h.app.desk.inbox.iter().any(|m|m.unread));
+        let tab=h.ctx.read_response(egui::Id::new(("card",true,("desk-tab",crate::dabai::Tab::Messages))));
+        assert!(tab.is_some_and(|r|r.interact_rect.is_positive()),"消息入口应可点");
         h.browser_at_top=Some(false);
         for _ in 0..360 {side_frame_with(&mut h,None);}
-        assert!(!h.app.open && side_frame_with(&mut h,None).notice_hit.is_some());
+        assert!(!h.app.open && !side_frame_with(&mut h,None).click_through);
+        assert!(h.app.desk.inbox.iter().any(|m|m.unread));
     }
 }
 

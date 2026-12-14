@@ -144,7 +144,10 @@ impl App {
         });
         settings_card(ui, |ui| {
             ui.label("© 2026 XUAN-JI");
-            egui::CollapsingHeader::new(crate::tr!("开源许可", "Open-source licenses"))
+            ui.label(crate::tr!("内置字体 · 思源黑体 CN 与 HarmonyOS Sans SC","Includes Source Han Sans CN and HarmonyOS Sans SC"));
+            ui.label("HarmonyOS Sans Fonts © 2021 Huawei Device Co., Ltd.");
+            ui.label("Noto · The Noto Project Authors, Google & Adobe · SIL OFL 1.1");
+            egui::CollapsingHeader::new(crate::tr!("第三方许可", "Third-party licenses"))
             .show(ui, |ui| {
                 if ui
                     .link(crate::tr!(

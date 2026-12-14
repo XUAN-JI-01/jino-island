@@ -184,7 +184,7 @@ fn window_time(source: &str, title: &str, artist: &str) -> Option<Reading> {
             return false;
         }
         let name = String::from_utf16_lossy(&text[..len as usize]);
-        public_players::song_caption(source, &name).is_some_and(|caption| {
+        public_players::song_caption(public_players::canonical(source).unwrap_or(source), &name).is_some_and(|caption| {
             caption == title
                 || crate::lyrics::split_title_artist(&caption).is_some_and(|(track, credit)| {
                     track == title

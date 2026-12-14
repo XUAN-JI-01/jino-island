@@ -68,16 +68,3 @@ pub(super) fn status(ui: &mut Ui, text: &str, error: bool) {
     };
     ui.add(egui::Label::new(egui::RichText::new(text).size(12.).color(ink)).wrap());
 }
-pub(super) fn mail_tabs(ui: &mut Ui, tab: &mut usize) {
-    ui.horizontal(|ui| {
-        for (index, label) in [
-            (6, crate::tr!("通知来源", "Notification Sources")),
-            (7, crate::tr!("邮箱账户", "Mail Accounts")),
-        ] {
-            if ui.selectable_label(index == *tab, label).clicked() {
-                *tab = index;
-            }
-        }
-    });
-    ui.add_space(5.);
-}

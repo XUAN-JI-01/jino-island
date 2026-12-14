@@ -125,7 +125,7 @@ fn folded_cells<T: Copy>(
 
 impl App {
     pub(crate) fn folding_residents(&self) -> bool {
-        self.settings.dabai.idle_fold.enabled && self.dabai.idle_fold.began.is_some()
+        !self.active_only() && self.settings.dabai.idle_fold.enabled && self.dabai.idle_fold.began.is_some()
             && !self.open && !self.effective_minimal() && self.dabai.peek.is_none()
             && self.notice.is_none() && self.hud_notice.is_none()
     }

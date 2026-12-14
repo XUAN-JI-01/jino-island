@@ -191,6 +191,11 @@ impl Client {
         }
         Ok(Search { locations, credits })
     }
+    pub fn warnings(&self,place:&Location)->Result<Value,Error>{
+        if !place.valid(){return Err(Error::Invalid);}
+        let p=&place.position;
+        self.request(&format!("/weatheralert/v1/current/{:.2}/{:.2}",p.lat,p.lon),&[("lang","zh")])
+    }
     pub fn weather(&self, place: &Location, daily: bool) -> Result<Value, Error> {
         if !place.valid() {
             return Err(Error::Invalid);

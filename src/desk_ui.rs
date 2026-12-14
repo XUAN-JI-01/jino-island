@@ -143,7 +143,9 @@ impl App {
         self.desk.message_focus=None;self.reveal_unread();
     }
     #[cfg(windows)]
-    pub fn start_agent_listener(&mut self,ctx:&egui::Context){self.desk.receiver=Some(crate::agent_bridge::listen(ctx.clone()));}
+    pub fn start_agent_listener(&mut self,ctx:&egui::Context){let (tx,rx)=std::sync::mpsc::sync_channel(8);
+        self.atmosphere.quick.requests=Some(rx);
+        self.desk.receiver=Some(crate::agent_bridge::listen(ctx.clone(),tx));}
 
     pub(crate) fn tick_desk(&mut self,ctx:&egui::Context,env:&crate::app::Env){
         let quiet=env.screen_locked||env.fullscreen_hidden;
@@ -181,20 +183,21 @@ impl App {
         }
         if !self.settings.dabai.agent && self.desk.view==View::Agent{self.desk.view=View::Messages;self.desk.selected=None;}
         if let Some((_,until))=self.dabai.peek {
-            if env.t>=until||quiet||!self.settings.notifications{self.dabai.peek=None;self.desk.message_focus=None;}
+            if env.t>=until||quiet||self.focus_quiet()||!self.settings.notifications{self.dabai.peek=None;self.desk.message_focus=None;}
             else{ctx.request_repaint_after(std::time::Duration::from_secs_f64(until-env.t));}
         }
 
         let alert=self.desk.activity_alert.take();
         let prefs=&self.settings.dabai;
+        let focus_quiet=self.focus_quiet();
         let agent_popup=alert==Some(Stage::Approval)&&prefs.popup_wait;
-        if quiet||!self.settings.notifications||!prefs.agent||!(prefs.reply_popup||prefs.popup_done){
+        if quiet||focus_quiet||!self.settings.notifications||!prefs.agent||!(prefs.reply_popup||prefs.popup_done){
             self.desk.reply_queue.clear();
         }
         let can_show_reply=!self.settings_open && !self.is_editing() && self.desk.approvals.is_empty()
             && self.desk.pending.is_none() && self.desk.message_focus.is_none()
             && (!self.open || self.desk.reply_selected.is_none() || self.desk.view!=View::Agent);
-        if !quiet && self.settings.notifications && prefs.agent && prefs.agent_sound && matches!(alert,Some(Stage::Complete|Stage::Approval)){
+        if !quiet && self.settings.notifications && prefs.agent && prefs.agent_sound && (alert==Some(Stage::Approval)||!focus_quiet&&alert==Some(Stage::Complete)){
             #[cfg(all(windows,not(test)))] crate::tray::play_health_sound();
         }
         if can_show_reply && !self.desk.reply_queue.is_empty(){
@@ -207,7 +210,7 @@ impl App {
             && (agent_popup || (prefs.popup_wait && previous_approval.is_none() && self.desk.approval.is_some())){
             self.desk.view=View::Agent;self.desk.reply_selected=None;self.desk.setup=false;self.desk.overflow=false;self.reveal_unread();
         }
-        if quiet||!self.settings.notifications {
+        if quiet||focus_quiet||!self.settings.notifications {
             self.desk.pending=None;self.desk.message_focus=None;return;
         }
         if let Some((id,when))=self.desk.pending {
@@ -219,8 +222,8 @@ impl App {
                     if !self.is_editing() && self.desk.approvals.is_empty(){self.desk.select_message(id);self.desk.message_focus=None;}
                     else{self.desk.message_focus=Some(id);}
                 }else{
-                    self.dabai.hidden=false;self.dabai.peek=Some((id,env.t+5.5));self.dabai.reaction=Some((25,env.t+7.0));
-                    ctx.request_repaint_after(std::time::Duration::from_millis(5500));
+                    self.dabai.hidden=false;self.atmosphere.message_at=Some(env.t);self.dabai.peek=Some((id,env.t+if self.settings.dabai.atmosphere.message_light {15.5}else{5.5}));self.dabai.reaction=Some((25,env.t+7.0));
+                    ctx.request_repaint_after(std::time::Duration::from_millis(if self.settings.dabai.atmosphere.message_light {15500}else{5500}));
                 }
             }else{ctx.request_repaint_after(when.saturating_duration_since(Instant::now()));}
         }

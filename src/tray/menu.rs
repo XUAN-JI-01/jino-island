@@ -14,6 +14,7 @@ pub(super) const CMD_MASCOT: u32 = 3;
 pub(super) const CMD_ABOUT: u32 = 4;
 pub(super) const CMD_MINIMAL: u32 = 5;
 const SETTINGS: u32 = 6;
+const ACTIVE_ONLY: u32 = 7;
 pub(super) fn labels() -> [&'static str; 6] {
     [
         crate::tr!("开机启动", "Launch at startup"),
@@ -30,6 +31,7 @@ pub(super) fn popup_menu(state: State) -> Result<HMENU> {
         (CMD_START, startup, state.autostart),
         (CMD_MASCOT, mascot, state.pet),
         (CMD_MINIMAL, strip, state.minimal),
+        (ACTIVE_ONLY, crate::tr!("简洁模式", "Active items only"), state.active_only),
         (0, "", false),
         (SETTINGS, settings, false),
         (CMD_ABOUT, about, false),
@@ -136,6 +138,7 @@ pub(super) fn handle(hwnd: HWND, ctx: &Context, position: Option<(i32, i32)>) {
         }
         CMD_MASCOT => Event::TogglePet,
         CMD_MINIMAL => Event::ToggleMinimal,
+        ACTIVE_ONLY => Event::ToggleActiveOnly,
         CMD_START => Event::ToggleAutostart,
         CMD_ABOUT => Event::OpenAbout,
         SETTINGS => Event::OpenSettings,

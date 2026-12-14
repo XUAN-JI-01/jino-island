@@ -97,7 +97,7 @@ settings! {
     pub display_id: String = String::new();
     pub language: Language = Language::default();
     pub skin: Skin = Skin::Classic;
-    pub island_shape: IslandShape = IslandShape::Notch;
+    pub island_shape: IslandShape = IslandShape::Pill;
     pub glass_blur: bool = true;
     pub island_size: u32 = 100;
     // Along the selected monitor edge, in logical points.
@@ -154,7 +154,7 @@ settings! {
     pub wecom_notifications: bool = false;
     pub feishu_notifications: bool = false;
     pub dingtalk_notifications: bool = false;
-    pub wechat_tray_open: bool = false;
+    pub wechat_tray_open: bool = true;
     pub wechat_wake_method: WechatWakeMethod = Default::default();
     pub wechat_wake_shortcut: String = String::new();
     pub qq_only: bool = false;
@@ -213,7 +213,12 @@ settings! {
 
 /// One incompatible nested setting must not discard the other modules' preferences.
 fn read_dabai_preferences(text: &str) -> Option<crate::dabai::Preferences> {
-    if let Ok(all) = serde_json::from_str(text) { return Some(all); }
+    if let Ok(mut all) = serde_json::from_str::<crate::dabai::Preferences>(text) {
+        // Only migrate the pre-1.2 default. Saving in this version writes atmosphere,
+        // so an explicit 0.65 s selection made later is always respected.
+        if all.dwell == 0.65 && !text.contains("\"atmosphere\"") { all.dwell=0.35; }
+        return Some(all);
+    }
     let saved = serde_json::from_str(text).ok()?;
     let mut recovered = serde_json::to_value(crate::dabai::Preferences::default()).ok()?;
     recover_preference(&mut recovered, "", &saved);
@@ -512,7 +517,9 @@ mod tests {
         assert_eq!(Skin::parse("unknown"), Skin::Classic);
         assert_eq!(Skin::parse("glass"), Skin::GlassDark, "旧版本保存的毛玻璃即深色毛玻璃");
         for shape in IslandShape::ALL { assert_eq!(IslandShape::parse(shape.key()), shape); }
-        assert_eq!(Settings::default().island_shape, IslandShape::Notch);
+        assert_eq!(Settings::default().island_shape, IslandShape::Pill);
+        assert_eq!(IslandShape::ALL, [IslandShape::Pill, IslandShape::Notch]);
+        assert_eq!(IslandShape::parse("notch"), IslandShape::Notch);
         let mut s = Settings::default();
         assert_eq!((s.skin, s.glass_blur, s.island_scale(), s.island_offset_ratio()), (Skin::Classic, true, 1.0, 0.0));
         s.island_size = 125; s.island_offset = -250;
@@ -605,5 +612,12 @@ mod tests {
         assert!((w.percent() - 50.0).abs() < 0.01);
         let w = Water { drunk_ml: 5000, ..w };
         assert!((w.percent() - 100.0).abs() < 0.01);
+    }
+}
+
+#[test]
+fn island_122_legacy_hover_and_explicit_dwell(){
+    for (text,delay) in [(r#"{"dwell":0.65}"#,0.35),(r#"{"dwell":0.65,"atmosphere":{}}"#,0.65),(r#"{"dwell":1.4}"#,1.4)] {
+        assert_eq!(read_dabai_preferences(text).unwrap().dwell,delay);
     }
 }

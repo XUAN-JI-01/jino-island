@@ -202,11 +202,26 @@ impl App {
             Color32::from_rgb(96, 164, 255),
             Color32::from_rgb(34, 108, 220),
         );
-        ui.horizontal(|ui| {
+        let mut edit = None;
+        ui.horizontal_wrapped(|ui| {
             ui.strong(crate::tr!("已保存城市", "Saved cities"));
             ui.weak(format!("{} / {}", cities.len(), crate::weather::MAX_CITIES));
+            // At capacity keep the selected city's action above the five rows.
+            if cities.len() >= crate::weather::MAX_CITIES && source.configured() {
+                let selected = source.selected_location().filter(|loc| cities.contains(loc));
+                let label = if active && source.tested.is_none() {
+                    crate::tr!("应用城市", "Apply city")
+                } else {
+                    crate::tr!("保存并启用", "Save and enable")
+                };
+                if ui.add_enabled(selected.is_some(), egui::Button::new(label)).clicked() {
+                    edit = Some(EditCity::Save);
+                }
+                if let Some(city) = selected {
+                    ui.weak(&city.position.label);
+                }
+            }
         });
-        let mut edit = None;
         for location in cities {
             let position = &location.position;
             let cached = self
@@ -311,7 +326,7 @@ impl App {
         }
         ui.add_space(7.);
         let can_save = verified && target.is_some_and(|loc| !full || s.config.saved.contains(loc));
-        let save = (!s.config_open || verified)
+        let save = !(full && verified) && (!s.config_open || verified)
             && ui
                 .add_enabled(
                     can_save,

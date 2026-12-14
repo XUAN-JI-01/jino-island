@@ -38,6 +38,7 @@ impl App {
             };
             self.queue_shift_scene(ctx, occasion, false);
         }
+        self.atmosphere.quick.duration=None;
         self.pomo.phase = next;
         self.pomo.running = false;
         self.pomo.reset_remaining(self.phase_secs(next));

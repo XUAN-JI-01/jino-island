@@ -8,17 +8,8 @@ use crate::paint::{alpha, mix};
 
 pub(super) fn boundary(c: &Card, rect: egui::Rect, tint: Color32, hover: f32) {
     let [x, y, w, h] = [rect.left(), rect.top(), rect.width(), rect.height()];
-    let ink = mix(theme::WHITE, tint, 0.34);
-    c.fill(x, y, w, h, 9., alpha(tint, 0.048 + hover * 0.055));
-    c.stroke(
-        x + 0.5,
-        y + 0.5,
-        w - 1.,
-        h - 1.,
-        9.,
-        0.9,
-        alpha(ink, 0.39 + hover * 0.24),
-    );
+    c.fill(x,y,w,h,10.,alpha(tint,0.035));
+    if hover>0.01 {c.fill(x,y,w,h,10.,alpha(tint,hover*0.10));}
 }
 
 pub(super) struct Placement {

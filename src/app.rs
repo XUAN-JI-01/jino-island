@@ -79,8 +79,8 @@ fn lyric_leading(row: &Layout) -> f32 {
 
 pub(crate) const HUD_TRACK_X: f32 = 14.0;
 pub(crate) const HUD_TRACK_W: f32 = 98.0;
-pub const BAR_W_MIN: f32 = 44.0; // 极简小条
-pub const BAR_H_MIN: f32 = 4.5;
+pub const BAR_W_MIN: f32 = 52.0; // 极简小条
+pub const BAR_H_MIN: f32 = 7.0;
 pub const FLARE: f32 = 17.6; // 顶部外翻肩宽
 pub const FLARE_H: f32 = 16.0; // 外翻收敛高度
 pub const RAD: f32 = 33.0; // 底部圆角
@@ -104,9 +104,9 @@ pub(crate) const PAGE_SETTINGS_TABS: [usize; PAGE_NAMES.len()] = [1,2,3,5,4,7,11
 // ---------- 动效参数 ----------
 /// 非常驻控件自身的悬停缓冲；常驻胶囊使用用户设置的停留时间。
 const AUXILIARY_HOVER_DELAY: f64 = 0.20;
-const HOVER_SLOP: f32 = 4.0;
+const HOVER_SLOP: f32 = 6.0;
 /// A brush against the screen edge should not uncover the resident capsule.
-const STRIP_CONTACT: f64 = 0.12;
+const STRIP_CONTACT: f64 = 0.075;
 
 #[derive(Clone, Copy)]
 enum StripWake {
@@ -119,8 +119,8 @@ const LEAVE_DELAY: f64 = 0.12;
 const PAGE_EDGE_OVERLAP: f32 = 8.0;
 const SWELL: (f32, f32) = (1.075, 1.13);
 // 展开：欠阻尼，末段约 5% 过冲后回落；高度略软于宽度，像「垂落」下来。
-const OPEN_W: (f32, f32) = (330.0, 0.70);
-const OPEN_H: (f32, f32) = (290.0, 0.74);
+const OPEN_W: (f32, f32) = (426.0, 0.74);
+const OPEN_H: (f32, f32) = (396.0, 0.77);
 // 收起：临界阻尼，约 0.18 s 干净收回，无回弹。
 const CLOSE: (f32, f32) = (620.0, 1.0);
 const SWELL_K: (f32, f32) = (420.0, 0.8);
@@ -162,6 +162,8 @@ pub struct Env {
     /// 窗口移开后也能在原生桌面上识别松手。
     pub primary_down: Option<bool>,
     pub resident_alt_down: bool,
+    pub pass_input: bool,
+    pub quick_open: bool,
     pub idle_seconds: Option<f64>,
     /// 当前会话是否处于锁屏（Win + L、自动锁屏、唤醒后的登录界面）。
     pub screen_locked: bool,
@@ -656,6 +658,9 @@ pub(crate) struct LyricsState {
     /// 新歌的查询在上一条请求结束后执行。
     pub pending: Option<LyricsJob>,
     pub scroll_animation_started: bool,
+    // Disposable overrides for this lyric result. Never seek or change the global delay.
+    pub line_anchor: Option<(f64, f64)>,
+    pub browsing_line: Option<(usize, f64)>,
     pub loading: bool,
     pub error: Option<lyrics::FetchError>,
     pub retry_at: Option<f64>,
@@ -708,6 +713,7 @@ const CENTER_TINT: (f32, f32, f32) = (88.0, 222.0, 140.0);
 
 
 pub struct App {
+    pub(crate) atmosphere:crate::atmosphere::State,
     pub(crate) desk:crate::capsule_desk::Desk,
     pub(crate) dabai:crate::dabai::Runtime,
     #[cfg(windows)]
@@ -852,7 +858,7 @@ pub struct App {
     settings_window:std::sync::Arc<std::sync::Mutex<crate::settings_window::State>>,
     pub displays:Vec<crate::display_layout::Display>,
     pub(crate) browser_at_top:bool,
-    browser_minimal_active:bool,
+    pub(crate) browser_minimal_active:bool,
     // Re-entering the same registered app after using the settings window is a fresh activation.
     avoidance_foreground_changed:bool,
     /// 毛玻璃着色量（平滑过渡，避免背景变化时闪烁）；0 表示尚未初始化。
@@ -1071,6 +1077,7 @@ impl App {
             ly_worker: None,
             show_lyrics: initial_lyrics,
             media_anchor: (String::new(), 0.0, 0.0, false),
+            atmosphere:Default::default(),
             media: NowPlaying::default(),
             music_artwork: None,
             forced_open_until:0.0, settings_open:false, about:Default::default(), settings_window:std::sync::Arc::new(std::sync::Mutex::new(crate::settings_window::State::load())), displays:Vec::new(), browser_at_top:false, browser_minimal_active:false, glass_tint:0.0, liquid_light:false, fluid:Default::default(), fluid_origin:Pos2::ZERO, fluid_art:None, fluid_title:String::new(), screen:None, horizontal_width:WIN_W, settings_focus_requested:false, settings_tab:0, settings_category:0, messenger_statuses:Default::default(), notification_apps:model::NotificationApps::load(), subpage:None, task_dialog:None,
@@ -1261,7 +1268,7 @@ impl App {
 
     fn island_lyrics_active(&self)->bool {
         if self.side() {return false;}
-        self.settings.island_lyrics && self.settings.visible_pages[0] && self.media.is_music() && (self.media.playing || !self.media.status_known())
+        self.settings.island_lyrics && self.settings.visible_pages[0] && self.media.is_music() && (self.media.playing || (!self.active_only() && !self.media.status_known()))
             && !self.browser_minimal_active
     }
     fn lyric_owns_portrait(&self) -> bool {
@@ -1275,15 +1282,27 @@ impl App {
     }
 
     /// 换句、分段和展开高亮共用时间调整；正数延后，负数提前。
-    pub(crate) fn lyric_position(&self)->f32 {(self.media.position-self.settings.lyric_delay_ms as f64/1000.0)as f32}
+    pub(crate) fn lyric_position(&self)->f32 {
+        let position = self.ly.line_anchor.map_or(self.media.position, |(time, _)| time);
+        (position - self.settings.lyric_delay_ms as f64 / 1000.0) as f32
+    }
+
+    pub(crate) fn lyric_fallback(&self) -> Option<crate::smtc::LyricFallback> {
+        self.media.published.and_then(|flags| flags.lyric_fallback)
+    }
+
+    pub(crate) fn waiting_for_lyric_line(&self) -> bool {
+        self.lyric_fallback() == Some(crate::smtc::LyricFallback::AwaitingLine)
+            && self.ly.line_anchor.is_none()
+    }
 
     /// 当前歌曲没有进度采样且备用读取不可用时，岛上显示歌名。
     pub(crate) fn music_lyrics_limited(&self)->bool {
-        self.media.published.is_some() && !self.media.has_timeline()
+        self.media.published.is_some_and(|p| p.lyric_fallback.is_none()) && !self.media.has_timeline()
     }
 
     fn current_island_lyrics(&self) -> Option<(&lyrics::Lyrics, Option<usize>)> {
-        if !self.island_lyrics_active() || self.music_lyrics_limited(){return None;}
+        if !self.island_lyrics_active() || self.music_lyrics_limited() || self.waiting_for_lyric_line(){return None;}
         if !lyric_key_matches(&self.ly.key,&self.media) {return None;}
         let lyrics = self.ly.lyrics.as_ref().filter(|lyrics| lyrics.synced)?;
         Some((lyrics, lyrics.index_at(self.lyric_position())))
@@ -1301,7 +1320,7 @@ impl App {
         use crate::resident_lyric::Line;
         // Some players report playback in discrete ticks. Between reports the lettering
         // keeps moving, while line selection and seeking still use the player's position.
-        let between_reports = if self.media.sampled_at.is_none() {
+        let between_reports = if self.media.sampled_at.is_none() && self.ly.line_anchor.is_none() {
             (self.t - self.media_anchor.2).max(0.0) as f32
         } else { 0.0 };
         if let Some((lyrics, index)) = self.current_island_lyrics() {
@@ -1320,9 +1339,10 @@ impl App {
     }
 
     pub(crate) fn effective_minimal(&self) -> bool {
-        self.dabai.peek.is_none()
+        self.position_drag.is_none() && self.dabai.peek.is_none() && !self.download_link()
             && !matches!(self.strip_wake, Some(StripWake::Restoring | StripWake::Resident))
-            && (self.settings.minimal || self.browser_minimal_active || self.dabai.hidden)
+            && (self.settings.minimal || self.browser_minimal_active || self.dabai.hidden
+                || self.active_only() && !self.settings.pet && !self.pomo.running && !self.media.playing && self.resident_session_title().is_none() && self.transfer_idle())
     }
 
     /// Gate pointer-driven expansion until the resident capsule is visible and
@@ -1356,8 +1376,8 @@ impl App {
         }
         if matches!(self.strip_wake, Some(StripWake::Restoring)) {
             let (w, h) = self.base_size();
-            if (self.w.pos - w).abs() > (w * 0.025).max(1.0)
-                || (self.h.pos - h).abs() > (h * 0.025).max(1.0) {
+            if (self.w.pos - w).abs() > (w * 0.06).max(1.0)
+                || (self.h.pos - h).abs() > (h * 0.06).max(1.0) {
                 ctx.request_repaint();
                 return true;
             }
@@ -1372,6 +1392,7 @@ impl App {
     fn notice_pet_center(&self) -> f32 { (self.pet_space() - 22.).max(0.) }
     fn base_size(&self) -> (f32, f32) {
         if !self.open && self.dabai.peek.is_some(){return crate::desk_ui::MESSAGE_BANNER;}
+        if self.download_banner(){return (210.,BAR_H);}
         if !self.compact_notices()&&!self.open {
             if let Some(a)=&self.notice {let (width,height)=self.notice_size(a);return (width+self.pet_space(),height);}
         }
@@ -1450,9 +1471,9 @@ impl App {
     }
 
     pub(crate) fn expanded_height(&self)->f32 {
-        if self.desk.overflow{return 190.0;}
-        if self.desk.view!=crate::capsule_desk::View::Original{return self.desk.height();}
-        self.page_content_height() + crate::desk_ui::HEADER
+        if self.desk.overflow{return 206.0;}
+        if self.desk.view!=crate::capsule_desk::View::Original{return self.desk.height().max(206.);}
+        self.page_content_height().max(176.) + crate::desk_ui::HEADER
     }
 
     fn page_content_height(&self)->f32 {
@@ -1467,6 +1488,7 @@ impl App {
         let (dt, elapsed) = self.advance_frame(env, win, &ctx);
         let mut cmds = Vec::new();
 
+        self.poll_mcp(env);
         self.tick(env, dt, elapsed, &ctx);
         self.schedule_expression(env);
         self.sync_device(env);
@@ -1509,13 +1531,17 @@ impl App {
             && self.notice.is_none() && self.hud_alpha < 0.01 && self.dabai.peek.is_none()
             && !self.dabai.hidden && !env.fullscreen_hidden && !self.drag_hot && self.position_drag.is_none();
         let sorting = self.handle_resident_sort(&ctx, env, raw_panel.translate(offset), resident_interactive);
-        if !sorting && resident_interactive
+        // Only a press that starts on the strip may acquire it. Preserve short taps and Alt sorting.
+        let strip_grip = !self.open && self.effective_minimal() && self.notice.is_none()
+            && self.notification_bell().is_none() && self.dabai.peek.is_none()
+            && !env.screen_locked && !env.fullscreen_hidden && !self.drag_hot && !env.resident_alt_down;
+        if !sorting && (resident_interactive || strip_grip)
             && ctx.input(|i| i.pointer.button_pressed(primary)) {
             self.resident_press = ctx.input(|i|i.pointer.press_origin())
                 .filter(|p|raw_panel.translate(offset).contains(*p)).zip(env.screen);
         }
         let primary_down = env.primary_down.unwrap_or_else(|| ctx.input(|i| i.pointer.primary_down()));
-        if !primary_down || env.screen_locked || env.fullscreen_hidden {
+        if !primary_down || env.screen_locked || env.fullscreen_hidden || env.cancel_position_drag {
             self.resident_press = None;
         }
         if let Some((start, screen)) = self.resident_press {
@@ -1539,7 +1565,8 @@ impl App {
                 if let Some(m)=self.desk.inbox.iter_mut().find(|m|m.id==id){m.unread=false;}
             }
         }
-        let can_keep_hover = !sorting && !env.fullscreen_hidden && !env.screen_locked && self.position_drag.is_none();
+        let by_key=self.keyboard_open(env,inside);
+        let can_keep_hover = !env.pass_input && !sorting && !env.fullscreen_hidden && !env.screen_locked && self.position_drag.is_none();
         if !can_keep_hover || !self.open && !self.hover_lock {
             self.hover_open_area = None;
         }
@@ -1553,7 +1580,7 @@ impl App {
         let pet_target=(!sorting && !self.open && !self.effective_minimal() && self.settings.pet && self.notice.is_none() && self.dabai.peek.is_none()
             && !env.screen_locked && !env.fullscreen_hidden && self.position_drag.is_none())
             .then(||ctx.read_response(egui::Id::new(("card",true,pet_id)))).flatten().map(|r|r.rect);
-        let over_pet=pet_target.zip(env.cursor).is_some_and(|(r,p)|r.contains(p));
+        let over_pet=!self.download_banner() && pet_target.zip(env.cursor).is_some_and(|(r,p)|r.contains(p));
         if over_pet && self.settings.dabai.home_enabled {
             self.dabai.hover_tab=Some((crate::dabai::Tab::Home,None));
         }
@@ -1607,13 +1634,13 @@ impl App {
         if opening_area_hovered && !page_hover && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.hover_lock = true;
         }
-        let hover_wants_open = can_keep_hover && (self.open || !primary_down)
+        let hover_wants_open = !self.download_link() && can_keep_hover && (self.open || !primary_down)
             && (page_hover || self.open && opening_area_hovered) && !self.hover_lock && (self.dabai.peek.is_none() || self.open)
             && (self.compact_notices() || self.notice.is_none() || self.open);
-        let want = self.hold_open || hover_wants_open || self.open && on_notice || (self.open && self.t<self.forced_open_until) || self.drag_hot || volume_dragging || (self.is_editing() && self.open);
+        let want = by_key || self.hold_open || hover_wants_open || self.open && on_notice || (self.open && self.t<self.forced_open_until) || self.drag_hot || volume_dragging || (self.is_editing() && self.open);
         let was_open = self.open;
         self.idle_edge(&ctx,inside,env.t,self.drag_hot);
-        let grip_press=self.dabai.hidden&&inside&&ctx.input(|i|i.pointer.primary_pressed());
+        let grip_press=self.effective_minimal()&&self.resident_press.is_some()&&inside&&ctx.input(|i|i.pointer.primary_pressed());
         let capsule_click=!sorting && !self.open && inside && !over_music && !over_pet && self.notice.is_none() && self.dabai.peek.is_none()
             && self.position_drag.is_none() && ctx.input(|i|i.pointer.button_clicked(egui::PointerButton::Primary));
         if !inside || !can_keep_hover || self.open || self.drag_hot || !self.settings.dabai.home_enabled {
@@ -1625,8 +1652,8 @@ impl App {
             if anchor.distance_sq(cursor)>36. { self.strip_home_anchor=None; }
             else if self.notice.is_none() && self.dabai.peek.is_none() { self.dabai.hover_tab=Some((crate::dabai::Tab::Home,None)); }
         }
-        let waking = self.wait_for_resident(&ctx, inside && can_keep_hover, grip_press || capsule_click, env.t);
-        let explicit_open = open_home || capsule_click && self.strip_wake.is_none();
+        let waking = self.wait_for_resident(&ctx, (inside || by_key) && can_keep_hover, by_key || grip_press || capsule_click, env.t);
+        let explicit_open = by_key && !waking || !env.pass_input && !self.download_link() && !self.hover_lock && (open_home || capsule_click && self.strip_wake.is_none());
         if explicit_open { self.hover_lock = false; }
         let want = !sorting && (explicit_open || self.resident_press.is_none() && want && (!waking || self.drag_hot || self.hold_open));
         let tracking = !self.open && want && hover_wants_open && !explicit_open && !waking && !self.drag_hot;
@@ -1645,7 +1672,7 @@ impl App {
             f64::from(self.settings.dabai.dwell.clamp(0.1, 2.0))
         } else { AUXILIARY_HOVER_DELAY };
         self.morph(want, inside, env.t, dt, intent, explicit_open);
-        if open_home && self.open {
+        if (open_home || by_key && !was_open && self.settings.dabai.home_enabled) && self.open {
             self.choose_tab(&crate::dabai::Tab::Home);
         }
         if self.position_drag.is_some() && (!bar::animations_enabled() || ctx.style().animation_time<=0.0) {
@@ -1773,11 +1800,19 @@ impl App {
             } else { egui::Shape::Noop };
             crate::material::Layer::reserve(&painter, ui.max_rect(), body, outside_badge, sources, radius, pc, notch, dock, self.music_artwork.as_ref(), fallback)
         });
+        if !env.screen_locked && !env.fullscreen_hidden {
+            if strip_settled {
+                // A fixed dark core under opaque eyes is legible even when the material
+                // samples the opposite side of a light/dark window boundary.
+                painter.rect_filled(panel, panel.width().min(panel.height())*0.5,Color32::from_rgba_unmultiplied(7,10,17,211));
+            }
+            self.paint_atmosphere(&painter,body,radius,env,strip_settled);
+        }
         let mut strip_repaint=std::time::Duration::MAX;
         if strip_settled {
             // The slim handle needs a visible edge even over a matching desktop color.
             let light = env.backdrop.map_or(self.liquid_light, |rgb| glass::rel_luminance(rgb) > 0.20);
-            let rim = if light { Color32::from_black_alpha(145) } else { Color32::from_white_alpha(156) };
+            let rim = if light { Color32::from_gray(41) } else { Color32::from_rgb(170,191,222) };
             let cap = panel.width().min(panel.height()) / 2.;
             if env.fullscreen_hidden {
                 painter.rect_filled(panel, cap, if light { Color32::from_gray(223) } else { Color32::from_gray(65) });
@@ -1789,7 +1824,7 @@ impl App {
                 strip_repaint = std::time::Duration::from_secs(1);
             } else if !timer_shown && !env.fullscreen_hidden {
                 strip_repaint=crate::dabai_face::strip_eyes(&painter,panel,env.cursor,side,self.t,
-                    bar::animations_enabled() && ctx.style().animation_time>0.,rim);
+                    bar::animations_enabled() && ctx.style().animation_time>0.,Color32::WHITE);
             }
         }
         self.seams(&painter, body, flare, flare_h, radius);
@@ -1809,6 +1844,7 @@ impl App {
         face_pointer.face_visible = !env.screen_locked && !env.fullscreen_hidden && (!minimal_pill || self.open);
         let mut base = Card::new(ui, origin, clip);
         if sorting { base.live = false; }
+        self.download_action(&base, panel, &mut cmds);
         base.face_pointer = Some(&face_pointer);
         self.cursor_local = env.cursor.map(|p| base.to_local(p));
 
@@ -1831,7 +1867,7 @@ impl App {
             let face = base.shifted(panel.left()-origin.x, panel.center().y-origin.y-15.5).faded(self.hud_alpha);
             self.pet.dabai_face = self.face_index();
             self.pet.draw(&face, self.notice_pet_center(), self.t, palette);
-        } else if pet_alpha>0.004 && !minimal_pill && self.dabai.peek.is_none()
+        } else if !self.download_banner() && pet_alpha>0.004 && !minimal_pill && self.dabai.peek.is_none()
             && (!self.folding_residents() || self.resident.target.x[bar::PET].is_some())
             && !self.lyric_owns_portrait() {
             let y=(h.min(self.base_size().1)-BAR_H).max(0.0)/2.0;
@@ -2003,7 +2039,8 @@ impl App {
             watch_outside_hover:opening_area_hovered && !inside,
             face_gaze:face_pointer.watch.get(),
             face_blinking:face_pointer.blinking.get(),
-            click_through: minimal_strip && !(self.dabai.hidden && self.settings.dabai.click_only) && !self.open && self.position_drag.is_none(),
+            click_through: minimal_strip && !(self.dabai.hidden && self.settings.dabai.click_only)
+                && !env.cursor.is_some_and(|p|panel.contains(p)) && !self.open && self.position_drag.is_none(),
             source_hits:sources.iter().map(|s|rel(s.bounds)).collect(),
             notice_hit:notice_shape.into_iter().chain(notice_details).chain(messenger_rect).chain(self.shelf_menu_rect).reduce(|a,b|a.union(b)).map(rel),
             top_bar_notice:top_bar_notice.into_iter().chain(notice_details.map(|r|r.intersect(ui.max_rect()))).filter(|r|r.is_positive()).reduce(|a,b|a.union(b)).map(rel),
@@ -2100,7 +2137,7 @@ impl App {
     fn glass_fill(&self)->Color32 {
         let alpha=(self.glass_tint.clamp(0.0,1.0)*255.0).round() as u8;
         match self.effective_skin() {
-            model::Skin::GlassDark=>{let (r,g,b)=glass::GROUND_DARK;Color32::from_rgba_unmultiplied(r,g,b,((0.68 * 0.65 + self.glass_tint.clamp(0.0,1.0) * 0.35)*255.0).round() as u8)}
+            model::Skin::GlassDark=>{let (r,g,b)=glass::GROUND_DARK;Color32::from_rgba_unmultiplied(r,g,b,((self.glass_tint.clamp(0.25,0.95))*255.0).round() as u8)}
             model::Skin::GlassLight=>{let [r,g,b]=glass::LIGHT_GROUND.map(|v|(v*255.0).round() as u8);Color32::from_rgba_unmultiplied(r,g,b,alpha)}
             model::Skin::Cream=>{let [r,g,b]=crate::skin_paint::CREAM.paper;Color32::from_rgb(r,g,b)}
             model::Skin::Classic if !self.settings.settings_theme.dark(self.dabai.colors.dark)=>Color32::from_rgb(246,246,248),
@@ -2276,6 +2313,9 @@ impl App {
         let offset=self.settings.island_offset;
         let original_monitor=crate::display_layout::selected(&self.displays,&self.settings.display_id).map(|d|d.id.clone());
         let point=start-screen.min;
+        self.dabai.hidden=false;
+        self.dabai.last_touch=Some(self.t);
+        self.strip_wake=None;
         self.position_drag=Some(PositionDrag{original_display:self.settings.display_id.clone(),original_monitor,start:point,offset:offset as f32,
             original:(self.dock(),offset),normal_grab:crate::liquid_drag::depth(point,screen.size(),self.dock()),
             original_along:point.dot(crate::liquid_drag::tangent(self.dock()))});

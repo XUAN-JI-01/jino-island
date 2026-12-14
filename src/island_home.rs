@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::dabai_gestures as gestures;
 mod dashboard;
+mod overview;
 mod tile_layout;
 mod placement;
 mod tile_content;
@@ -21,7 +22,9 @@ pub(crate) fn defaults()->Vec<Shortcut>{
 #[derive(Default)]
 pub(crate) struct State{
     page:usize,
-    widgets_page:usize,
+    scroll:f32,
+    pub(crate) storage:Option<(f64,u64,u64)>,
+    disk_pending:Option<std::sync::mpsc::Receiver<(u64,u64)>>,
     resizing:Option<tile_layout::Resize>,
     moving:Option<placement::Move>,
     renaming:Option<PathBuf>,
@@ -39,6 +42,7 @@ impl State {
 
     pub(crate) fn leave_face(&mut self, now: f64) {
         self.moving = None;
+        self.resizing = None;
         self.greeting.enter_or_leave(false, now);
         self.portrait = None;
     }
@@ -127,12 +131,15 @@ impl App {
     }
 
     pub(crate) fn draw_home(&mut self,c:&Card,env:&crate::app::Env,cmds:&mut Vec<Cmd>){
-        let mid=209.5;
-        let has_pager=self.home_dashboard(c,env,cmds);
+        if self.overview_mode() {
+            self.overview(c,env,cmds);
+            return;
+        }
+        self.home_dashboard(c,env,cmds);
+        self.home_layout_switch(c,false);
         let width=self.expanded_width();
+        let mid=209.5;
         let left=mid-width/2.+24.;
-        let line_end=2.*mid-left-if has_pager {59.} else {0.};
-        c.seg((left,141.),(line_end,141.),0.8,Color32::from_white_alpha(60));
         let shortcuts=c.shifted(0.,-6.);
         let c=&shortcuts;
         let count=self.settings.dabai.home_apps.len();

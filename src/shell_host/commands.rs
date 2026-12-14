@@ -185,12 +185,7 @@ impl Shell {
         if !self.app.module_on(app::MUSIC_PAGE) {
             return;
         }
-        let target = volume_player.clone().unwrap_or_else(|| {
-            self.media
-                .lock()
-                .map(|m| m.source.clone())
-                .unwrap_or_default()
-        });
+        let target = volume_player.clone().unwrap_or_else(|| self.app.displayed_music_source().to_owned());
         let submitted = self
             .media_backend(ctx)
             .ok_or(())
@@ -199,10 +194,14 @@ impl Shell {
             (Ok(Some(wait)), Some(source)) => self.music_volume_rx = Some((source, wait)),
             (Ok(Some(wait)), None) => {
                 self.seek_rx = Some((
-                    daozai::tr!(
-                        "播放器未接受本次进度调整，可在播放器里重试",
-                        "The player did not accept the seek request. Try it in the player."
-                    ),
+                    if matches!(command, smtc::Transport::Seek(_)) {
+                        daozai::tr!(
+                            "播放器未接受本次进度调整，可在播放器里重试",
+                            "The player did not accept the seek request. Try it in the player."
+                        )
+                    } else {
+                        daozai::tr!("请在网易云音乐的系统设置中开启 SMTC", "Enable SMTC in CloudMusic system settings")
+                    },
                     wait,
                 ))
             }

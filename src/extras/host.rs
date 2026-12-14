@@ -223,8 +223,7 @@ impl App {
                 2 => self.focus_preferences(ui),
                 3 => self.health_preferences(ui),
                 4 => self.task_preferences(ui),
-                6 => self.messaging_preferences(ui),
-                7 => self.mail_preferences(ui),
+                6 | 7 => self.messaging_preferences(ui),
                 8 => self.calendar_preferences(ui),
                 11 => {
                     let on = self.settings_feature_header(

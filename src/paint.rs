@@ -3,10 +3,12 @@
 //! `Card` 把「面板局部逻辑点」映射到屏幕，并自带裁剪、整体透明度与可交互开关：
 //! 切页时旧页用 `live = false` 的画布绘制，只画不响应点击，也不会和新页抢 id。
 
-use crate::theme::{self, font, W};
+use crate::theme::{self, W};
 use eframe::egui::{self, Color32, FontId, Id, Pos2, Rect, Response, Sense, Stroke, Vec2};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 mod rolling;
+mod typography;
+pub(crate) use typography::align_ink;
 pub(crate) use rolling::progress as digit_roll_progress;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -30,17 +32,39 @@ pub struct Card<'a> {
 }
 
 pub(crate) fn status_text(ordered: &str, size: f32, ink: Color32) -> egui::text::LayoutJob {
+    island_text(ordered,size,ink,W::Semibold)
+}
+fn digit_family(weight:W)->&'static str {
+    if matches!(weight,W::Bold) {"jino-digits-bold"} else {"jino-digits"}
+}
+pub(crate) fn island_text(ordered:&str,size:f32,ink:Color32,weight:W)->egui::text::LayoutJob {
     use egui::{text::LayoutJob, FontFamily, TextFormat};
-    let numeric=|ch:char| ch.is_ascii_digit() || matches!(ch, ':' | '%' | '.');
+    let bytes=ordered.as_bytes();
+    let ascii_code=ordered.is_ascii() && bytes.iter().any(u8::is_ascii_digit) && !bytes.iter().any(u8::is_ascii_whitespace);
+    let numeric=|i:usize,ch:char|{
+        if ascii_code || ch.is_ascii_digit(){return true;}
+        let before=i>0 && bytes[i-1].is_ascii_digit();
+        let after=bytes.get(i+1).is_some_and(u8::is_ascii_digit);
+        match ch{
+            ':'|'.'|','|'/' => before && after,
+            '%'=>before,
+            '-'|'+' => after && (i==0 || !bytes[i-1].is_ascii_alphabetic()),
+            _=>false,
+        }
+    };
     let mut job=LayoutJob::default();
     let mut chars=ordered.char_indices().peekable();
     while let Some((start,first))=chars.next() {
-        let digits=numeric(first);
-        while chars.peek().is_some_and(|(_,ch)|numeric(*ch)==digits){chars.next();}
+        let digits=numeric(start,first);
+        while chars.peek().is_some_and(|(i,ch)|numeric(*i,*ch)==digits){chars.next();}
         let end=chars.peek().map_or(ordered.len(),|(end,_)|*end);
-        let family=if digits {"jino-digits"} else {"jino-han"};
+        let family=if digits {digit_family(weight)} else {match weight {
+            W::Regular=>"jino-han-regular",W::Semibold=>"jino-han",W::Bold=>"jino-han-bold"
+        }};
         let font=FontId::new(size, FontFamily::Name(family.into()));
-        job.append(&ordered[start..end],0.,TextFormat::simple(font,ink));
+        let mut style=TextFormat::simple(font,ink);
+        style.valign=egui::Align::Center;
+        job.append(&ordered[start..end],0.,style);
     }
     job
 }
@@ -130,10 +154,12 @@ impl<'a> Card<'a> {
     ) -> std::sync::Arc<egui::Galley> {
         let ordered = crate::rtl_text::display(text);
         if self.status_type {
-            return self.painter.layout_job(status_text(&ordered, size*self.s, ink));
+            return align_ink(self.painter.layout_job(status_text(&ordered, size*self.s, ink)));
         }
-        self.painter
-            .layout_no_wrap(ordered.into_owned(), self.font(size, weight), ink)
+        if ordered.as_bytes().iter().any(u8::is_ascii_digit) {
+            return align_ink(self.painter.layout_job(island_text(&ordered,size*self.s,ink,weight)));
+        }
+        align_ink(self.painter.layout_no_wrap(ordered.into_owned(), self.font(size, weight), ink))
     }
     pub fn text_w(&self, text: &str, size: f32, weight: W) -> f32 {
         let run = self.galley(text, size, weight, Color32::WHITE);
@@ -158,21 +184,8 @@ impl<'a> Card<'a> {
         self.paint_readout(anchored, galley, ink);
         width / self.s
     }
-    /// Center the visible ink of each font run on one optical axis. Keep digits
-    /// with their punctuation so a decimal point stays on its numeric baseline.
     pub(crate) fn centered_status_line(&self,x:f32,y:f32,text:&str,size:f32,ink:Color32){
-        let job=status_text(text,size*self.s,ink);
-        if job.sections.len()<=1 {self.centered_text(x,y,text,size,W::Semibold,ink,H::Center);return;}
-        let runs:Vec<_>=job.sections.iter().map(|s|self.galley(&text[s.byte_range.clone()],size,W::Semibold,ink)).collect();
-        let mut left=x-runs.iter().map(|g|g.size().x).sum::<f32>()/(2.*self.s);
-        for (section,run) in job.sections.iter().zip(runs){
-            let word=&text[section.byte_range.clone()];
-            let sample=if word.chars().all(|ch|ch.is_ascii_digit() || ":.%".contains(ch)) {"88"}
-                else if word.chars().any(|ch|!ch.is_ascii()) {"中"}else{"G"};
-            let offset=self.galley(sample,size,W::Semibold,ink).mesh_bounds.center().y;
-            let w=self.aligned(left,y,run,offset,ink,H::Left);
-            left+=w;
-        }
+        self.centered_text(x,y,text,size,W::Semibold,ink,H::Center);
     }
     pub fn centered_text(
         &self,
@@ -288,7 +301,7 @@ impl<'a> Card<'a> {
     fn tabular_galley(
         &self, text: &str, size: f32, weight: W, color: Color32, max_width: f32,
     ) -> std::sync::Arc<egui::Galley> {
-        let id = self.font(size, weight);
+        let id = FontId::new(size*self.s,egui::FontFamily::Name(digit_family(weight).into()));
         self.ui.fonts(|fonts| {
             let widths = std::array::from_fn::<_, 10, _>(|n| {
                 fonts.glyph_width(&id, (b'0' + n as u8) as char)
@@ -499,18 +512,31 @@ impl<'a> Card<'a> {
             Sense::click_and_drag(),
         )
     }
+    fn spring_value(&self,key:Id,target:f32,initial:f32,k:f32,damping:f32)->f32 {
+        let ctx=self.ui.ctx();
+        if !self.live || ctx.style().animation_time<=0. || !crate::bar_layout::animations_enabled(){return target}
+        let now=ctx.input(|i|i.time);
+        let (x,active)=ctx.data_mut(|data| {
+            let (s,at)=data.get_temp_mut_or_insert_with(key,||(crate::anim::Spring::new(initial,k,damping),now-0.016));
+            if now-*at>0.5 {s.snap(initial);}
+            s.target=target;
+            s.step((now-*at) as f32);
+            *at=now;
+            if s.settled(1.) {s.snap(target);}
+            (s.pos,s.pos!=target||s.vel!=0.)
+        });
+        if active{ctx.request_repaint();}
+        x
+    }
+    pub(crate) fn scroll_position(&self,key:impl std::hash::Hash,target:f32)->f32 {
+        self.spring_value(self.ui.id().with(("jino-scroll",key)),target,target,775.,0.86)
+    }
+    pub(crate) fn scroll_lead(&self,key:&'static str,first:usize,row:f32)->f32{
+        (first as f32-self.scroll_position(key,first as f32)).clamp(-0.32,0.32)*row
+    }
     pub fn hover_t(&self, response: &Response) -> (f32, f32) {
-        let blend = |id, active, duration| {
-            self.ui.ctx().animate_bool_with_time(
-                response.id.with(id),
-                self.live && active,
-                duration,
-            )
-        };
-        (
-            blend("h", response.hovered(), 0.14),
-            blend("p", response.is_pointer_button_down_on(), 0.07),
-        )
+        let blend=|id:&str,on:bool,k:f32|self.spring_value(response.id.with(id),f32::from(self.live&&on),0.,k,0.74).clamp(0.,1.04);
+        (blend("hover-spring",response.hovered(),760.),blend("press-spring",response.is_pointer_button_down_on(),1650.))
     }
     #[cfg(all(windows, feature = "sdk-material"))]
     pub(crate) fn material_circle_with_role(
@@ -730,7 +756,7 @@ pub(crate) const RESIDENT_RING_SIZE: f32 = 24.0;
 /// Reserve the widest decimal digit in the active font. Different fallbacks and
 /// Windows scale factors can otherwise resize the capsule as a readout updates.
 pub(crate) fn numeric_width(ctx: &egui::Context, text: &str, size: f32, weight: W) -> f32 {
-    let id = font(size, weight);
+    let id = FontId::new(size,egui::FontFamily::Name(digit_family(weight).into()));
     ctx.fonts(|fonts| {
         let digit = ('0'..='9')
             .map(|ch| fonts.glyph_width(&id, ch))
@@ -823,5 +849,19 @@ pub(crate) fn instrument_arc(c:&Card,center:(f32,f32),radius:f32,width:f32,
         c.arc(x,y,radius,angle,angle+span,width,track);
         let filled=(progress.clamp(0.,1.)*steps as f32-i as f32).clamp(0.,1.);
         if filled>0. { c.arc(x,y,radius,angle,angle+filled*span,width,ink); }
+    }
+}
+
+#[test]
+fn island_122_body_and_numeric_punctuation(){
+    for (text,pieces) in [
+        ("作曲 : 刘葛吾",vec!["作曲 : 刘葛吾"]),
+        ("조건 (LOVE OPTIONS)",vec!["조건 (LOVE OPTIONS)"]),
+        ("开始 09:41 · 已用 26.5%",vec!["开始 ","09:41"," · 已用 ","26.5%"]),
+        ("歌手：林 / 2026",vec!["歌手：林 / ","2026"]),
+        ("XS98T",vec!["XS98T"])
+    ]{
+        let job=status_text(text,12.,Color32::WHITE);
+        assert_eq!(job.sections.iter().map(|s|&text[s.byte_range.clone()]).collect::<Vec<_>>(),pieces);
     }
 }

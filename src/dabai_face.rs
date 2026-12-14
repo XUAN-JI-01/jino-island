@@ -36,16 +36,17 @@ pub(crate) fn strip_eyes(painter:&Painter, panel:Rect, cursor:Option<Pos2>, side
         .unwrap_or_else(|| if motion {idle_glance(time)} else {Vec2::ZERO});
     let eyes=CellPose::new(0,target,[lid(0.),lid(0.025)],0.,0.);
     let lights=Lights::new(0,motion.then_some(time));
-    let pitch=(short*0.96/5.).min(major/15.);
+    let pitch=((short-1.95).max(short*0.69)/5.).min(major/15.);
     let mut mesh=Mesh::default();
     for y in 2..=6 {
         for x in 0..15 {
             let pixel=lights.pixel(&eyes,x,y,false);
             if pixel.a()==0 {continue;}
             let (along,across)=((x as f32-7.)*pitch,(y as f32-4.)*pitch);
+            let along=along*1.32;
             let offset=if side {vec2(across,along)} else {vec2(along,across)};
-            mesh.add_colored_rect(Rect::from_center_size(panel.center()+offset,Vec2::splat(0.9*pitch)),
-                ink.gamma_multiply(f32::from(pixel.a())/255.));
+            mesh.add_colored_rect(Rect::from_center_size(panel.center()+offset,if side{vec2(0.97*pitch,1.28*pitch)}else{vec2(1.28*pitch,0.97*pitch)}),
+                ink);
         }
     }
     painter.add(Shape::mesh(mesh));

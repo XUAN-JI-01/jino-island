@@ -14,7 +14,7 @@ use std::{
 mod counters;
 mod cpu_temperature;
 mod gpu;
-mod system_stats;
+pub(super) mod system_stats;
 #[cfg(test)]
 use ::windows::Win32::Foundation::LUID;
 use counters::{program_label, Processes, RawTask, SystemCounters};

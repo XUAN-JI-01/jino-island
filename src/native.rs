@@ -21,6 +21,7 @@ mod outline;
 mod placement;
 mod crop_window;
 mod backplate;
+mod access;
 mod setup;
 mod timings;
 use timings::Phase;

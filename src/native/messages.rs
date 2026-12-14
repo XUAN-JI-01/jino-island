@@ -71,6 +71,12 @@ pub(super) unsafe extern "system" fn subclass(
     _: usize,
 ) -> LRESULT {
     let fallback = || DefSubclassProc(hwnd, kind, w, l);
+    if kind==WM_HOTKEY && w.0==access::ID {
+        access::TRIGGER.set(true);
+        redraw_root();
+        return LRESULT(0);
+    }
+    if kind==WM_NCDESTROY {access::release(hwnd);}
     if kind == WM_POWERBROADCAST && w.0 == PBT_APMRESUMEAUTOMATIC as usize {
         crate::input::actions::resume();
     }
@@ -104,6 +110,7 @@ pub(super) unsafe extern "system" fn subclass(
         {
             LRESULT(MA_NOACTIVATE as isize)
         }
+        WM_NCHITTEST if access::pass() => LRESULT(HTTRANSPARENT as isize),
         WM_NCHITTEST => {
             let mut rect = RECT::default();
             if GetWindowRect(hwnd, &mut rect).is_err() {

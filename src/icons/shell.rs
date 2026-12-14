@@ -169,13 +169,17 @@ pub(super) fn file_icon(path: &Path, folder: bool) -> Option<ColorImage> {
         let (w, h, p) = thumbnail(path, 96, flags)?;
         preview_image(w, h, p)
     };
+    // Windows may decorate shell thumbnails with a white picture frame.
+    // Launchers should request their native alpha icon, including .lnk targets.
+    let launcher = path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext|
+        ["exe", "lnk", "url", "ico", "appref-ms"].iter().any(|suffix| ext.eq_ignore_ascii_case(suffix)));
     system_alias(path)
         .and_then(|p| image(p, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK))
         .or_else(|| {
             image(
                 path,
-                if folder {
-                    SIIGBF_ICONONLY
+                if folder || launcher {
+                    SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK
                 } else {
                     SIIGBF_RESIZETOFIT | SIIGBF_BIGGERSIZEOK
                 },

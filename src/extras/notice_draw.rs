@@ -128,6 +128,27 @@ fn meter(c: &Card, icon: &str, progress: Option<f32>, start: f32, arc: Color32, 
     symbol(c,icon,HUD_W-18.,BAR_H/2.,10.,glyph);
 }
 
+pub(super) fn small_meter(c:&Card,item:&Alert){
+    let top=-std::f32::consts::FRAC_PI_2;
+    let level=percentage(&item.body);
+    match item.hud(){
+        Some(SystemHud::Peripheral)=>{
+            if item.title.starts_with("打印") || item.title=="正在打印" {
+                let (key,ratio,ink)=match item.title.as_str() {
+                    "正在打印"=>("printer",level.map(|v|v as f32/100.),theme::BLUE),
+                    "打印完成"=>("printer",Some(1.),theme::GREEN),
+                    _=>("circle-x",None,Color32::from_rgb(255,84,84)),
+                };
+                meter(c,key,ratio,top,ink,ink);
+            }else{super::signals::notice_icon(c,HUD_W-18.,BAR_H/2.,item);}
+        }
+        Some(SystemHud::Volume)=>meter(c,if level==Some(0){"volume-x"}else{"volume-2"},level.map(|v|v as f32/100.),top,theme::WHITE,theme::WHITE),
+        Some(SystemHud::PowerConnected)=>battery_meter(c,"zap",level,theme::GREEN),
+        Some(SystemHud::FullPower)=>battery_meter(c,"circle-check",Some(100),theme::GREEN),
+        _=>battery_meter(c,"battery-low",level,theme::GREEN),
+    }
+}
+
 fn battery_meter(c:&Card, icon:&str, percent:Option<u8>, color:Color32){
     meter(c,icon,percent.map(|p|f32::from(p.min(100))/100.),-std::f32::consts::FRAC_PI_2,color,theme::WHITE);
 }
@@ -410,26 +431,14 @@ impl App {
             SystemHud::Bluetooth => bluetooth_hud(c,item,self.t,self),
             SystemHud::InputLanguage | SystemHud::CapsLock | SystemHud::NumLock => {
                 caption(c,if hud==SystemHud::InputLanguage {crate::tr!("输入语言","Language")} else {item.display_title()},theme::WHITE,34.);
-                let on=item.body=="已开启";
-                if hud==SystemHud::CapsLock {
-                    symbol(c,"arrow-big-up",x,y,18.,if on {theme::GREEN}else{theme::GRAY});
-                } else {
-                    let label=if hud==SystemHud::NumLock {"1"}else{match item.body.as_str(){
-                        "中文"=>crate::tr!("中","ZH"),"英语"=>crate::tr!("英","EN"),"日语"=>crate::tr!("日","JA"),
-                        "韩语"=>crate::tr!("韩","KO"), _=>item.body.as_str(),
-                    }};
-                    let ink=if on {theme::GREEN}else{theme::GRAY};
-                    c.stroke(x-9.,y-8.,18.,16.,3.,1.,ink);
-                    fitted(c,x,y,16.,label,10.,W::Semibold,ink,H::Center);
-                }
+                super::signals::key_state(c,x,y,hud,item);
             }
             SystemHud::Network => {
                 let (name,raw)=item.body.split_once(" · ").unwrap_or(("网络",&item.body));
                 let on=raw.ends_with("已连接");
                 let label=format!("{} {}",network_hud_text(name), network_hud_text(raw).trim_start_matches("网络"));
                 caption(c,&label,if on{theme::GREEN}else{theme::WHITE},36.);
-                let key=if name=="以太网" {"ethernet-port"}else if on{"wifi"}else{"wifi-off"};
-                symbol(c,key,x,y,18.,if on{theme::GREEN}else{red});
+                super::signals::network_state(c,x,y,item);
             }
             SystemHud::Music => {
                 if self.media.title.trim().is_empty() {
@@ -517,6 +526,12 @@ impl App {
                 match kind {HealthReminder::Water=>self.drink_water(),HealthReminder::Sit=>self.stood_up()}
             }
             text
+        }else if item.title=="天气预警"{
+            let name=item.body.lines().next().unwrap_or("天气预警");
+            let color=crate::weather_ui::hazards::color(name);
+            c.fill(HUD_W-32.,6.,24.,18.,8.,color);
+            c.centered_text(HUD_W-20.,15.,"!",14.,W::Bold,Color32::BLACK,H::Center);
+            name
         }else if item.title=="电量偏低"{
             battery_meter(c,"battery-low",percentage(&item.body),Color32::from_rgb(255,84,84));
             item.display_title()
@@ -526,7 +541,7 @@ impl App {
         };
         let width=HUD_W-trailing-6.;
         let overflow=(c.text_w(label,12.,W::Semibold)-width).max(0.);
-        if item.meeting.is_some() && overflow>0. {
+        if (item.meeting.is_some()||item.title=="天气预警") && overflow>0. {
             let offset=((self.t-item.at-1.2).max(0.) as f32*24.).min(overflow);
             c.clipped(3.,0.,width,BAR_H).centered_text(3.-offset,y,label,12.,W::Semibold,theme::WHITE,H::Left);
         }else{caption(c,label,theme::WHITE,trailing);}
@@ -599,6 +614,7 @@ impl App {
     }
     fn open_reminder_page(&mut self,item:&Alert){
         self.dismiss_banner();
+        if item.title=="天气预警" {self.atmosphere.tour=None;self.show_page(crate::app::WEATHER_PAGE);return;}
         if item.page >= 6 {
             self.settings_tab = 6;
             self.open_settings();

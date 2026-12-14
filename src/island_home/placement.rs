@@ -14,7 +14,7 @@ pub(super) struct Move {
     offset: Vec2,
     target: Pos2,
     width: f32,
-    edge: Option<(i8, f64)>,
+    visible: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -36,22 +36,24 @@ fn snap(point: Pos2, size: Vec2, width: f32, neighbours: &[Slot], page: usize, i
         choices
             .iter()
             .copied()
-            .filter(|stop| (current - stop).abs() <= 4.)
+            .filter(|stop| (current - stop).abs() <= 6.)
             .min_by(|a, b| (current - a).abs().total_cmp(&(current - b).abs()))
             .unwrap_or(current)
     };
-    let mut xs = vec![0., width - size.x];
-    let mut ys = vec![0., HEIGHT - size.y];
+    let mut xs = vec![0., width - size.x, (width - size.x) * 0.5];
+    let mut ys = vec![0., HEIGHT - size.y, (HEIGHT - size.y) * 0.5];
     for s in neighbours.iter().filter(|s| s.id != id && s.page == page) {
         let r = s.rect;
         xs.extend([
             r.left(),
+            r.center().x - size.x * 0.5,
             r.right() - size.x,
             r.right() + GAP,
             r.left() - GAP - size.x,
         ]);
         ys.extend([
             r.top(),
+            r.center().y - size.y * 0.5,
             r.bottom() - size.y,
             r.bottom() + GAP,
             r.top() - GAP - size.y,
@@ -136,8 +138,8 @@ impl Layout {
         let count = slots.len();
         for s in &mut slots {
             let mut pos = s.rect.min;
-            if let Some(&[page, x, y]) = saved.get(&s.id) {
-                s.page = usize::from(page).min(count - 1);
+            s.page = 0;
+            if let Some(&[_, x, y]) = saved.get(&s.id) {
                 pos = egui::pos2(f32::from(x), f32::from(y));
             }
             if let Some(m) = moving.filter(|m| m.id == s.id) {
@@ -187,8 +189,11 @@ impl Layout {
 
 impl App {
     pub(crate) fn preferred_home_width(&self) -> f32 {
+        if self.overview_mode() {
+            return crate::app::PW;
+        }
         if let Some(drag) = &self.dabai.home.moving {
-            return drag.width;
+            return drag.visible;
         }
         let auto = self.automatic_tile_layout(f32::INFINITY);
         let mut width = auto.width;
@@ -218,14 +223,95 @@ impl App {
                     super::tile_layout::limit(CLOCK, egui::vec2(f32::from(w), f32::from(h)));
                 layout.clock.x = layout.clock.x.min(board);
             }
+            let packed;
+            let positions = if state.moving.is_some() && saved.values().any(|v| v[0] != 0) {
+                packed = BTreeMap::new();
+                &packed
+            } else {
+                saved
+            };
             layout.arrange(
                 board,
-                saved,
+                positions,
                 state.moving.as_ref(),
                 state.resizing.as_ref().map(|r| r.id),
             );
         }
         layout
+    }
+
+    pub(crate) fn home_canvas(&self, view: f32) -> (Layout, f32) {
+        let auto = self.automatic_tile_layout(f32::INFINITY);
+        let mut width = self
+            .dabai
+            .home
+            .moving
+            .as_ref()
+            .map_or(view.max(auto.width), |m| m.width);
+        let mut layout = self.home_tile_layout(width);
+        if layout.pages > 1
+            && self.dabai.home.moving.is_none()
+            && self.dabai.home.resizing.is_none()
+        {
+            // A legacy multi-page arrangement can strand the clock in a column of its own.
+            // Pack all tiles on the same row without rewriting saved positions.
+            layout = auto;
+        }
+        if layout.pages > 1 {
+            // One pass with sufficient spare room even when a saved clock is in the middle.
+            width +=
+                layout.tiles.iter().map(|t| t.size.x + GAP).sum::<f32>() + layout.clock.x + GAP;
+            layout = self.home_tile_layout(width);
+        }
+        let extent = layout
+            .slots(0)
+            .iter()
+            .map(|s| s.rect.right() + 40.)
+            .fold(view, f32::max);
+        (layout, extent)
+    }
+
+    pub(super) fn move_guides(&self, c: &Card, left: f32, top: f32, layout: &Layout) {
+        let Some(m) = &self.dabai.home.moving else {
+            return;
+        };
+        let Some(r) = layout.tile_rect(m.id) else {
+            return;
+        };
+        let ink = egui::Color32::from_rgb(67, 222, 231);
+        for s in layout.slots(0).iter().filter(|s| s.id != m.id) {
+            let other = s.rect;
+            for (x, x2) in [
+                (r.left(), other.left()),
+                (r.right(), other.right()),
+                (r.center().x, other.center().x),
+            ] {
+                if (x - x2).abs() < 0.55 {
+                    c.seg(
+                        (left + x, top + r.top().min(other.top())),
+                        (left + x, top + r.bottom().max(other.bottom())),
+                        0.85,
+                        ink,
+                    );
+                    break;
+                }
+            }
+            for (y, y2) in [
+                (r.top(), other.top()),
+                (r.bottom(), other.bottom()),
+                (r.center().y, other.center().y),
+            ] {
+                if (y - y2).abs() < 0.55 {
+                    c.seg(
+                        (left + r.left().min(other.left()), top + y),
+                        (left + r.right().max(other.right()), top + y),
+                        0.85,
+                        ink,
+                    );
+                    break;
+                }
+            }
+        }
     }
 
     pub(super) fn move_home_tile(
@@ -261,7 +347,7 @@ impl App {
                     offset: c.to_local(start) - origin - rect.min,
                     target: rect.min,
                     width,
-                    edge: None,
+                    visible: self.expanded_width(),
                 });
             }
         }
@@ -275,27 +361,6 @@ impl App {
         if let Some(p) = pointer.1 {
             let board = width - 40.;
             let local = c.to_local(p) - origin;
-            let side = if local.x < 9. {
-                -1
-            } else if local.x > board - 9. {
-                1
-            } else {
-                0
-            };
-            let can_turn = side < 0 && drag.page > 0 || side > 0 && drag.page + 1 < layout.pages;
-            if can_turn {
-                let (old, since) = drag.edge.get_or_insert((side, self.t));
-                if *old != side {
-                    *old = side;
-                    *since = self.t;
-                }
-                if self.t - *since > 0.52 {
-                    drag.page = (drag.page as isize + side as isize) as usize;
-                    *since = self.t;
-                }
-            } else {
-                drag.edge = None;
-            }
             drag.target = snap(
                 local - drag.offset,
                 rect.size(),
@@ -304,12 +369,11 @@ impl App {
                 drag.page,
                 id,
             );
-            self.dabai.home.widgets_page = drag.page;
         }
         self.forced_open_until = self.forced_open_until.max(self.t + 0.5);
         c.ui.ctx().request_repaint();
         if hit.drag_stopped() || !pointer.2 {
-            let after = self.home_tile_layout(width);
+            let (after, _) = self.home_canvas(width);
             for s in after.slots(page) {
                 self.settings.dabai.home_tile_positions.insert(
                     s.id,

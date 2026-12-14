@@ -106,6 +106,7 @@ impl App {
                 ui.weak("在工具中运行一次任务即可验证接入。");
             });
         }
+        self.mcp_settings(ui);
         settings_label(ui,"会话来源");
         settings_card(ui,|ui|{
             ui.add_enabled_ui(self.settings.dabai.agent,|ui|{
@@ -168,7 +169,7 @@ impl App {
                 ui.label("悬停展开延迟");
                 ui.add(egui::Slider::new(&mut self.settings.dabai.dwell,0.1..=2.0).fixed_decimals(2).suffix(" 秒"));
             });
-            settings_hint(ui,crate::tr!("鼠标停稳后展开灵动卡片。按住灵动胶囊即可拖动。","Hold the capsule to drag. Keep the pointer still to open the card."));
+            settings_hint(ui,crate::tr!("停稳后展开卡片。按住灵动条或胶囊拖动即可移动小岛，松开后保存。","Drag the strip or capsule to move the island. Hover to open the card."));
         });
         self.idle_fold_settings(ui);
         settings_label(ui,"贴边隐藏");

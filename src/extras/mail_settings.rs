@@ -1,4 +1,4 @@
-use super::account_forms::{input, mail_tabs, modal, status};
+use super::account_forms::{input, modal, status};
 use super::{
     egui, mail_connection_choice, setting_choices, setting_row, settings_advanced, settings_card,
     settings_control_row, settings_hint, settings_label, App, Cmd,
@@ -12,7 +12,6 @@ enum Action {
 }
 impl App {
     pub(super) fn mail_preferences(&mut self, ui: &mut Ui) {
-        mail_tabs(ui, &mut self.settings_tab);
         let active = self.settings_feature_header(
             ui,
             MAIL_PAGE,

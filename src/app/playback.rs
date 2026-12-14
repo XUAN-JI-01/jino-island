@@ -15,6 +15,11 @@ fn copy_text(to: &mut String, from: &String) {
 }
 
 impl App {
+    /// Keep transport commands on the player shown when the user clicked.
+    pub fn displayed_music_source(&self) -> &str {
+        &self.media.source
+    }
+
     pub(super) fn update_media(&mut self, env: &Env, ctx: &egui::Context) {
         let sample = &env.media;
         if !self.module_on(MUSIC_PAGE) || !sample.is_music() {
@@ -43,6 +48,18 @@ impl App {
             }
         }
         if different_player || different_id { self.ly = LyricsState::default(); }
+        if sample.published.is_none_or(|p| p.lyric_fallback.is_none())
+            || !lyric_key_matches(&self.ly.key, sample)
+        {
+            self.ly.line_anchor = None;
+            self.ly.browsing_line = None;
+        } else if let Some((seconds, at)) = &mut self.ly.line_anchor {
+            if sample.playing && self.media.playing {
+                let rate = sample.playback_rate();
+                *seconds += (self.t - *at).max(0.) * if rate.is_finite() && rate > 0. { rate } else { 1. };
+            }
+            *at = self.t;
+        }
         if different_player || sample.volume.is_none() { self.music_volume_open = false; }
         if different_player || sample.volume.is_none() || self.t >= self.music_volume_quiet_until {
             self.music_volume_ui = sample.volume;

@@ -44,6 +44,7 @@ impl App {
         let events = self.agenda_entries(today);
         let maximum = events.len().saturating_sub(AGENDA_ROWS);
         let start = self.calendar.agenda_first.min(maximum);
+        let shift=c.scroll_lead("agenda",start,12.);
         let mut choose = None;
         let mut prior = None;
         if events.is_empty() {
@@ -60,7 +61,7 @@ impl App {
             c.centered_text(206., 119., text, 12., W::Regular, theme::GRAY, H::Center);
         }
         for (i, (date, entry)) in events.iter().skip(start).take(AGENDA_ROWS).enumerate() {
-            let y = AGENDA_TOP + AGENDA_ROW_H * i as f32;
+            let y = AGENDA_TOP + AGENDA_ROW_H * i as f32+shift;
             let center = y + AGENDA_ROW_H * 0.5;
             let head = prior.replace(*date) != Some(*date);
             let item = entry.event;

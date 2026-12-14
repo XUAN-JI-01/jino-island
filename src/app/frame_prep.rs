@@ -18,7 +18,9 @@ impl App {
         }
         self.quota_tick();
         self.weather_tick();
+        self.warning_tick(env);
         self.refresh_tint(env);
+        self.advance_atmosphere(ctx, env);
         self.advance_avoidance(env, ctx);
         if !self.started {
             (self.last_input, self.last_reminder, self.sit_start) = (env.t, env.t, env.t);
@@ -98,7 +100,7 @@ impl App {
 
     pub(super) fn performance_sampling(&mut self, ctx: &egui::Context, env: &Env, resident: bool) {
         let page = self.open && self.desk.view == crate::capsule_desk::View::Original && self.page == PERFORMANCE_PAGE;
-        let home = self.open && self.desk.view == crate::capsule_desk::View::Home && self.settings.dabai.home_widgets.contains(&PERFORMANCE_PAGE);
+        let home = self.open && self.desk.view == crate::capsule_desk::View::Home && (self.overview_mode() || self.settings.dabai.home_widgets.contains(&PERFORMANCE_PAGE));
         let pill = !self.open && resident && self.notice.is_none();
         let available = !env.screen_locked && !env.fullscreen_hidden;
         let details = available && page && self.performance_view() != crate::performance::View::Overview;
@@ -121,7 +123,7 @@ impl App {
 
     pub(super) fn prepare_idle_fold(&mut self, ctx: &egui::Context, win: Rect, env: &Env) {
         let prefs = &self.settings.dabai.idle_fold;
-        if !prefs.enabled {
+        if self.active_only() || !prefs.enabled {
             self.dabai.idle_fold = Default::default();
             return;
         }
@@ -145,12 +147,18 @@ impl App {
     pub(super) fn plan_resident_row(&mut self, ctx: &egui::Context, env: &Env) -> Option<ResidentDay> {
         self.resident_power = (env.battery, env.charging);
         let bell = !self.compact_notices() && self.notification_bell().is_some();
-        let mut row = Layout::new(self.settings.show_battery && env.battery.is_some(), self.bar_quota_count(),
-            !bell && self.media.is_music(), self.pomo.running, bell, self.pet_enabled(), self.weather_pill().is_some());
-        let metrics = self.performance_on_bar();
+        let simple = self.active_only();
+        let mut row = Layout::new(!simple && self.settings.show_battery && env.battery.is_some(),
+            if simple {0} else {self.bar_quota_count()}, !bell && self.media.is_music() && (!simple || self.media.playing),
+            self.pomo.running, bell, self.pet_enabled(), !simple && self.weather_pill().is_some());
+        let metrics = !simple && self.performance_on_bar();
         self.performance_sampling(ctx, env, metrics);
         self.tick_shift_scenes(ctx, env.screen_locked);
         self.tick_payroll(ctx);
+        let day = if simple {
+            row.hide_clock();
+            None
+        } else {
         if self.payroll_pinned() { row.append_slot(bar::PAYROLL, self.payroll_pin_width(ctx)); }
         if metrics {
             row.add_performance(self.settings.performance_bar.width(self.settings.performance_visible_metrics(), &self.settings.performance_metric_order));
@@ -165,6 +173,9 @@ impl App {
                 if let Some((_, width)) = entry { row.append_slot(slot, width); }
             }
         }
+        day
+        };
+        let allowance = self.resident_limit() - 12.;
         if let Some(title) = self.resident_session_title().filter(|_| !self.settings.minimal && self.notice.is_none()) {
             let width = ctx.fonts(|f| f.layout_no_wrap(title.into(), theme::font(11., W::Semibold), theme::WHITE).size().x.min(112.) + 22.);
             if row.width + width <= allowance { row.append_slot(bar::AGENT_TITLE, width); }
@@ -181,6 +192,7 @@ impl App {
             row.widen(bar::MUSIC, reserved + text - row.widths[bar::MUSIC]);
         }
         self.order_resident_layout(&mut row);
+        if simple && row.x.iter().flatten().count() <= 1 { row.width = row.widths.iter().zip(row.x.iter()).find_map(|(w,x)|x.map(|_| w+32.)).unwrap_or(BAR_W_MIN).max(56.); }
         self.fold_horizontal(ctx, &mut row);
         if !self.open && !self.compact_notices() && self.pet_enabled() {
             if let Some(alert) = &self.notice { row.x[bar::PET] = Some(self.notice_pet_center() - 0.5 * (self.notice_size(alert).0 + self.pet_space())); }

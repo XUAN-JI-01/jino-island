@@ -154,7 +154,7 @@ pub(super) fn net_rates(old: &Interfaces, new: &Interfaces, seconds: f64) -> [Op
     }
     totals.map(|v| v.map(|n| (n / seconds) as f32))
 }
-pub(super) fn volumes() -> Vec<Volume> {
+pub(crate) fn volumes() -> Vec<Volume> {
     let mut disks = Vec::new();
     let available = unsafe { GetLogicalDrives() };
     for letter in b'A'..=b'Z' {

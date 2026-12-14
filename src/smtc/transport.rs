@@ -75,7 +75,7 @@ impl ControlWorker {
         source: String,
     ) -> Result<Option<mpsc::Receiver<bool>>, ()> {
         use std::sync::atomic::Ordering;
-        let (ack, receiver) = if action.confirmed() {
+        let (ack, receiver) = if action.confirmed() || super::public_players::netease(&source) {
             let (tx, rx) = mpsc::sync_channel(1);
             (Some(tx), Some(rx))
         } else {
@@ -169,15 +169,88 @@ pub fn seek(_: f64, _: &str) -> bool {
 #[cfg(windows)]
 fn send_transport(action: Transport, source: &str) -> bool {
     let _apt = init_winrt();
-    super::sessions::session_by_id(source).and_then(|s| {
-        super::media_result(|| match action {
+    let cloud = super::public_players::netease(source);
+    if let Some(s) = super::sessions::session_by_id(source) {
+        use windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status;
+        let info = s.GetPlaybackInfo().ok();
+        let buttons = info.as_ref().and_then(|i| i.Controls().ok());
+        let state = info.as_ref().and_then(|i| i.PlaybackStatus().ok());
+        let separate = cloud && buttons.as_ref().is_some_and(|b|
+            !b.IsPlayPauseToggleEnabled().unwrap_or(false));
+        if cloud && buttons.as_ref().is_none_or(|b|
+            !b.IsPlayPauseToggleEnabled().unwrap_or(false)
+                && !b.IsPlayEnabled().unwrap_or(false) && !b.IsPauseEnabled().unwrap_or(false)
+                && !b.IsNextEnabled().unwrap_or(false) && !b.IsPreviousEnabled().unwrap_or(false))
+        {
+            return cloud_window_command(action, source);
+        }
+        let result = super::media_result(|| match action {
+            Transport::Toggle if separate && state == Some(Status::Playing)
+                && buttons.as_ref().is_some_and(|b| b.IsPauseEnabled().unwrap_or(false))
+                => s.TryPauseAsync(),
+            Transport::Toggle if separate && matches!(state, Some(Status::Paused | Status::Stopped))
+                && buttons.as_ref().is_some_and(|b| b.IsPlayEnabled().unwrap_or(false))
+                => s.TryPlayAsync(),
             Transport::Toggle => s.TryTogglePlayPauseAsync(),
             Transport::Next => s.TrySkipNextAsync(),
             Transport::Prev => s.TrySkipPreviousAsync(),
             _ => unreachable!(),
-        })
-    }) == Some(true)
+        });
+        // A timeout can mean the command already took effect. Never double-toggle.
+        if !cloud || result != Some(false) { return result == Some(true); }
+    }
+    cloud && cloud_window_command(action, source)
 }
+
+#[cfg(windows)]
+fn cloud_window_command(action: Transport, source: &str) -> bool {
+    use windows::{
+        Media::Control::GlobalSystemMediaTransportControlsSessionManager as Manager,
+        Win32::{Foundation::{LPARAM, WPARAM}, UI::WindowsAndMessaging::*},
+    };
+    let code = match action {
+        Transport::Toggle => 14, // APPCOMMAND_MEDIA_PLAY_PAUSE
+        Transport::Next => 11,   // APPCOMMAND_MEDIA_NEXTTRACK
+        Transport::Prev => 12,   // APPCOMMAND_MEDIA_PREVIOUSTRACK
+        _ => return false,
+    };
+    let Some(hwnd) = super::public_players::player_window(source) else { return false };
+    let verified = || unsafe {
+        let mut pid = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        super::player_process::image_is(pid, "cloudmusic.exe")
+    };
+    if !verified() { return false; }
+    if let Some(sent) = super::netease::invoke_transport(hwnd, action) {
+        return sent;
+    }
+    // DefWindowProc can forward an unhandled command to the shell. Do not
+    // risk controlling another player when the session list is ambiguous.
+    let Some(list) = super::media_result(Manager::RequestAsync)
+        .and_then(|api| api.GetSessions().ok()) else { return false };
+    let Ok(count) = list.Size() else { return false };
+    let only = (count == 1).then(|| list.GetAt(0).and_then(|s| s.SourceAppUserModelId())
+        .ok().map(|id| id.to_string())).flatten();
+    if !unambiguous_window_target(count, only.as_deref()) || !verified() { return false; }
+    unsafe {
+        SendMessageTimeoutW(hwnd, WM_APPCOMMAND, WPARAM(hwnd.0 as usize),
+            LPARAM(code << 16), SMTO_ABORTIFHUNG | SMTO_BLOCK, 350, None).0 != 0
+    }
+}
+#[cfg(any(test, windows))]
+fn unambiguous_window_target(count: u32, only: Option<&str>) -> bool {
+    count == 0 || (count == 1 && only.is_some_and(super::public_players::netease))
+}
+
+#[test]
+fn netease_never_forwards_to_a_competing_player() {
+    assert!(unambiguous_window_target(0, None));
+    assert!(unambiguous_window_target(1, Some("CloudMusic.exe")));
+    assert!(!unambiguous_window_target(1, None));
+    assert!(!unambiguous_window_target(1, Some("msedge.exe")));
+    assert!(!unambiguous_window_target(2, Some("CloudMusic.exe")));
+}
+
 #[cfg(windows)]
 pub fn seek(seconds: f64, source: &str) -> bool {
     use super::{apple_music, media_result, player_seek, sessions};

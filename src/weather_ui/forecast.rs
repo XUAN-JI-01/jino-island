@@ -65,20 +65,20 @@ fn week(c: &Card, days: &[weather::Day]) {
 
     for (i,day) in shown.iter().enumerate() {
         let x=column(i);
-        let date=day.date.get(5..10).unwrap_or("--/--").replace('-',"/");
-        c.text(x-2.,125.,day.display_label(),9.,W::Semibold,theme::WHITE,H::Right);
-        c.text(x+1.,125.,&date,7.8,W::Regular,theme::GRAY,H::Left);
+        let date=day.date.get(5..10).unwrap_or("").replace('-',"/");
+        c.text(if date.is_empty(){x}else{x-2.},126.,day.display_label(),9.,W::Semibold,theme::WHITE,if date.is_empty(){H::Center}else{H::Right});
+        c.text(x+1.,126.,&date,7.8,W::Regular,theme::GRAY,H::Left);
         let wet=day.rain>=20;
-        icon(c,x-if wet {10.} else {0.},139.,15.,weather::kind(day.code,true));
-        if wet {c.text(x+1.,142.,&format!("{}%",day.rain),8.,W::Regular,RAIN,H::Left);}
+        icon(c,x-if wet {10.} else {0.},136.,13.,weather::kind(day.code,true));
+        if wet {c.text(x+1.,139.,&format!("{}%",day.rain),8.,W::Regular,RAIN,H::Left);}
         let rail=x-18.;
         let left=rail+36.*norm(day.low);
         let right=rail+36.*norm(day.high);
-        c.seg((rail,164.),(rail+36.,164.),1.,paint::alpha(theme::GRAY,0.25));
-        c.seg((left,164.),(right,164.),2.6,RAIN);
-        c.circle(right,164.,1.8,WARN);
+        c.seg((rail,157.),(rail+36.,157.),1.,paint::alpha(theme::GRAY,0.25));
+        c.seg((left,157.),(right,157.),2.6,RAIN);
+        c.circle(right,157.,1.8,WARN);
         let range=format!("{:.0}°/{:.0}°",day.high,day.low);
-        c.centered_text(x,155.,&range,10.,W::Semibold,theme::WHITE,H::Center);
+        c.centered_text(x,149.,&range,10.,W::Semibold,theme::WHITE,H::Center);
     }
 }
 fn extremes(c:&Card, report:&weather::Snapshot) {
@@ -135,18 +135,18 @@ pub(super) fn paint_forecast(c:&Card, report:&weather::Snapshot, time:f32,
     let mut previous=None;
     for (i,(label,temp,symbol,at)) in slots.into_iter().enumerate() {
         let x=column(i);
-        let y=152.-(temp-middle)/range*15.;
+        let y=151.-(temp-middle)/range*12.;
         c.centered_text(x,123.,label,8.75,W::Regular,if i==0 {theme::WHITE} else {theme::GRAY},H::Center);
         icon(c,x-11.,136.,12.,symbol);
         paint_temp(c,x+1.,139.,&temp_text(temp),10.5,W::Semibold,theme::WHITE,H::Left);
         if let Some((px,py,time))=previous {
             if at-time <= 5400 {
-                c.poly(&[(px,py),(x,y),(x,163.),(px,163.)],paint::alpha(RAIN,0.16));
+                c.poly(&[(px,py),(x,y),(x,159.),(px,159.)],paint::alpha(RAIN,0.16));
                 c.seg((px,py),(x,y),1.65,RAIN);
             }
         }
         if i==0 {
-            c.seg((x,y+3.),(x,163.),0.8,theme::GRAY);
+            c.seg((x,y+3.),(x,159.),0.8,theme::GRAY);
             c.circle(x,y,4.,paint::alpha(RAIN,0.28));
         }
         c.circle(x,y,if i==0 {2.4} else {1.65}, if i==0 {theme::WHITE} else {RAIN});

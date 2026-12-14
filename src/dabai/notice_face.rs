@@ -41,6 +41,7 @@ impl Alert {
         }
         use crate::dabai_face as face;
         let design=match self.title.as_str(){
+            "天气预警"=>Some(crate::weather_ui::hazards::face(&self.body)),
             "下班啦"=>Some(61),
             "专注计时" if matches!(self.body.as_str(),"该休息了"|"Time for a break")=>Some(76),
             "键盘输入语言" if self.body=="英语"=>Some(face::ENGLISH),

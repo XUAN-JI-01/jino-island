@@ -391,6 +391,7 @@ impl App {
         ui.add_space(12.);
         if self.weather_source.selected == Provider::Qweather {
             self.qweather_city_settings(ui);
+            self.warning_settings(ui);
             return;
         }
         if previous != current {
@@ -416,6 +417,7 @@ impl App {
                     );
                 });
         }
+        self.warning_settings(ui);
         self.saved_open_meteo(ui);
         self.add_open_meteo(ui);
         self.weather_data_info(ui);

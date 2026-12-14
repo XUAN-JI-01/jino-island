@@ -236,73 +236,81 @@ impl CaptureDevice {
         relative: ScreenRect,
         bytes: &mut Vec<u8>,
     ) -> windows::core::Result<()> {
-        let size = (relative.width as u32, relative.height as u32);
-        let capacity = super::texture_capacity(
-            [size.0, size.1],
-            16_384,
-            self.staging.as_ref().map(|((w, h), _)| [*w, *h]),
-        );
-        let allocated = (capacity[0], capacity[1]);
-        if self
-            .staging
-            .as_ref()
-            .is_none_or(|(old, _)| *old != allocated)
-        {
-            let desc = D3D11_TEXTURE2D_DESC {
-                Width: allocated.0,
-                Height: allocated.1,
-                MipLevels: 1,
-                ArraySize: 1,
-                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC {
-                    Count: 1,
-                    Quality: 0,
-                },
-                Usage: D3D11_USAGE_STAGING,
-                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
-                ..Default::default()
-            };
-            let mut texture = None;
-            unsafe {
-                self.d3d.CreateTexture2D(&desc, None, Some(&mut texture))?;
-            }
-            self.staging = Some((allocated, texture.ok_or(E_FAIL)?));
-        }
-        let dst = &self.staging.as_ref().unwrap().1;
-        let source = D3D11_BOX {
-            left: relative.x as u32,
-            top: relative.y as u32,
-            front: 0,
-            right: relative.end_x() as u32,
-            bottom: relative.end_y() as u32,
-            back: 1,
-        };
-        super::prepare_patch(bytes, relative.data_size().ok_or(E_FAIL)?);
-        let mut mapping = D3D11_MAPPED_SUBRESOURCE::default();
-        unsafe {
-            self.context
-                .CopySubresourceRegion(dst, 0, 0, 0, 0, frame, 0, Some(&source));
-            self.context
-                .Map(dst, 0, D3D11_MAP_READ, 0, Some(&mut mapping))?;
-            let row = relative.stride();
-            let pitch = mapping.RowPitch as usize;
-            let valid = !mapping.pData.is_null() && pitch >= row;
-            if valid {
-                for (index, dest) in bytes.chunks_exact_mut(row).enumerate() {
-                    let source = std::slice::from_raw_parts(
-                        mapping.pData.cast::<u8>().add(index * pitch),
-                        row,
-                    );
-                    dest.copy_from_slice(source);
-                }
-            }
-            self.context.Unmap(dst, 0);
-            if !valid {
-                return Err(E_FAIL.into());
-            }
-        }
-        Ok(())
+        copy_region(&self.d3d,&self.context,&mut self.staging,frame,relative,bytes)
     }
+}
+
+pub(super) fn copy_region(
+    d3d:&ID3D11Device, context:&ID3D11DeviceContext,
+    staging:&mut Option<((u32,u32), ID3D11Texture2D)>,
+    frame:&ID3D11Texture2D, relative:ScreenRect, bytes:&mut Vec<u8>,
+) -> windows::core::Result<()> {
+    let size = (relative.width as u32, relative.height as u32);
+    let capacity = super::texture_capacity(
+        [size.0, size.1],
+        16_384,
+        staging.as_ref().map(|((w, h), _)| [*w, *h]),
+    );
+    let allocated = (capacity[0], capacity[1]);
+    if staging
+        .as_ref()
+        .is_none_or(|(old, _)| *old != allocated)
+    {
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: allocated.0,
+            Height: allocated.1,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_STAGING,
+            CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+            ..Default::default()
+        };
+        let mut texture = None;
+        unsafe {
+            d3d.CreateTexture2D(&desc, None, Some(&mut texture))?;
+        }
+        *staging = Some((allocated, texture.ok_or(E_FAIL)?));
+    }
+    let dst = &staging.as_ref().unwrap().1;
+    let source = D3D11_BOX {
+        left: relative.x as u32,
+        top: relative.y as u32,
+        front: 0,
+        right: relative.end_x() as u32,
+        bottom: relative.end_y() as u32,
+        back: 1,
+    };
+    super::prepare_patch(bytes, relative.data_size().ok_or(E_FAIL)?);
+    let mut mapping = D3D11_MAPPED_SUBRESOURCE::default();
+    unsafe {
+        context
+            .CopySubresourceRegion(dst, 0, 0, 0, 0, frame, 0, Some(&source));
+        context
+            .Map(dst, 0, D3D11_MAP_READ, 0, Some(&mut mapping))?;
+        let row = relative.stride();
+        let pitch = mapping.RowPitch as usize;
+        let valid = !mapping.pData.is_null() && pitch >= row;
+        if valid {
+            for (index, dest) in bytes.chunks_exact_mut(row).enumerate() {
+                let source = std::slice::from_raw_parts(
+                    mapping.pData.cast::<u8>().add(index * pitch),
+                    row,
+                );
+                dest.copy_from_slice(source);
+            }
+        }
+        context.Unmap(dst, 0);
+        if !valid {
+            return Err(E_FAIL.into());
+        }
+    }
+    Ok(())
+
 }
 
 #[derive(Clone, Copy)]

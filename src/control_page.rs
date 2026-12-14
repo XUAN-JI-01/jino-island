@@ -175,7 +175,7 @@ impl State {
         if clash { s.proxy.value = proxy::View::preview(); }
         s
     }
-    fn refresh(&mut self, ctx: &egui::Context, displays: &[Display]) {
+    fn refresh_home(&mut self, ctx: &egui::Context, displays: &[Display]) {
         #[cfg(test)]
         if self.fixture {
             return;
@@ -187,10 +187,16 @@ impl State {
         if self.brightness.refresh(ctx, displays) {
             self.slider_preview[1] = None;
         }
-        self.proxy.collect();
         if self.radios.due(RADIO_POLL) {
             self.radios.run(ctx, false, || Reading::new(native::radios()));
         }
+        ctx.request_repaint_after(RADIO_POLL);
+    }
+    fn refresh(&mut self, ctx: &egui::Context, displays: &[Display]) {
+        #[cfg(test)]
+        if self.fixture {return;}
+        self.refresh_home(ctx,displays);
+        self.proxy.collect();
         if self.proxy.due(RADIO_POLL) {
             let preferred = self.proxy_preference;
             self.proxy.run(ctx, false, move || proxy::inspect(preferred, None));
@@ -544,6 +550,7 @@ impl App {
         if let Some(action) = self.dabai.controls.brightness_action.take() { self.feedback(action); }
     }
 }
+mod home;
 impl State {
     fn draw(&mut self, c: &Card, env: &Env, cmds: &mut Vec<Cmd>, displays: &[Display], target: &mut Option<String>) -> bool {
         let ctx = c.ui.ctx();

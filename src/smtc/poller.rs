@@ -146,9 +146,12 @@ pub(super) fn publish_current(target: &Shared, next: NowPlaying, stopped: &Atomi
 struct Sampler {
     artwork: ArtworkCache,
     clock: PlaybackClock,
+    lyrics: super::netease::Continuity,
     memory: MediaMemory,
     selected: String,
     volume: crate::music_volume::Reader,
+    #[cfg(windows)]
+    cloud_activity: crate::music_volume::Reader,
     #[cfg(windows)]
     fallback: cover_search::CoverSearch,
     #[cfg(windows)]
@@ -161,11 +164,32 @@ impl Sampler {
         #[cfg(windows)]
         let result = {
             let reported = query(&mut self.artwork);
-            if reported.as_ref().is_some_and(NowPlaying::is_music) {
+            if reported.as_ref().is_some_and(|m| m.is_music()
+                && (m.playing || super::public_players::netease(&m.source))) {
                 reported
             } else {
-                self.artwork.captions.refresh();
-                self.artwork.captions.fallback(&self.selected).or(reported)
+                let captions = &mut self.artwork.captions;
+                captions.refresh();
+                let paused_player = reported.as_ref().is_some_and(NowPlaying::is_music);
+                // A paused session from a different app must not mask a playing
+                // tray client. Require audio from CloudMusic itself to overrule it.
+                let competing = paused_player || captions.title(&self.selected).is_some()
+                    && !super::public_players::netease(&self.selected);
+                if competing && captions.title("cloudmusic.exe").is_some() {
+                    self.cloud_activity.poll("cloudmusic.exe", true);
+                    if self.cloud_activity.recent_sound(Instant::now()) {
+                        captions.fallback("cloudmusic.exe")
+                    } else if paused_player {
+                        reported
+                    } else {
+                        captions.fallback(&self.selected).or(reported)
+                    }
+                } else if paused_player {
+                    reported
+                } else {
+                    self.cloud_activity = Default::default();
+                    captions.fallback(&self.selected).or(reported)
+                }
             }
         };
         #[cfg(not(windows))]
@@ -178,6 +202,8 @@ impl Sampler {
         media.volume = self.volume.poll(&media.source, check_sound);
         #[cfg(windows)]
         self.player_clock.update(&mut media, now, self.volume.recent_sound(now));
+        self.clock.update(&mut media);
+        self.lyrics.update(&mut media, now);
         if !media.source.is_empty() {
             self.selected.clone_from(&media.source);
         }
@@ -190,7 +216,6 @@ impl Sampler {
                 music_gaps::record(&description, &media.source);
             }
         }
-        self.clock.update(&mut media);
         media
     }
     fn delay(&self, idle: bool, requested: u32) -> Duration {

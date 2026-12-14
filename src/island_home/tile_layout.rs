@@ -12,7 +12,7 @@ pub(crate) struct Layout {
     pub(super) clock_at: egui::Pos2,
     pub(super) clock_page: Option<usize>,
     pub(super) tiles: Vec<Tile>,
-    pub(super) pages: usize,
+    pub(crate) pages: usize,
 }
 
 pub(super) struct Tile {

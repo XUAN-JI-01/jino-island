@@ -53,6 +53,7 @@ impl App {
     }
     pub(super) fn notify_header(&mut self,base:&Card,panel:Rect,pc:f32,minimal:bool,env:&Env,day:Option<&ResidentDay>,cmds:&mut Vec<Cmd>)->(Option<Rect>,bool,bool) {
         let compact=self.compact_notices();
+        if self.download_banner() { return (None,false,false); }
         let banner=!self.open&&!compact&&self.notice.is_some();
         let old=self.hud_notice.as_ref();
         let restoring=!self.open&&self.notice.is_none()&&self.island_lyrics_active()&&old.is_some_and(|a|a.meeting.is_some()||a.source!=AlertSource::Internal);

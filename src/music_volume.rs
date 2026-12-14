@@ -124,6 +124,7 @@ fn executable(source: &str) -> Option<String> {
     let name = source.to_ascii_lowercase();
     let known = match name.as_str() {
         "tencent.qqmusic" | "qqmusic" => "qqmusic.exe",
+        "cloudmusic" | "netease cloud music" | "网易云音乐" => "cloudmusic.exe",
         "spotify" => "spotify.exe",
         "kugou" => "kugou.exe",
         "汽水音乐" => "sodamusic.exe",
@@ -271,9 +272,14 @@ mod mixer {
         let mut combined: Option<Volume> = None;
         let mut sound = None;
         visit(source, |session, control| unsafe {
-            if check_sound && control.cast::<IAudioMeterInformation>().and_then(|meter| meter.GetPeakValue())
-                .is_ok_and(|v| v.is_finite() && v > 0.0001) {
-                sound = Some(Instant::now());
+            if check_sound {
+                let active = match control.cast::<IAudioMeterInformation>()
+                    .and_then(|meter| meter.GetPeakValue()) {
+                    Ok(v) => v.is_finite() && v > 0.0001,
+                    Err(_) => executable(source).as_deref() == Some("cloudmusic.exe")
+                        && control.GetState().ok() == Some(windows::Win32::Media::Audio::AudioSessionStateActive),
+                };
+                if active { sound = Some(Instant::now()); }
             }
             if let (Ok(volume), Ok(muted)) = (session.GetMasterVolume(), session.GetMute()) {
                 let level = (volume.clamp(0.0, 1.0) * 100.0).round() as u32;

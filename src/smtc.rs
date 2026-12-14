@@ -27,6 +27,7 @@ use artwork::decode_artwork;
 use artwork::ArtworkCache;
 #[cfg(windows)]
 mod player_clock;
+mod netease;
 mod poller;
 #[cfg(test)]
 use poller::{event_interval, idle_interval, publish_current, MediaMemory, PlaybackClock};
@@ -65,9 +66,16 @@ pub enum MediaKind {
     #[default]
     Unknown,
 }
-/// Each flag reflects a property published by the selected Windows media session.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum LyricFallback {
+    AwaitingLine,
+    Estimated,
+}
+/// Capabilities for the current track. Fallback signals are independent of SMTC.
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct Published {
+    pub window_controls: bool,
+    pub lyric_fallback: Option<LyricFallback>,
     pub status: bool,
     pub stopped: bool,
     pub timeline: bool,

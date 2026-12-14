@@ -27,16 +27,36 @@ impl App {
         }
     }
 
-    pub(super) fn home_dashboard(&mut self,c:&Card,env:&Env,cmds:&mut Vec<Cmd>) -> bool {
-        let width = self.expanded_width();
-        let layout = self.home_tile_layout(width);
-        let left = (419. - width) * 0.5 + 20.;
+    pub(super) fn home_dashboard(&mut self,c:&Card,env:&Env,cmds:&mut Vec<Cmd>) {
+        let view = self.expanded_width();
+        let (layout,width) = self.home_canvas(view);
+        let left = (419. - view) * 0.5 + 20.;
+        let limit=(width-view).max(0.);
+        let state=&mut self.dabai.home;
+        let area=c.rect(left,34.,view-40.,102.);
+        if c.live && limit>0. {
+            let (pointer,delta,dt)=c.ui.input(|i|(i.pointer.hover_pos(),i.smooth_scroll_delta,i.stable_dt));
+            if let Some(p)=pointer {
+                if state.moving.is_some() {
+                    let x=c.to_local(p).x-left;
+                    let step=dt.min(0.04)*260.;
+                    if x<18. {state.scroll-=step;} else if x>view-58. {state.scroll+=step;}
+                } else if area.contains(p) {
+                    state.scroll-=(delta.x+delta.y)/c.s;
+                }
+            }
+            for (x,d,label) in [(left-17.,-1.,"‹"),(left+view-39.,1.,"›")]{
+                if (d<0. && state.scroll>0.) || (d>0. && state.scroll<limit) {
+                    c.centered_text(x+8.,85.,label,15.,W::Semibold,theme::GRAY,H::Center);
+                    if c.hit(x,54.,16.,64.,("home-pan",d as i32)).clicked(){state.scroll+=d*(view-92.).max(50.);}
+                }
+            }
+        }
+        state.scroll=state.scroll.clamp(0.,limit);
+        let board=c.clipped(left-0.5,34.,view-39.,102.).shifted(-state.scroll,0.);
+        let c=&board;
         let (face_w, face_h) = (layout.clock.x, layout.clock.y);
-        let page_count = layout.pages;
-        let current = self.dabai.home.resizing.as_ref().and_then(|resize| {
-            layout.tiles.iter().find(|tile| tile.id == resize.id).map(|tile| tile.page)
-        }).unwrap_or(self.dabai.home.widgets_page).min(page_count - 1);
-        self.dabai.home.widgets_page = current;
+        let current=0;
         if layout.clock_page.is_none_or(|page| page==current) {
             let at=layout.clock_at+egui::vec2(left,37.);
             let clock_bounds=egui::Rect::from_min_size(at,layout.clock);
@@ -94,13 +114,7 @@ impl App {
                 if r.clicked() { self.open_home_shortcut_settings(); }
             }
         }
-        if page_count>1 {
-            let right=left+width-40.;
-            let pager=c.hit(right-56.,133.,56.,15.,"home-widget-next");
-            c.text(right-4.,144.,&format!("{} / {}  ›",current+1,page_count),10.,W::Regular,theme::GRAY,H::Right);
-            if pager.clicked(){self.dabai.home.widgets_page=(current+1)%page_count;}
-        }
-        page_count>1
+        self.move_guides(c,left,37.,&layout);
     }
 
     fn home_tile_controls(&mut self, c:&Card, page:usize, x:f32, y:f32, count:usize, env:&Env, cmds:&mut Vec<Cmd>) {
@@ -112,9 +126,9 @@ impl App {
             let next = page == MUSIC_PAGE && count > 1 && i == count-1;
             let running = if page == MUSIC_PAGE {self.media.playing} else {self.pomo.running};
             let (label, enabled) = match page {
-                MUSIC_PAGE if prev => (crate::tr!("上一曲","Previous track"),media.is_none_or(|p| p.previous)),
-                MUSIC_PAGE if next => (crate::tr!("下一曲","Next track"),media.is_none_or(|p| p.next)),
-                MUSIC_PAGE => (if running {crate::tr!("暂停播放","Pause music")} else {crate::tr!("播放音乐","Play music")},media.is_none_or(|p| p.toggle)),
+                MUSIC_PAGE if prev => (crate::tr!("上一曲","Previous track"),media.is_none_or(|p| p.previous || p.window_controls)),
+                MUSIC_PAGE if next => (crate::tr!("下一曲","Next track"),media.is_none_or(|p| p.next || p.window_controls)),
+                MUSIC_PAGE => (if running {crate::tr!("暂停播放","Pause music")} else {crate::tr!("播放音乐","Play music")},media.is_none_or(|p| p.toggle || p.window_controls)),
                 FOCUS_PAGE => (if running {crate::tr!("暂停计时","Pause timer")} else {crate::tr!("开始或继续计时","Start or resume timer")},true),
                 WEATHER_PAGE => (crate::tr!("刷新天气","Refresh weather"),self.weather_can_refresh()),
                 TODO_PAGE => (crate::tr!("完成下一项待办","Complete next task"),next_task.is_some()),
@@ -164,11 +178,18 @@ impl App {
     }
 
     pub(super) fn home_widgets_settings(&mut self,ui:&mut egui::Ui) {
+        let mut overview=self.overview_mode();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(crate::tr!("首页布局","Home layout"));
+            ui.selectable_value(&mut overview,true,crate::tr!("信息概览","Overview"));
+            ui.selectable_value(&mut overview,false,crate::tr!("自由排列","Custom"));
+        });
+        if overview!=self.overview_mode() {self.switch_home_layout(overview);ui.ctx().request_repaint_of(egui::ViewportId::ROOT);}
         ui.collapsing(crate::tr!("首页板块与排序","Home widgets and order"),|ui|{
             let mut options=self.settings.dabai.home_widgets.clone();
             options.retain(|p|WIDGETS.contains(p)); options.dedup();
             for id in WIDGETS {if !options.contains(&id){options.push(id);}}
-            ui.weak(crate::tr!("拖动板块移动位置，拖右下角调整宽高。拖到分页边缘稍停可换页。","Drag a tile to move it, or its bottom-right corner to resize. Hold at an edge to switch pages."));
+            ui.weak(crate::tr!("拖动板块移动位置，拖右下角调整宽高。边缘和中心自动吸附，滚轮横向浏览。","Drag a tile to move it, or its bottom-right corner to resize. Snap to edges or centers. Scroll to pan."));
             let mut changed=false;
             if ui.add_enabled(!self.settings.dabai.home_tile_sizes.is_empty(), egui::Button::new(crate::tr!("恢复默认尺寸","Reset tile sizes"))).clicked() {
                 self.settings.dabai.home_tile_sizes.clear();
@@ -206,7 +227,7 @@ impl App {
                     }
                 }));
             }
-            if changed {self.dabai.home.widgets_page=0;self.settings.save();ui.ctx().request_repaint_of(egui::ViewportId::ROOT);}
+            if changed {self.settings.dabai.atmosphere.overview=Some(false); self.dabai.home.scroll=0.;self.settings.save();ui.ctx().request_repaint_of(egui::ViewportId::ROOT);}
         });
     }
 }

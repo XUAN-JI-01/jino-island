@@ -194,7 +194,7 @@ impl Alert {
         self.hud().is_some()
     }
     pub(crate) fn slim_reminder(&self) -> bool {
-        self.source == AlertSource::Internal && (self.health().is_some() || self.meeting.is_some() || matches!(self.title.as_str(), "电量偏低" | "待办到时间了"))
+        self.source == AlertSource::Internal && (self.health().is_some() || self.meeting.is_some() || matches!(self.title.as_str(), "电量偏低" | "待办到时间了" | "天气预警"))
     }
     pub(crate) fn keyboard_hud(&self) -> bool {
         matches!(

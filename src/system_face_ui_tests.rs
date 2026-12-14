@@ -636,3 +636,302 @@ fn music_resident_keeps_one_portrait_and_a_clickable_lyric_slot() {
         assert!(!h.cmds.contains(&crate::app::Cmd::Media(crate::smtc::Transport::Toggle)));
     }
 }
+
+#[test]
+fn netease_compatibility_card_keeps_transport_and_does_not_offer_seeking() {
+    use crate::smtc::{NowPlaying, Published, Transport};
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = H::new();
+    h.app.opts.fetch_lyrics = false;
+    h.app.settings.island_lyrics = true;
+    h.app.show_lyrics = true;
+    h.media = NowPlaying {
+        source: "cloudmusic.exe".into(), title: "沿着月光航行".into(),
+        artist: "Jino".into(), playing: true, volume: Some((60, false)),
+        published: Some(Published { window_controls: true, ..Default::default() }),
+        ..Default::default()
+    };
+    h.app.show_page(crate::app::MUSIC_PAGE);
+    h.hover(H::local(250., 60.), 1.);
+    let mut raster = feature_raster();
+    use crate::smtc::LyricFallback::{AwaitingLine, Estimated};
+    for (timing, shot) in [(AwaitingLine, "netease-card"), (Estimated, "netease-lyrics")] {
+        h.media.published.as_mut().unwrap().lyric_fallback = Some(timing);
+        h.media.published.as_mut().unwrap().rate = 1.;
+        h.media.position = if timing == Estimated { 6. } else { 0. };
+        h.app.set_lyrics("沿着月光航行", "Jino", 0., crate::lyrics::parse_lrc(
+            "[00:00]风吹过蓝色的海面\n[00:04]沿着月光航行\n[00:10]远处有一座小岛"));
+        h.hover(H::local(250., 60.), 0.5);
+        if let Some(dir) = std::env::var_os("JINO_STATUS_SHOTS") {
+            shoot_feature(&mut h, &mut raster, std::path::Path::new(&dir), shot,
+                48, Some(H::local(250., 60.)), "2026-12-14");
+        }
+        assert_eq!(h.app.island_lyric().is_some(), timing == Estimated);
+        assert!(h.ctx.read_response(egui::Id::new(("card-drag", true, "m-seek"))).is_none());
+        for (id, action) in [("m-play", Transport::Toggle), ("m-next", Transport::Next), ("m-prev", Transport::Prev)] {
+            h.cmds.clear();
+            h.click_card_control(id);
+            assert_eq!(h.cmds.iter().filter(|c| **c == crate::app::Cmd::Media(action)).count(), 1, "{id}");
+        }
+        if timing == AwaitingLine {
+            h.hover(H::local(310., 88.), 0.5);
+            h.wheel(-40.);
+            h.hover(H::local(310., 88.), 0.5);
+            assert_eq!(h.app.page(), crate::app::MUSIC_PAGE);
+            assert_eq!(h.app.ly.browsing_line.map(|v| v.0), Some(1));
+            h.cmds.clear();
+            h.click_card_control(("lyrics-align", 1usize));
+            assert!(h.cmds.iter().all(|c| !matches!(c, crate::app::Cmd::Media(_))));
+            assert_eq!(h.app.island_lyric(), Some((1,"沿着月光航行")));
+            h.media.playing = false;
+            h.frame(vec![]);
+            let freeze = h.app.lyric_position();
+            h.t += 2.;
+            h.frame(vec![]);
+            assert_eq!(h.app.lyric_position(), freeze);
+            h.media.playing = true;
+        }
+    }
+    h.media.published = Some(Published { timeline: true, status: true, rate: 1., ..Default::default() });
+    h.media.position = 11.;
+    h.media.duration = 180.;
+    h.media.sampled_at = Some(std::time::Instant::now());
+    h.frame(vec![]);
+    assert!(h.app.ly.line_anchor.is_none());
+}
+
+#[test]
+fn island_122_tour_is_separate_and_returns_to_live(){
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    let report=crate::weather::Snapshot {place:"杭州".into(),temp:14.,feels:Some(13.),code:63,day:true,
+        humidity:Some(78),wind:Some(16.),high:Some(18.),low:Some(11.),sunrise:Some("06:48".into()),sunset:Some("17:19".into()),
+        days:["今天","明天","周三","周四","周五","周六","周日"].into_iter().map(|label|crate::weather::Day{label:label.into(),high:19.,low:11.,code:2,..Default::default()}).collect(),
+        at:chrono::Utc::now().timestamp(),..Default::default()};
+    h.app.weather.snapshot=Some(report.clone());h.app.settings.skin=crate::model::Skin::Classic;
+    h.app.show_page(8);h.hover(H::local(250.,60.),1.);
+    let mut raster=feature_raster();
+    let shoot=|h:&mut H,raster:&mut crate::preview_raster::Raster,name:&str|{
+        if let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS"){
+            shoot_feature(h,raster,std::path::Path::new(&dir),name,6,Some(H::local(250.,60.)),"2026-12-14");
+        }
+    };
+    let tap=|h:&mut H,key:&'static str|{
+        let button=h.ctx.read_response(egui::Id::new(("card",true,key))).expect(key);
+        h.click(button.interact_rect.center());h.hover(H::local(250.,60.),0.08);
+    };
+    shoot(&mut h,&mut raster,"weather-live");tap(&mut h,"weather-tour");
+    for i in 0..13 {
+        assert_eq!(h.app.atmosphere.tour.map(|p|p.0),Some(i));
+        shoot(&mut h,&mut raster,&format!("tour-{i:02}"));
+        tap(&mut h,"scene-next");
+    }
+    tap(&mut h,"scene-prev");
+    assert_eq!(h.app.atmosphere.tour.map(|p|p.0),Some(12));
+    tap(&mut h,"scene-exit");
+    assert!(h.app.atmosphere.tour.is_none());
+    assert_eq!(h.app.weather.snapshot,Some(report));
+}
+#[test]
+fn island_122_active_row_and_trial_restore_without_changing_themes(){
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    use crate::bar_layout::{PET,MUSIC,WEATHER,CLOCK};
+    let mut h=H::new();
+    h.app.settings.skin=crate::model::Skin::Classic;
+    h.app.settings.pet=true;h.app.settings.minimal=false;h.app.settings.island_lyrics=true;
+    h.app.settings.dabai.atmosphere.active=true;
+    h.app.atmosphere.trial=Some((1,h.t+3.));
+    h.media=crate::smtc::NowPlaying{title:"沿着月光航行".into(),artist:"Jino".into(),playing:true,position:3.,duration:240.,..Default::default()};
+    let mut raster=feature_raster();
+    let shoot=|h:&mut H,raster:&mut crate::preview_raster::Raster,name:&str|{
+        if let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS"){
+            shoot_feature(h,raster,std::path::Path::new(&dir),name,12,None,"2026-12-14");
+        }
+    };
+    for _ in 0..70{h.frame(vec![]);}
+    shoot(&mut h,&mut raster,"simple");
+    let row=h.app.resident.current();
+    assert!(row.x[PET].is_some()&&row.x[MUSIC].is_some());
+    assert!(row.x[CLOCK].is_none()&&row.x[WEATHER].is_none());
+    h.media=Default::default();
+    for _ in 0..150{h.frame(vec![]);}
+    assert!(h.app.atmosphere.trial.is_none());assert!(!h.app.ambient_enabled());
+    shoot(&mut h,&mut raster,"simple-idle");
+    h.app.settings.dabai.atmosphere.active=false;
+    h.app.atmosphere.preview_kind=1;h.app.atmosphere.preview=Some(h.t+7.);
+    for _ in 0..130{h.frame(vec![]);}
+    shoot(&mut h,&mut raster,"downloading");
+    assert!(h.app.download_banner());
+    h.app.atmosphere.preview=Some(h.t+1.);
+    shoot(&mut h,&mut raster,"complete");
+    assert!(h.app.download_link());
+    for _ in 0..96{h.frame(vec![]);}
+    assert!(h.app.resident.current().x[CLOCK].is_some());
+    assert!(!h.app.download_banner());
+    h.app.settings.minimal=true;h.app.settings.dabai.atmosphere.ambient=true;
+    for _ in 0..80{h.frame(vec![]);}
+    shoot(&mut h,&mut raster,"strip");
+    h.app.settings.dabai.atmosphere.quiet=true;h.app.pomo.running=true;h.app.pomo.phase=crate::app::Phase::Focus;
+    assert!(h.app.focus_quiet());h.app.pomo.running=false;assert!(!h.app.focus_quiet());
+}
+
+#[test]
+fn island_122_drag_begins_on_the_strip_and_never_opens_a_card(){
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let bounds=crate::display_layout::Bounds{left:0,top:0,right:1920,bottom:1080};
+    for dock in crate::model::Dock::ALL {
+        let mut h=H::new();
+        h.app.settings.dock=dock;
+        h.app.settings.pet=false;
+        h.app.settings.minimal=true;
+        h.app.settings.island_shape=crate::model::IslandShape::Pill;
+        let mut screen=Rect::NOTHING;
+        for _ in 0..70 {screen=island_drag_frame(&mut h,bounds,1.,None,None);}
+        let mut center=h.hit.center()-screen.min.to_vec2();
+        if dock==crate::model::Dock::Top{center.y=h.hit.bottom()-3.-screen.min.y;}
+        if dock==crate::model::Dock::Bottom{center.y=h.hit.top()+3.-screen.min.y;}
+        island_drag_frame(&mut h,bounds,1.,Some(center),Some(true));
+        let moved=center+if dock.is_side(){Vec2::new(0.,82.)}else{Vec2::new(82.,0.)};
+        for _ in 0..40 {island_drag_frame(&mut h,bounds,1.,Some(moved),None);}
+        assert!(h.app.dragging_position(),"{dock:?} {center:?} {:?}",h.hit);
+        assert!(!h.app.open && !h.app.effective_minimal());
+        assert!(h.hit.width().min(h.hit.height())>=crate::app::BAR_H-2.,"{dock:?} {:?}",h.hit);
+        island_drag_frame(&mut h,bounds,1.,Some(moved),Some(false));
+        assert!(!h.app.dragging_position()&&!h.app.open&&h.app.settings.minimal);
+        assert_ne!(h.app.settings.island_offset,0);
+        for _ in 0..45 {island_drag_frame(&mut h,bounds,1.,None,None);}
+        assert!(h.app.effective_minimal());
+    }
+}
+#[test]
+fn island_122_hover_clock_starts_after_a_pause(){
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();h.app.settings.minimal=false;h.app.settings.pet=true;
+    assert_eq!(crate::dabai::Preferences::default().dwell,0.35);
+    h.app.settings.dabai.dwell=0.35;
+    for _ in 0..60{h.frame(vec![]);}
+    let center=h.hit.center();h.hover(center,0.26);assert!(!h.app.open);
+    h.hover(center,0.18);assert!(h.app.open);
+}
+
+#[test]
+fn island_122_compact_input_and_message_light(){
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.settings.pet=true;h.app.settings.minimal=false;h.app.settings.island_lyrics=true;
+    h.app.settings.notifications=true;h.app.settings.system_hud=true;
+    h.app.settings.island_shape=crate::model::IslandShape::Pill;
+    h.media=crate::smtc::NowPlaying{title:"月光航行".into(),artist:"Jino".into(),playing:true,position:3.,duration:240.,..Default::default()};
+    let mut raster=feature_raster();
+    for _ in 0..65{h.frame(vec![]);}
+    for (k,v,name,key) in [("键盘输入语言","英语","compact-en","英"),("小键盘锁定","已开启","compact-num","1")]{
+        h.app.alert(k,v,5,false);
+        for _ in 0..12{h.frame(vec![]);}
+        assert!(h.app.compact_notices());
+        if let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS"){
+            shoot_feature(&mut h,&mut raster,std::path::Path::new(&dir),name,15,None,"2026-12-14");
+        }
+        assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==key)),"{key}");
+        for _ in 0..150{h.frame(vec![]);}
+    }
+}
+
+#[test]
+fn island_122_overview_and_free_canvas(){
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    assert_eq!(h.app.settings.island_shape,crate::model::IslandShape::Pill);
+    assert_eq!(h.app.settings.skin,crate::model::Skin::Classic);
+    h.app.settings.visible_pages.fill(true);
+    h.app.settings.dabai.controls_enabled=true;
+    h.app.settings.dabai.home_widgets=vec![8,4,1,0];
+    h.app.settings.dabai.home_tile_positions.insert(100,[0,130,0]);
+    h.app.settings.dabai.home_tile_positions.insert(0,[1,0,0]);
+    h.app.settings.dabai.home_tile_sizes.insert(100,[187,95]);
+    h.app.settings.dabai.home_tile_sizes.insert(8,[162,45]);
+    h.app.settings.dabai.home_tile_sizes.insert(0,[131,36]);
+    h.app.dabai.controls=crate::control_page::State::preview(true,true,&[("screen","内置屏幕",Some(68),false)],true);
+    h.bt=vec![crate::bt::Device{id:"keyboard".into(),name:"XS98T".into(),connected:true,kind:crate::bt::DeviceKind::Keyboard,..Default::default()}];
+    h.power=(Some(89),false);
+    h.media.volume=Some((53,false));
+    h.app.show_page(8);h.app.choose_tab(&crate::dabai::Tab::Home);h.app.forced_open_until=100.;
+    h.hover(H::local(203.,60.),1.);
+    h.app.performance.latest.cpu=Some(37.);
+    h.app.performance.latest.cpu_mhz=Some(3200.);
+    for n in [12.,29.,41.,81.,46.,22.,31.,59.,47.,37.]{
+        let mut r=h.app.performance.latest.clone();r.cpu=Some(n);
+        h.app.performance.history.push_back((std::time::Instant::now(),r));
+    }
+    h.app.dabai.home.storage=Some((h.t,256<<30,177<<30));
+    let mut raster=feature_raster();
+    if let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS"){
+        shoot_feature(&mut h,&mut raster,std::path::Path::new(&dir),"home122",42,None,"2026-12-14");
+    }
+    h.hover(H::local(103.,58.),0.3);
+    h.click_card_control("home-mute");
+    assert!(h.cmds.contains(&crate::app::Cmd::ToggleMute));
+    for i in [0usize,1] {
+        let r=h.ctx.read_response(egui::Id::new(("card-drag",true,("home-level",i)))).unwrap();
+        assert!(r.interact_rect.is_positive());
+        h.click(r.interact_rect.center());
+    }
+    assert!(h.cmds.iter().any(|cmd|matches!(cmd,crate::app::Cmd::SetVolume(48..=52))));
+    h.click_card_control("home-layout");h.hover(H::local(200.,143.),0.8);
+    assert!(!h.app.overview_mode());
+    let (layout,width)=h.app.home_canvas(h.app.expanded_width());
+    assert_eq!(layout.pages,1);
+    assert!(width>=h.app.expanded_width());
+    assert!(h.ctx.read_response(egui::Id::new(("card",true,"home-widget-next"))).is_none());
+    if let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS"){
+        shoot_feature(&mut h,&mut raster,std::path::Path::new(&dir),"custom122",42,None,"2026-12-14");
+    }
+    h.click_card_control("home-layout");h.hover(H::local(200.,39.),0.6);
+    assert!(h.app.overview_mode());
+    assert_eq!(h.app.settings.dabai.home_tile_positions[&100],[0,130,0]);
+}
+#[test]
+fn island_122_music_yi_fallback(){
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();h.app.settings.island_lyrics=true;
+    h.media=crate::smtc::NowPlaying{title:"月光航行".into(),artist:"Jino".into(),playing:true,position:6.,duration:120.,..Default::default()};
+    h.app.set_lyrics("月光航行","Jino",120.,crate::lyrics::parse_lrc("[00:04]ꆈꌠꁱꂷ · 彝文 2026\n[00:28]小岛"));
+    for _ in 0..60{h.frame(vec![]);}
+    assert_eq!(h.app.island_lyric().map(|(_,l)|l),Some("ꆈꌠꁱꂷ · 彝文 2026"));
+    if let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS"){
+        shoot_feature(&mut h,&mut feature_raster(),std::path::Path::new(&dir),"music-yi",45,None,"2026-12-14");
+    }
+}
+
+#[test]
+fn island_122_weather_warning_gallery(){
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    for (text,name) in [("寒潮蓝色预警","cold"),("高温橙色预警","heat"),("雷暴黄色预警","storm"),("暴雨红色预警","rain")]{
+        let mut h=H::new();
+        h.app.settings.notifications=true;h.app.settings.visible_pages.fill(true);
+        h.app.settings.pet=true;h.app.settings.island_shape=crate::model::IslandShape::Pill;
+        for _ in 0..32{h.frame(vec![]);}
+        h.app.alert("天气预警",format!("{text}\n演示数据 · 和风天气"),crate::app::WEATHER_PAGE,false);
+        for _ in 0..40{h.frame(vec![]);}
+        assert!(h.app.notice.as_ref().is_some_and(|a|a.slim_reminder()&&crate::app::App::priority_alert(a)));
+        if let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS"){
+            shoot_feature(&mut h,&mut feature_raster(),std::path::Path::new(&dir),&format!("warn-{name}"),20,None,"2026-12-14");
+        }
+        h.click_card_control("slim-reminder");
+        assert_eq!(h.app.page(),crate::app::WEATHER_PAGE);
+    }
+}
+
+#[test]
+fn island_122_lyric_alignment_gallery(){
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();h.app.settings.island_lyrics=true;
+    h.media=crate::smtc::NowPlaying{title:"试听".into(),artist:"Jino".into(),playing:true,position:6.,duration:120.,..Default::default()};
+    let mut raster=feature_raster();
+    for (name,line) in [("credits","作曲 : 刘葛吾"),("ko","조건 (LOVE OPTIONS)"),("jp","さくら、空の下で。"),("thai","คืนนี้ที่เชียงใหม่"),("tibet","བཀྲ་ཤིས་བདེ་ལེགས།"),("ui","بەبە بۆبۆ بڭب بھب"),("num","第 3 段 · 09:41 / 56%"),("mix","春日 (Live) · 第 2 季")] {
+        h.app.set_lyrics("试听","Jino",120.,crate::lyrics::parse_lrc(&format!("[00:04]{line}\n[00:28]下一行")));
+        for _ in 0..16{h.frame(vec![]);}
+        if let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS"){
+            shoot_feature(&mut h,&mut raster,std::path::Path::new(&dir),&format!("lyric-{name}"),48,None,"2026-12-14");
+        }
+    }
+}

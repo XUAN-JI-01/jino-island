@@ -40,6 +40,17 @@ impl App {
     }
 
     fn advance_scroll(&mut self, p:Pos2, env:&Env, next:bool) -> bool {
+        if self.page == MUSIC_PAGE && self.show_lyrics && self.lyric_fallback().is_some()
+            && hit(p, 243., 28., 379., 102.)
+        {
+            if let Some(lyrics) = self.ly.lyrics.as_ref().filter(|l| l.synced && !l.lines.is_empty()) {
+                let line = self.ly.browsing_line.filter(|(_, until)| *until > self.t)
+                    .map(|(i, _)| i).unwrap_or_else(|| lyrics.index_at(self.lyric_position()).unwrap_or(0));
+                let target = if next { (line + 1).min(lyrics.lines.len() - 1) } else { line.saturating_sub(1) };
+                self.ly.browsing_line = Some((target, self.t + 6.));
+                return true;
+            }
+        }
         let limit = match self.page {
             CALENDAR_PAGE => self.calendar_scroll(p, env),
             TODO_PAGE if hit(p,196.,31.,377.,124.) => Some((&mut self.todo_first, self.todos.items.len().saturating_sub(3))),

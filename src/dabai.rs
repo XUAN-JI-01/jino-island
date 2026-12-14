@@ -27,6 +27,7 @@ pub(crate) struct Preferences {
     pub workbuddy:bool,pub kimi:bool,pub doubao:bool,pub jimeng_enabled:bool,pub jimeng_cli:String,
     pub agent:bool, pub claude:bool, pub codex:bool, pub quota:bool, pub status_first:bool,
     pub auto_edge:bool, pub edge_delay:u32, pub dwell:f32, pub click_only:bool,
+    pub atmosphere:crate::atmosphere::Preferences,
     pub idle_fold:crate::idle_resident::Preferences,
     pub keep_agent:bool, pub keep_music:bool, pub keep_timer:bool, pub privacy_lights:bool,
     pub toolbar:Vec<String>,
@@ -38,8 +39,8 @@ pub(crate) struct Preferences {
     pub popup_wait:bool, pub popup_done:bool,pub reply_popup:bool, pub agent_sound:bool, pub island_approval:bool,
 }
 impl Default for Preferences {
-    fn default()->Self {Self{scenes:Default::default(),home_tile_sizes:Default::default(),home_tile_positions:Default::default(),home_widgets:vec![8,4,1,0],home_apps:crate::island_home::defaults(),home_enabled:true,controls_enabled:true,payroll:Default::default(),check_releases:false,message_sources:Vec::new(),inbox_qq:None,inbox_mail:true,workbuddy:true,kimi:true,doubao:true,jimeng_enabled:false,jimeng_cli:String::new(),agent:true,claude:true,codex:true,quota:true,status_first:true,
-        wireless_aliases:Default::default(),brightness_target:None,auto_edge:false,edge_delay:30,dwell:0.65,click_only:false,idle_fold:Default::default(),
+    fn default()->Self {Self{atmosphere:Default::default(),scenes:Default::default(),home_tile_sizes:Default::default(),home_tile_positions:Default::default(),home_widgets:vec![8,4,1,0],home_apps:crate::island_home::defaults(),home_enabled:true,controls_enabled:true,payroll:Default::default(),check_releases:false,message_sources:Vec::new(),inbox_qq:None,inbox_mail:true,workbuddy:true,kimi:true,doubao:true,jimeng_enabled:false,jimeng_cli:String::new(),agent:true,claude:true,codex:true,quota:true,status_first:true,
+        wireless_aliases:Default::default(),brightness_target:None,auto_edge:false,edge_delay:30,dwell:0.35,click_only:false,idle_fold:Default::default(),
         keep_agent:true,keep_music:true,keep_timer:true,privacy_lights:true,toolbar:Vec::new(),camera_light:true,mic_light:true,location_light:true,unread_light:true,indicator_colors:IndicatorColors::default(),hidden_agent_quotas:Vec::new(),
         jimeng_pinned:false,local_activity:true,show_session_title:false,first_seen_sort:false,group_sessions:0,
         popup_wait:true,popup_done:false,reply_popup:true,agent_sound:false,island_approval:true}}

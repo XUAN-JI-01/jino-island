@@ -107,11 +107,22 @@ mod pipe {
         });
         let _=CloseHandle(handle);same
     }}
-    fn serve(mut file:File, queue:mpsc::Sender<Delivery>, ctx:eframe::egui::Context)->Option<()>{
+    fn serve(mut file:File, queue:mpsc::Sender<Delivery>, mcp:mpsc::SyncSender<crate::mcp::Request>, ctx:eframe::egui::Context)->Option<()>{
         if !same_program(&file,false){return None;}
         let mut len=[0;4];file.read_exact(&mut len).ok()?;
         let len=u32::from_le_bytes(len) as usize;if len>LIMIT{return None;}
         let mut bytes=vec![0;len];file.read_exact(&mut bytes).ok()?;
+        if let Some(call)=bytes.strip_prefix(b"MCP1"){
+            let request=serde_json::from_slice(call).ok()?;
+            let (tx,rx)=mpsc::sync_channel(1);
+            mcp.try_send(crate::mcp::Request{params:request,tx,deadline:Instant::now()+Duration::from_secs(3)}).ok()?;
+            ctx.request_repaint();
+            let mut answer=rx.recv_timeout(Duration::from_secs(4)).ok()?;
+            answer.push(b'\n');
+            if answer.len()>LIMIT{return None;}
+            file.write_all(&answer).ok()?;
+            return Some(());
+        }
         let event:Event=serde_json::from_slice(&bytes).ok()?;
         let waiting=event.stage==Stage::Approval;
         let (tx,rx)=mpsc::sync_channel(1);
@@ -132,31 +143,48 @@ mod pipe {
         if waiting {ctx.request_repaint();}
         Some(())
     }
-    pub(super) fn listen(ctx:eframe::egui::Context)->mpsc::Receiver<Delivery>{
+    pub(super) fn listen(ctx:eframe::egui::Context, mcp:mpsc::SyncSender<crate::mcp::Request>)->mpsc::Receiver<Delivery>{
         let (tx,rx)=mpsc::channel();let name=HSTRING::from(address());
         std::thread::spawn(move||loop{
             let handle=unsafe{CreateNamedPipeW(&name,PIPE_ACCESS_DUPLEX,PIPE_TYPE_BYTE|PIPE_READMODE_BYTE|PIPE_WAIT|PIPE_REJECT_REMOTE_CLIENTS,48,8192,8192,0,None)};
             if handle.is_invalid(){if io::Error::last_os_error().raw_os_error()==Some(231){std::thread::sleep(Duration::from_millis(70));continue;}break;}
             let file=unsafe{File::from_raw_handle(handle.0)};
             if unsafe{ConnectNamedPipe(handle,None)}.is_err_and(|err|err.code()!=ERROR_PIPE_CONNECTED.to_hresult()){continue;}
-            let queue=tx.clone();let ctx=ctx.clone();std::thread::spawn(move||serve(file,queue,ctx));
+            let queue=tx.clone();let ctx=ctx.clone();let mcp=mcp.clone();std::thread::spawn(move||serve(file,queue,mcp,ctx));
         });
         rx
     }
-    pub(super) fn call(event:&Event)->Option<u8>{
+    fn connect_pipe()->Option<File>{
         let name=address();
         let connect=||OpenOptions::new().read(true).write(true).custom_flags(0x0011_0000).open(&name);
-        let mut file=match connect(){Ok(f)=>f,Err(e) if e.raw_os_error()==Some(231)=>{
+        let file=match connect(){Ok(f)=>f,Err(e) if e.raw_os_error()==Some(231)=>{
             if !unsafe{WaitNamedPipeW(&HSTRING::from(name.as_str()),400)}.as_bool(){return None;}connect().ok()?
         },_=>return None};
         if !same_program(&file,true){return None;}
+        Some(file)
+    }
+    pub(super) fn tool(params:&Value)->Option<Value>{
+        use std::io::BufRead;
+        let mut bytes=b"MCP1".to_vec();serde_json::to_writer(&mut bytes,params).ok()?;
+        if bytes.len()>LIMIT{return None;}
+        let mut file=connect_pipe()?;
+        file.write_all(&(bytes.len() as u32).to_le_bytes()).ok()?;
+        file.write_all(&bytes).ok()?;
+        let mut body=Vec::new();
+        io::BufReader::new(file.take(LIMIT as u64)).read_until(b'\n',&mut body).ok()?;
+        serde_json::from_slice(&body).ok()
+    }
+    pub(super) fn call(event:&Event)->Option<u8>{
+        let mut file=connect_pipe()?;
         let bytes=serde_json::to_vec(event).ok()?;if bytes.len()>LIMIT{return None;}
         file.write_all(&(bytes.len() as u32).to_le_bytes()).ok()?; file.write_all(&bytes).ok()?;
         let mut answer=[0];file.read_exact(&mut answer).ok()?;Some(answer[0])
     }
 }
 #[cfg(windows)]
-pub(crate) fn listen(ctx:eframe::egui::Context)->mpsc::Receiver<Delivery>{pipe::listen(ctx)}
+pub(crate) fn listen(ctx:eframe::egui::Context, mcp:mpsc::SyncSender<crate::mcp::Request>)->mpsc::Receiver<Delivery>{pipe::listen(ctx,mcp)}
+#[cfg(windows)]
+pub(crate) fn tool(params:&Value)->Option<Value>{pipe::tool(params)}
 #[cfg(windows)]
 pub fn run_hook(source:&str) {
     let Some(agent)=Agent::ALL.into_iter().find(|a|a.key()==source)else{return;};
@@ -193,7 +221,7 @@ mod tests {
         let _lock=crate::ui_tests::ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
         let profile=std::env::temp_dir().join(format!("capsule-pipe-test-{}",std::process::id()));
         std::env::set_var("DAOZAI_DATA_DIR",&profile);
-        let events=listen(eframe::egui::Context::default());
+        let events=listen(eframe::egui::Context::default(),mpsc::sync_channel(1).0);
         let start=|provider:&str,id:&str|{
             let mut child=Command::new(std::env::current_exe().unwrap()).args(["--exact","agent_bridge::tests::capsule_desk_child_hook","--nocapture"])
                 .env("CODEX_HOME",profile.join("codex")).env("CLAUDE_CONFIG_DIR",profile.join("claude"))

@@ -526,6 +526,7 @@ impl App {
                 }
             }
         }
+        let shift=c.scroll_lead("clipboard",self.clip_first,16.);
         if count > CLIP_ROWS {
             let thumb = (79. * CLIP_ROWS as f32 / count as f32).max(12.);
             let travel = (79. - thumb) * self.clip_first as f32 / (count - CLIP_ROWS) as f32;
@@ -548,7 +549,7 @@ impl App {
             .enumerate()
         {
             let index = self.clip_first + row;
-            if let Some(action) = clip_row(c, index, 44. + 22.5 * row as f32, entry) {
+            if let Some(action) = clip_row(c, index, 44. + 22.5 * row as f32+shift, entry) {
                 chosen = Some((action, entry.text.clone()));
             }
         }

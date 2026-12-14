@@ -19,7 +19,7 @@ impl Line {
     pub fn layout(ctx: &egui::Context, text: &str, ink: Color32, elapsed: f32, duration: Option<f32>) -> Self {
         let mut job = crate::paint::status_text(&rtl_text::display(text), 12., ink);
         job.break_on_newline = false;
-        Self { galley: ctx.fonts(|fonts| fonts.layout_job(job)), rtl: rtl_text::starts_rtl(text), elapsed, duration }
+        Self { galley: crate::paint::align_ink(ctx.fonts(|fonts| fonts.layout_job(job))), rtl: rtl_text::starts_rtl(text), elapsed, duration }
     }
 
     pub fn paint(&self, card: &Card, left: f32, right: f32, height: f32, animate: bool) {

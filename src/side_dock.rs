@@ -65,6 +65,10 @@ impl App {
         }));
         if self.payroll_pinned(){items.push(SideItem::Pay);}
         if self.notification_bell().is_some() { items.push(SideItem::Bell); }
+        if self.active_only() {
+            items.retain(|i| matches!(i, SideItem::Pet | SideItem::Focus | SideItem::Bell | SideItem::AgentTitle)
+                || matches!(i,SideItem::Music) && self.media.playing);
+        }
         if !self.settings.resident_order.is_empty() {
             items.sort_by_key(|row| self.side_resident_key(*row).rank(&self.settings.resident_order));
         }

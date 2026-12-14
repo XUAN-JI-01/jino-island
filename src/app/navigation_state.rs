@@ -113,7 +113,9 @@ impl App {
     }
     pub(super) fn page_e(&self)->f32 {(self.t-self.page_t0) as f32}
     pub(super) fn page_slide_offset(&self,e:f32)->f32 {
-        let amount=lerp(PAGE_SLIDE,0.,smoothstep(0.,PAGE_TURN_DURATION,e));
+        if !bar::animations_enabled() { return 0.; }
+        let u=(e/PAGE_TURN_DURATION).clamp(0.,1.);
+        let amount=PAGE_SLIDE*(-6.2*u).exp()*((5.9*u).cos()+1.05*(5.9*u).sin())*(1.-smoothstep(0.78,1.,u));
         amount*self.page_dir
     }
     pub(super) fn page_slide_alpha(e:f32)->f32 {smoothstep(0.03,0.28,e)}

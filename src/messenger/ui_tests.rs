@@ -39,7 +39,7 @@ fn office_settings_are_independent_default_off_and_survive_restart(){
     assert!(h.app.pending_messengers.is_empty());
 }
 #[test]
-fn wechat_wake_settings_switch_modes_and_validate_the_shortcut() {
+fn wechat_collapsed_sources_automatically_enable_wake_and_keep_legacy_shortcuts() {
     use crate::model::{Settings, WechatWakeMethod};
     let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut h = H::new();
@@ -79,62 +79,35 @@ fn wechat_wake_settings_switch_modes_and_validate_the_shortcut() {
         draw(h, vec![]);
     };
 
-    let click = |h: &mut H, label: &str| {
-        let pos = text_position(h, label).unwrap_or_else(|| panic!("控件缺失或被裁切：{label}"));
-        click_at(h, pos);
-    };
-    let toggle_tray = |h: &mut H| {
-        let title = text_position(h, "托盘一键唤起").expect("原托盘开关应当保留");
-        let pos = h.shapes.iter().find_map(|shape| match &shape.shape {
-            egui::Shape::Rect(rect) if rect.rect.size() == egui::vec2(crate::extras::SETTINGS_SWITCH_W, 20.0)
-                && (rect.rect.center().y - title.y).abs() < 15.0 => Some(rect.rect.center()),
-            _ => None,
-        }).expect("托盘开关应与标题在同一行");
-        click_at(h, pos);
-    };
-
     for _ in 0..3 { draw(&mut h, vec![]); }
-    assert!(text_position(&h,"托盘一键唤起").is_none());
-    let row=text_position(&h,"微信").expect("微信来源应始终可见");
-    let arrow=h.shapes.iter().find_map(|item|match &item.shape{
-        egui::Shape::Text(t) if matches!(t.galley.text(),"\u{e76c}"|"›")
-            && (t.visual_bounding_rect().center().y-row.y).abs()<22.0 =>Some(t.visual_bounding_rect().center()),
+    assert!(text_position(&h,"微信").is_none(),"来源默认折叠");
+    let header=h.shapes.iter().find_map(|item|match &item.shape{
+        egui::Shape::Text(t) if t.galley.text().starts_with("聊天与协作")=>Some(t.visual_bounding_rect().center()),
         _=>None,
-    }).expect("微信子设置应提供可点击的展开箭头");
-    click_at(&mut h,arrow);
-    assert!(!h.app.settings.wechat_tray_open);
-    assert_eq!(h.app.settings.wechat_wake_method, WechatWakeMethod::Tray);
-    assert!(text_position(&h, "系统托盘").is_none());
-    assert!(text_position(&h, "快捷键优先").is_none());
-    toggle_tray(&mut h);
+    }).expect("聊天与协作入口");
+    click_at(&mut h,header);
+    for _ in 0..4 { draw(&mut h,vec![]); }
+    let title=text_position(&h,"微信").expect("展开后微信来源可见");
+    assert!(text_position(&h,"托盘一键唤起").is_none());
     assert!(h.app.settings.wechat_tray_open);
-    assert!(text_position(&h, "系统托盘").is_some());
-    assert!(text_position(&h, "例如 Ctrl+Alt+W").is_none());
-    click(&mut h, "快捷键优先");
-    assert_eq!(h.app.settings.wechat_wake_method, WechatWakeMethod::Shortcut);
-    assert!(text_position(&h, "适合微信单开且缩进托盘。点击提醒时模拟一次按键，未能唤起时改用系统托盘。").is_some());
-    click(&mut h, "例如 Ctrl+Alt+W");
-    let invalid_hint = "当前使用系统托盘。组合键需用 Ctrl、Alt 或 Shift 搭配字母、数字或 F1–F12。";
-    draw(&mut h, vec![egui::Event::Text("Ctrl+".into())]);
-    assert!(text_position(&h, invalid_hint).is_some());
-    draw(&mut h, vec![egui::Event::Text("Alt+W".into())]);
-    assert!(text_position(&h, invalid_hint).is_none());
-    let saved = Settings::load();
-    assert!(saved.wechat_tray_open);
-    assert_eq!(saved.wechat_wake_method, WechatWakeMethod::Shortcut);
-    assert_eq!(saved.wechat_wake_shortcut, "Ctrl+Alt+W");
-    click(&mut h, "系统托盘");
-    assert_eq!(h.app.settings.wechat_wake_method, WechatWakeMethod::Tray);
-    click(&mut h, "快捷键优先");
-    assert!(text_position(&h, "Ctrl+Alt+W").is_some());
-
-    toggle_tray(&mut h);
-    assert!(!h.app.settings.wechat_tray_open);
-    assert!(text_position(&h, "快捷键优先").is_none());
-    assert!(text_position(&h, "Ctrl+Alt+W").is_none());
-    toggle_tray(&mut h);
-    assert!(text_position(&h, "Ctrl+Alt+W").is_some());
-    assert_eq!(h.app.settings.wechat_wake_method, WechatWakeMethod::Shortcut);
+    assert_eq!(h.app.settings.wechat_wake_method,WechatWakeMethod::Tray);
+    let pos=h.shapes.iter().find_map(|shape| match &shape.shape {
+        egui::Shape::Rect(rect) if rect.rect.size() == egui::vec2(crate::extras::SETTINGS_SWITCH_W,20.0)
+            && (rect.rect.center().y-title.y).abs()<18.0 =>Some(rect.rect.center()),
+        _=>None,
+    }).expect("微信行应保留开关");
+    click_at(&mut h,pos);
+    assert!(!h.app.settings.wechat_notifications);
+    h.app.settings.wechat_tray_open=false;
+    click_at(&mut h,pos);
+    assert!(h.app.settings.wechat_notifications && h.app.settings.wechat_tray_open);
+    // Previously saved shortcuts remain usable without a second settings panel.
+    h.app.settings.wechat_wake_method=WechatWakeMethod::Shortcut;
+    h.app.settings.wechat_wake_shortcut="Ctrl+Alt+W".into();
+    h.app.settings.save();
+    let saved=Settings::load();
+    assert_eq!(saved.wechat_wake_shortcut,"Ctrl+Alt+W");
+    assert_eq!(saved.wechat_wake_method,WechatWakeMethod::Shortcut);
 }
 
 

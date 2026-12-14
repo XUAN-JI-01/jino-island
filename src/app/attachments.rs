@@ -128,11 +128,12 @@ impl App {
         let limit=health.len().saturating_sub(3) as f32*cell;
         let scroll=if cursor.is_some_and(|p|rect.contains(p)) && limit>0. {ctx.input(|i|i.raw_scroll_delta.y)*0.5} else {0.};
         self.messenger_scroll=(self.messenger_scroll-scroll).clamp(0.,limit);
+        let y_scroll=c.scroll_position("unread-health",self.messenger_scroll).clamp(0.,limit);
         let card=c.faded(self.messenger_appear());
         let inner=card.clipped(0.,2.,UNREAD_W,h-4.);
         let x=UNREAD_W*0.5;
         for (i,&kind) in health.iter().enumerate() {
-            let y=2.+(i as f32+0.5)*cell-self.messenger_scroll;
+            let y=2.+(i as f32+0.5)*cell-y_scroll;
             if !(-cell..=h+cell).contains(&y){continue;}
             let area=Rect::from_min_size(egui::pos2(0.,y-cell/2.),egui::vec2(UNREAD_W,cell));
             if health_button(&inner,kind,x,y,true,area){self.confirm_health_reminder(kind);}

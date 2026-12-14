@@ -108,14 +108,28 @@ fn read_session(session: &Session, cache: &mut ArtworkCache) -> Option<NowPlayin
     use windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackControls as Buttons;
     let playing = state == Some(Status::Playing);
     let clock = timeline(session, playing, speed);
+    let cloud = public_players::netease(&source);
+    let toggle = flag(Buttons::IsPlayPauseToggleEnabled)
+        || (cloud && match state {
+            Some(Status::Playing) => flag(Buttons::IsPauseEnabled),
+            Some(Status::Paused | Status::Stopped) => flag(Buttons::IsPlayEnabled),
+            _ => false,
+        });
+    let window_controls = cloud && !toggle && !flag(Buttons::IsPreviousEnabled)
+        && !flag(Buttons::IsNextEnabled) && {
+            cache.captions.refresh();
+            cache.captions.title(&source).is_some()
+        };
     let published = Published {
+        window_controls,
+        lyric_fallback: None,
         status: matches!(
             state,
             Some(Status::Playing | Status::Paused | Status::Stopped)
         ),
         stopped: state == Some(Status::Stopped),
         timeline: clock.is_some(),
-        toggle: flag(Buttons::IsPlayPauseToggleEnabled),
+        toggle,
         seek: flag(Buttons::IsPlaybackPositionEnabled)
             || super::is_qqmusic(&source)
             || apple_music::is_source(&source),
@@ -139,6 +153,11 @@ fn read_session(session: &Session, cache: &mut ArtworkCache) -> Option<NowPlayin
         _ => MediaKind::Unknown,
     };
     let mut artist = text(Props::Artist);
+    if cloud && artist.is_empty() {
+        if let Some(parts) = crate::lyrics::split_title_artist(&title) {
+            (title, artist) = parts;
+        }
+    }
     let mut album = text(Props::AlbumTitle);
     if apple_music::is_source(&source) {
         (artist, album) = apple_music::metadata(artist, album);

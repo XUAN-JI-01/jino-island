@@ -284,8 +284,7 @@ impl App {
 
     fn list_offset(&self, c: &Card, view: View, len: usize) -> f32 {
         let target = self.performance.list_first.min(len.saturating_sub(LIST_ROWS)) as f32;
-        let duration = if crate::bar_layout::animations_enabled() { 0.16 } else { 0.0 };
-        c.ui.ctx().animate_value_with_time(egui::Id::new(("performance-list-offset", view.key())), target, duration)
+        c.scroll_position(("performance-list-offset",view.key()),target).clamp(0.,len.saturating_sub(LIST_ROWS) as f32)
     }
 
     // ---------- 展开页 ----------

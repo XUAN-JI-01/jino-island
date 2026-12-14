@@ -38,6 +38,7 @@ impl App {
                 ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
             }
         });
+        self.quick_settings(ui);
         settings_label(ui, crate::tr!("颜色模式", "Color Mode"));
         settings_card(ui, |ui| {
             let options = [
@@ -178,6 +179,8 @@ impl App {
                 78.,
             ) {
                 prefs.glass_blur = prefs.skin == Skin::GlassDark;
+                prefs.dabai.atmosphere.pack = 0;
+                self.atmosphere.trial = None;
                 ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
             }
             settings_hint(
@@ -225,6 +228,12 @@ impl App {
         });
         settings_label(ui, crate::tr!("岛体显示", "Island Display"));
         settings_card(ui, |ui| {
+            let mut simple = self.active_only();
+            if setting_row(ui,crate::tr!("简洁模式","Active items only"),
+                crate::tr!("只保留正在进行的活动，关闭后恢复原来的排列。","Show ongoing activity and restore your layout when disabled."),&mut simple) {
+                self.toggle_active_only();
+            }
+            ui.separator();
             let mut strip = self.settings.minimal;
             if setting_row(
                 ui,
@@ -254,6 +263,7 @@ impl App {
                 setting_row(ui,crate::tr!("OLED 像素偏移","OLED Pixel Shift"),crate::tr!("防止 OLED 屏幕烧屏：收起静止时让岛体缓慢移动几个像素，不改动你保存的位置","Move the collapsed island a few pixels to reduce OLED burn-in. Your saved position is preserved."),&mut self.settings.oled_shift);
             });
         });
+        self.atmosphere_settings(ui);
         self.expression_gallery(ui);
     }
     pub(super) fn position_preferences(&mut self, ui: &mut Ui) {

@@ -15,6 +15,7 @@ impl App {
     pub(super) fn tune_morph(&mut self, opening: bool) {
         let soft_lens = bar::animations_enabled() && self.effective_skin() == model::Skin::Liquid;
         let axes = match (opening, soft_lens) {
+            (false, false) if bar::animations_enabled() => [(540., 0.86),(580.,0.9)],
             (false, false) => [CLOSE; 2],
             (true, false) => [OPEN_W, OPEN_H],
             (false, true) => [(520., 0.79), (520., 0.80)],

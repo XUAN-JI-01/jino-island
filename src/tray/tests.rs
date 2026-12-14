@@ -13,16 +13,17 @@
     #[test]
     fn menu_order_checks_and_separator() {
         for (state, want) in [
-            (State { pet: false, minimal: false, autostart: false }, [false, false, false]),
-            (State { pet: true, minimal: false, autostart: true }, [true, true, false]),
-            (State { pet: false, minimal: true, autostart: false }, [false, false, true]),
+            (State { pet: false, minimal: false, active_only:true, autostart: false }, [false, false, false]),
+            (State { pet: true, minimal: false, active_only:false, autostart: true }, [true, true, false]),
+            (State { pet: false, minimal: true, active_only:false, autostart: false }, [false, false, true]),
         ] {
             let menu = popup_menu(state).expect("创建菜单");
             let items = menu_items(menu);
-            assert_eq!(items.len(), 7, "6 项 + 1 分隔线");
-            assert!(items[3].2, "第 4 项是分隔线");
+            assert_eq!(items.len(), 8, "7 项 + 1 分隔线");
+            assert!(items[4].2, "第 5 项是分隔线");
             let texts: Vec<_> = items.iter().filter(|i| !i.2).map(|i| i.0.as_str()).collect();
-            assert_eq!(texts, ["开机启动", "Jino", "收至灵动条", "设置…", "关于Jino的小岛", "退出"]);
+            assert_eq!(texts, ["开机启动", "Jino", "收至灵动条", "简洁模式", "设置…", "关于Jino的小岛", "退出"]);
+            assert_eq!(items[3].1,state.active_only);
             assert_eq!([items[0].1, items[1].1, items[2].1], want, "勾选态应与状态一致");
             unsafe {
                 let _ = DestroyMenu(menu);

@@ -168,7 +168,7 @@ impl App {
         let within = ctx
             .pointer_hover_pos()
             .is_some_and(|point| c.rect(36., 34., 347., WEATHER_H - 48.).contains(point));
-        let ticking = c.live && (within || env.t - seen < AMBIENT_SECS);
+        let ticking = self.weather_motion(c,env) && (within || env.t - seen < AMBIENT_SECS);
         let time = ambient_clock(ctx, Id::new(("weather-ambient", c.live)), ticking, env.t);
         let now = chrono::Utc::now().timestamp();
         let has_hours = self.weather.snapshot.as_ref().is_some_and(|r| r.hours.iter().any(|h|h.at>now));
@@ -181,6 +181,7 @@ impl App {
         }
     }
     pub(crate) fn page_weather(&mut self, c: &Card, header: &Card, env: &Env, cmds: &mut Vec<Cmd>) {
+        if self.weather_scene(c,env) {return;}
         self.forecast_refresh_control(header);
         if self.weather.snapshot.is_some() {
             self.forecast_layers(c, env);

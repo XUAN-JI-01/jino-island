@@ -31,16 +31,18 @@ pub struct State {
     pub autostart: bool,
     pub pet: bool,
     pub minimal: bool,
+    pub active_only: bool,
 }
 impl State {
     fn bits(self) -> u8 {
-        u8::from(self.autostart) | u8::from(self.pet) << 1 | u8::from(self.minimal) << 2
+        u8::from(self.autostart) | u8::from(self.pet) << 1 | u8::from(self.minimal) << 2 | u8::from(self.active_only) << 3
     }
     fn decode(flags: u8) -> Self {
         Self {
             autostart: flags & 1 != 0,
             pet: flags & 2 != 0,
             minimal: flags & 4 != 0,
+            active_only: flags & 8 != 0,
         }
     }
 }
@@ -52,6 +54,7 @@ pub enum Event {
     OpenAppearance,
     OpenCalendar,
     ToggleMinimal,
+    ToggleActiveOnly,
     ToggleAutostart,
 }
 struct Context {

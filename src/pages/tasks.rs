@@ -360,13 +360,14 @@ impl App {
             }
             let mut shown = 0;
             let first = self.todo_first.min(count.saturating_sub(1));
+            let shift=if draft {0.} else {c.scroll_lead("tasks",first,19.)};
             for (slot, &idx) in order[first..]
                 .iter()
                 .filter(|&&i| Some(i) != self.editing)
                 .take(3 - offset)
                 .enumerate()
             {
-                let y = 46. + 22. * (slot + offset) as f32;
+                let y = 46. + 22. * (slot + offset) as f32 + shift;
                 if let Some(cmd) = task_row(
                     c,
                     &self.todos.items[idx],

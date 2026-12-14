@@ -46,7 +46,12 @@ pub(crate) fn is_browser_process(name: &str) -> bool {
         .iter()
         .any(|s| browser.eq_ignore_ascii_case(s))
 }
+mod tiles;
 pub(super) fn browser_overlaps_island(window: RECT, island: RECT, dock: Dock) -> bool {
+    let (x0,y0,x1,y1) = island_region(island,dock);
+    x0 < window.right as f32 && y0 < window.bottom as f32 && x1 > window.left as f32 && y1 > window.top as f32
+}
+fn island_region(island:RECT,dock:Dock)->(f32,f32,f32,f32) {
     let left = island.left as f32;
     let top = island.top as f32;
     let right = island.right as f32;
@@ -72,10 +77,7 @@ pub(super) fn browser_overlaps_island(window: RECT, island: RECT, dock: Dock) ->
             (x - w, top, x + w, top + h)
         }
     };
-    x0 < window.right as f32
-        && y0 < window.bottom as f32
-        && x1 > window.left as f32
-        && y1 > window.top as f32
+    (x0,y0,x1,y1)
 }
 #[cfg(test)]
 pub(super) fn window_covers_side(window: RECT, island: RECT, dock: Dock) -> bool {
@@ -90,7 +92,7 @@ pub(super) fn avoidance_matches(path: &str, rules: &Settings) -> bool {
             && Path::new(path)
                 .file_name()
                 .and_then(|n| n.to_str())
-                .is_some_and(is_browser_process)
+                .is_some_and(|n|is_browser_process(n)||n.eq_ignore_ascii_case("winword.exe"))
 }
 fn collect_until<F: FnMut(HWND) -> bool>(mut predicate: F) -> Result<()> {
     struct Visit<'a> {
@@ -244,7 +246,14 @@ pub fn browser_at_top(bounds: RECT, rules: &Settings) -> Option<bool> {
             return None;
         }
         LAST.with(|state| {
-            avoidance_for_window(h, bounds, pid, rules, state, || process_image_path(pid))
+            let matched = avoidance_for_window(h, bounds, pid, rules, state, || process_image_path(pid))?;
+            if !matched { tiles::reset();return Some(false); }
+            let host = if info(h).app_window { h } else {
+                state.get().filter(|(owner,id)| *id == pid && window_pid(*owner)==pid).map_or(h,|v|v.0)
+            };
+            // Keep explicit whole-app rules for popups owned by a different process.
+            if !visible_desktop_window(host) {return Some(true)}
+            Some(tiles::overlap(host,island_region(bounds,rules.dock)))
         })
     }
 }

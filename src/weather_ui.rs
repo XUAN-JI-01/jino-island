@@ -6,6 +6,8 @@ use crate::weather::{self, Kind};
 use eframe::egui::{self, Color32};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 mod card;
+mod scenes;
+pub(crate) mod hazards;
 mod cities;
 mod glyphs;
 mod graphics;

@@ -32,7 +32,7 @@ choice!(Skin {
     GlassDark = "frosted",
     Fluid = "fluid",
 });
-choice!(IslandShape { Notch = "notch", Pill = "pill" });
+choice!(IslandShape { Pill = "pill", Notch = "notch" });
 choice!(Dock { Top = "top", Bottom = "bottom", Left = "left", Right = "right" });
 choice!(ResidentDate { Off = "off", Gregorian = "gregorian", LunarOnly = "lunar-only", Lunar = "lunar" });
 
@@ -102,7 +102,7 @@ impl Skin {
 }
 
 impl IslandShape {
-    pub const ALL: [Self; 2] = [Self::Notch, Self::Pill];
+    pub const ALL: [Self; 2] = [Self::Pill, Self::Notch];
     pub fn parse(key: &str) -> Self {
         Self::decode(key).unwrap_or_default()
     }
@@ -193,7 +193,7 @@ mod tests {
             IslandShape::ALL
         );
         assert_eq!(Dock::parse("missing"), Dock::Top);
-        assert_eq!(IslandShape::parse("missing"), IslandShape::Notch);
+        assert_eq!(IslandShape::parse("missing"), IslandShape::Pill);
         for mode in [
             ResidentDate::Off,
             ResidentDate::Lunar,

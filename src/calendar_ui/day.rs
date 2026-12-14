@@ -375,6 +375,7 @@ impl App {
                 H::Center,
             );
         }
+        let sliding=c.shifted(0.,c.scroll_lead("day-rows",first,12.));
         for (index, (date, entry)) in remaining.skip(first).take(DAY_ROWS).enumerate() {
             let next = Row {
                 day: date,
@@ -383,7 +384,7 @@ impl App {
                 entry,
                 focus,
             }
-            .paint(c, now, today);
+            .paint(&sliding, now, today);
             if next.is_some() {
                 action = next;
             }

@@ -74,6 +74,7 @@ struct Shell {
     system_ready: bool,
     #[cfg(windows)]
     system_rx: std::sync::mpsc::Receiver<daozai::system::Observation>,
+    game:bool,
     fullscreen: Option<daozai::display_layout::Bounds>,
     input_state:daozai::input::Monitor,
     #[cfg(windows)]
@@ -250,6 +251,7 @@ impl Shell {
         let tray = if profiling_island(){None}else{app.start_tray(daozai::tray::State {
             pet: app.settings.pet,
             minimal: app.settings.minimal,
+            active_only: app.active_only(),
             autostart,
         })};
         diagnostics::startup("初始化通知监听");
@@ -327,6 +329,7 @@ impl Shell {
             system_state,
             #[cfg(windows)] system_ready:false,
             #[cfg(windows)] system_rx,
+            game:false,
             fullscreen:None,
             input_state:daozai::input::Monitor::new(initial_input),
             #[cfg(windows)] input_keys:None,
@@ -370,6 +373,7 @@ impl Shell {
                     self.app.set_pet(!self.app.settings.pet);
                     self.app.say(if self.app.settings.pet { daozai::tr!("Jino 已打开", "Jino enabled") } else { daozai::tr!("Jino 已关闭", "Jino disabled") });
                 }
+                Event::ToggleActiveOnly => self.app.toggle_active_only(),
                 Event::ToggleMinimal => {
                     self.app.set_minimal(!self.app.settings.minimal);
                     self.app.say(if self.app.settings.minimal { daozai::tr!("已开启收至灵动条", "Collapse to strip enabled") } else { daozai::tr!("已关闭收至灵动条", "Collapse to strip disabled") });
@@ -378,7 +382,7 @@ impl Shell {
             }
         }
         if let Some(t) = &self.tray {
-            t.sync(tray::State { pet: self.app.settings.pet, minimal: self.app.settings.minimal, autostart: self.autostart });
+            t.sync(tray::State { pet: self.app.settings.pet, minimal: self.app.settings.minimal, active_only:self.app.active_only(), autostart: self.autostart });
         }
     }
 
@@ -475,7 +479,7 @@ impl eframe::App for Shell {
             let sample_liquid=!env.material_active || !env.material_appearance.ready;
             #[cfg(not(feature="sdk-material"))]
             let sample_liquid=true;
-            let needs_brightness=skin.is_glass() || (skin==daozai::model::Skin::Liquid && sample_liquid);
+            let needs_brightness=self.app.ambient_enabled() || skin.is_glass() || (skin==daozai::model::Skin::Liquid && sample_liquid);
             if needs_brightness && !self.hidden && !env.screen_locked {
                 let sampler=self.backdrop.get_or_insert_with(daozai::backdrop::Sampler::start);
                 let ppp=ctx.pixels_per_point();
@@ -576,8 +580,9 @@ impl eframe::App for Shell {
             let r = |r: egui::Rect| (r.left(), r.top(), r.width(), r.height());
             // 保留主窗口的事件循环，避免全屏隐藏后设置窗口无法关闭或重新打开。
             let quiet = self.hidden || env.screen_locked;
+            let passive=quiet || env.pass_input;
             let region = out.visible_region(env.screen_locked, self.hidden).map_or((0.,0.,0.,0.), r);
-            let hit=if quiet || out.click_through && out.notice_hit.is_none() {(0.0,0.0,0.0,0.0)} else {r(out.hit)};
+            let hit=if passive || out.click_through && out.notice_hit.is_none() {(0.0,0.0,0.0,0.0)} else {r(out.hit)};
             let ppp=ctx.pixels_per_point();
             let glass=if quiet {None}else{out.glass.as_deref()};
             #[cfg(all(windows, feature = "sdk-material"))]
@@ -592,7 +597,7 @@ impl eframe::App for Shell {
             });
             native.request_crop(tight,out.geometry_transitioning);
             let native_start=Instant::now();
-            let (wait,timings)=native.update(region, hit, if quiet{None}else{out.notice_hit.map(r)},if quiet{None}else{out.file_drop_zone.map(r)},glass,out.blur && !quiet,ppp, out.editing && !quiet, !quiet && out.expanded,if quiet {None}else{out.resident_clip.as_deref()},if quiet{&[]}else{&out.source_hits});
+            let (wait,timings)=native.update(region, hit, if passive{None}else{out.notice_hit.map(r)},if passive{None}else{out.file_drop_zone.map(r)},glass,out.blur && !quiet,ppp, out.editing && !quiet, !quiet && out.expanded,if quiet {None}else{out.resident_clip.as_deref()},if passive{&[]}else{&out.source_hits});
             native.clip_fullscreen_layers(out.collapsed_strip.filter(|_| self.hidden), ppp);
             let repaint_start=Instant::now();
             if let Some(wait)=wait {
@@ -608,7 +613,7 @@ impl eframe::App for Shell {
             native_cost=now-native_start;
             window_timings=Some((timings,hover_start-repaint_start,now-hover_start));
             _frame.root_window_offset=native.paint_offset();
-            native.set_page_scroll_area(out.page_scroll_area.filter(|_|!self.hidden && out.expanded),ppp);
+            native.set_page_scroll_area(out.page_scroll_area.filter(|_|!passive && out.expanded),ppp);
             let check_strip = self.strip_order_watch.check_due(out.collapsed_strip.is_some(), foreground_changed);
             if let Some(strip) = out.collapsed_strip.filter(|_| check_strip) {
                 native.keep_strip_visible(strip, ppp);
@@ -843,6 +848,10 @@ mod open_path_tests {
 }
 
 fn main() -> std::process::ExitCode {
+    #[cfg(windows)]
+    if std::env::args_os().nth(1).is_some_and(|arg|arg=="--mcp"){
+        return match daozai::mcp::stdio(){Ok(())=>std::process::ExitCode::SUCCESS,Err(_)=>std::process::ExitCode::FAILURE};
+    }
     #[cfg(windows)]
     if std::env::args_os().nth(1).is_some_and(|a|a=="--agent-hook") {
         daozai::agent_bridge::run_hook(&std::env::args().nth(2).unwrap_or_default());

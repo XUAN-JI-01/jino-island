@@ -265,6 +265,10 @@ impl Shell {
         frame.idle_seconds = Some(daozai::system::idle_seconds());
         frame.screen_locked = daozai::system::screen_locked();
         frame.fullscreen_hidden = self.hidden;
+        if let Some(w)=self.native.as_ref(){
+            self.app.sync_quick_access(w,frame);
+            if frame.pass_input {ctx.request_repaint_after(std::time::Duration::from_millis(30));}
+        }
         frame.browser_at_top = match self.native.as_mut() {
             Some(window) if self.app.settings.browser_minimal => {
                 window.browser_at_top(&self.app.settings)
@@ -328,6 +332,7 @@ impl Shell {
                 }
             }
             self.app.fullscreen_feedback(event.fullscreen.is_some());
+            self.game=event.game;
             self.fullscreen = event.fullscreen;
             self.system_state = sample;
             self.system_ready = true;
@@ -336,7 +341,7 @@ impl Shell {
             daozai::display_layout::selected(&self.app.displays, &self.app.settings.display_id);
         self.hidden = !self.app.dragging_position()
             && daozai::display_layout::hide_for_fullscreen(
-                self.app.settings.hide_fullscreen,
+                self.app.settings.hide_fullscreen || (self.game && self.app.guard_games()),
                 self.fullscreen,
                 display.map(|d| d.bounds),
             );

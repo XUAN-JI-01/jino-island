@@ -199,6 +199,7 @@ impl App {
         if !self.settings.notifications || self.fullscreen_hidden && health.is_some() {
             return;
         }
+        if self.focus_quiet() && !Self::priority_alert(&item) { return; }
         if system && internal && self.settings.system_notify {
             let sound = match (self.settings.sound, health) {
                 (false, _) => NotificationSound::Silent,
@@ -298,6 +299,10 @@ impl App {
                 n.duration = n.duration.max(age + 3.5);
                 n.awaiting_power = false;
             }
+        }
+        if self.focus_quiet() {
+            self.alerts.retain(Self::priority_alert);
+            self.notice.take_if(|n| !Self::priority_alert(n));
         }
         self.notice.take_if(|n| self.t > n.at + n.duration);
         if self.notice.is_none() {

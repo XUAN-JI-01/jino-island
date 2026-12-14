@@ -11,6 +11,7 @@ pub(super) struct Frost {
     layer: Option<Backdrop>,
     visible: bool,
     disabled: bool,
+    retry_after: Option<std::time::Instant>,
 }
 impl Frost {
     pub(super) fn hwnd(&self) -> Option<HWND> {
@@ -60,6 +61,7 @@ impl Window {
                 && !s.is_empty()
                 && translucent
                 && !self.frost.disabled
+                && self.frost.retry_after.is_none_or(|t| std::time::Instant::now() >= t)
                 && self.crop.applied.is_none()
                 && compositor_blur_allowed()
         });
@@ -71,7 +73,8 @@ impl Window {
             let layer = match Backdrop::new() {
                 Ok(layer) => layer,
                 Err(e) => {
-                    self.frost.disabled = true;
+                    self.frost.layer = None;
+                    self.frost.retry_after = Some(std::time::Instant::now() + std::time::Duration::from_secs(30));
                     glass_diagnostic(&format!("系统模糊窗口创建失败：{e:?}"));
                     return;
                 }
@@ -94,10 +97,11 @@ impl Window {
         {
             Err(e) => {
                 self.frost.hide();
-                self.frost.disabled = true;
+                self.frost.layer = None;
+                    self.frost.retry_after = Some(std::time::Instant::now() + std::time::Duration::from_secs(30));
                 glass_diagnostic(&format!("系统模糊窗口未能更新：{e:?}"));
             }
-            Ok(()) => self.frost.visible = true,
+            Ok(()) => { self.frost.retry_after = None; self.frost.visible = true; },
         }
     }
     pub(super) fn sync_input_style(&mut self, editing: bool, expanded: bool, through: bool) {

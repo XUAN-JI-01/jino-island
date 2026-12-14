@@ -47,6 +47,7 @@ pub struct Snapshot {
 #[derive(Clone, PartialEq, Eq)]
 pub struct Observation {
     pub fullscreen: Option<crate::display_layout::Bounds>,
+    pub game: bool,
     pub input: Option<crate::input::State>,
     pub system: Snapshot,
 }
@@ -242,6 +243,7 @@ pub fn observe(
                 system: initial,
                 input: keyboard,
                 fullscreen: None,
+                game: false,
             };
             let mut published = None;
             let mut next_devices = Instant::now();
@@ -251,6 +253,8 @@ pub fn observe(
                 if now >= next_devices {
                     state.system = Snapshot::read();
                     state.fullscreen = super::fullscreen();
+                    use windows::Win32::UI::Shell::{SHQueryUserNotificationState,QUNS_RUNNING_D3D_FULL_SCREEN};
+                    state.game = state.fullscreen.is_some() && unsafe { SHQueryUserNotificationState() }.is_ok_and(|s|s==QUNS_RUNNING_D3D_FULL_SCREEN);
                     next_devices = now + Duration::from_millis(500);
                 }
                 if crate::input::monitoring() {

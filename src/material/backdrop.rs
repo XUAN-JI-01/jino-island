@@ -10,6 +10,8 @@ use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
 
 #[path = "window_sources.rs"]
 mod sources;
+#[path = "desktop.rs"]
+mod desktop;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScreenRect {
@@ -230,6 +232,7 @@ pub struct CleanPlate {
 #[derive(Default)]
 pub struct Backdrop {
     sources: sources::WindowsBehind,
+    desktop: desktop::Source,
     plate: Option<CleanPlate>,
     scratch: Vec<u8>,
     generation: u64,
@@ -265,8 +268,12 @@ impl Backdrop {
             .ok_or("材质取样区域过大")?;
         self.scratch.clear();
         prepare_patch(&mut self.scratch, len);
-        self.sources
-            .paint(hwnd, omissions, rect, &mut self.scratch, Instant::now());
+        let cached=self.valid && self.plate.as_ref().is_some_and(|p|p.geometry.screen==rect);
+        match self.desktop.capture(hwnd,omissions,rect,&mut self.scratch,cached) {
+            desktop::Frame::Unchanged => return Ok(self.current(geometry)),
+            desktop::Frame::Fresh => self.sources=Default::default(),
+            desktop::Frame::Fallback => self.sources.paint(hwnd, omissions, rect, &mut self.scratch, Instant::now()),
+        }
         let previous = self.plate.get_or_insert_with(|| CleanPlate {
             bgra: Vec::new(),
             geometry,

@@ -82,7 +82,9 @@ impl App {
         if !lyrics {
             let tint = Color32::from_rgb(228, 129, 164);
             c.circle(98., 40., 1.7, tint);
-            let state = if self.media.playing { crate::tr!("正在播放", "Playing") } else { crate::tr!("已暂停", "Paused") };
+            let state = if self.media.published.is_some_and(|p| p.window_controls) {
+                crate::tr!("网易云音乐 · 兼容模式", "CloudMusic · Compatibility")
+            } else if self.media.playing { crate::tr!("正在播放", "Playing") } else { crate::tr!("已暂停", "Paused") };
             c.text(104., 43., state, size::TINY, W::Semibold, tint, H::Left);
             if self.media.duration > 0. && self.media.has_timeline() {
                 let percent = (self.media.position / self.media.duration).clamp(0., 1.) * 100.;
@@ -258,6 +260,29 @@ impl App {
     }
     fn transport_readout(&self, c: &Card, commands: &mut Vec<Cmd>) {
         let np = &self.media;
+        let compatibility = self.lyric_fallback().is_some() || np.published.is_some_and(|p| p.window_controls);
+        if compatibility {
+            let hint = if self.show_lyrics && self.ly.lyrics.as_ref().is_some_and(|l| l.synced) {
+                if self.waiting_for_lyric_line() {
+                    crate::tr!("滚动歌词，点当前句对齐", "Scroll and click the current line")
+                } else if self.ly.line_anchor.is_some() {
+                    crate::tr!("已手动对齐 · 点歌词可重新对齐", "Aligned · Click a line to adjust")
+                } else {
+                    crate::tr!("进度估算中 · 点歌词可对齐", "Estimated · Click a line to align")
+                }
+            } else {
+                crate::tr!("在网易云系统设置中开启 SMTC", "Enable SMTC in CloudMusic settings")
+            };
+            let width = if self.show_lyrics && !self.music_lyrics_limited() { 184. } else { 332. };
+            c.text(44., 95., &c.fit(hint, 10.5, W::Regular, width), 10.5, W::Regular, theme::GRAY, H::Left);
+            if c.hit(44., 80., width, 22., "current-music-player")
+                .on_hover_text(crate::tr!("打开网易云音乐", "Open CloudMusic"))
+                .clicked()
+            {
+                commands.push(Cmd::OpenMusicPlayer(np.source.clone()));
+            }
+            return;
+        }
         let status = match (
             np.status_known(),
             np.playing,
@@ -313,21 +338,21 @@ impl App {
                 162.,
                 30.,
                 "m-prev",
-                has && capabilities.is_none_or(|p| p.previous),
+                has && capabilities.is_none_or(|p| p.previous || p.window_controls),
             ),
             (
                 2,
                 210.5,
                 30.,
                 "m-play",
-                has && capabilities.is_none_or(|p| p.toggle),
+                has && capabilities.is_none_or(|p| p.toggle || p.window_controls),
             ),
             (
                 3,
                 258.,
                 30.,
                 "m-next",
-                has && capabilities.is_none_or(|p| p.next),
+                has && capabilities.is_none_or(|p| p.next || p.window_controls),
             ),
             (
                 4,
@@ -566,7 +591,9 @@ impl App {
         } else {
             Some(0)
         };
-        let target = active.unwrap_or(0) as f32;
+        let align = lyrics.synced && self.lyric_fallback().is_some();
+        let preview = self.ly.browsing_line.filter(|(_, until)| *until > self.t && align);
+        let target = preview.map(|(i, _)| i).or(active).unwrap_or(0) as f32;
         let animator = egui::Id::new("music-lyrics-scroll");
         let ctx = c.ui.ctx();
         if !std::mem::replace(&mut self.ly.scroll_animation_started, true) {
@@ -580,27 +607,37 @@ impl App {
             if distance.abs() > 2.2 {
                 continue;
             }
-            let selected = Some(i) == active;
+            let selected = Some(i) == active && !(align && self.waiting_for_lyric_line());
             let (size, weight, ink, lines) = if selected {
                 (12., W::Semibold, colors.0.unwrap_or(theme::WHITE), 3)
             } else {
                 (10., W::Regular, colors.1.unwrap_or(theme::GRAY), 1)
             };
             let row = face.faded((1. - 0.35 * distance.abs()).clamp(0., 1.));
-            let font = row.font(size, weight);
             let width = 132. * c.s;
             let display = crate::rtl_text::display_wrapped(&line.text, width, |s| {
                 row.painter
-                    .layout_no_wrap(s.to_owned(), font.clone(), ink)
+                    .layout_job(crate::paint::island_text(s,size*c.s,ink,weight))
                     .size()
                     .x
             });
-            let mut layout = egui::text::LayoutJob::simple(display.into_owned(), font, ink, width);
+            let mut layout = crate::paint::island_text(&display,size*c.s,ink,weight);
+            layout.wrap.max_width=width;
             layout.wrap.break_anywhere = true;
             layout.wrap.max_rows = lines;
-            let galley = row.painter.layout_job(layout);
+            let galley = crate::paint::align_ink(row.painter.layout_job(layout));
             let y = 64. + 29. * distance - galley.size().y / (2. * c.s);
             row.painter.galley(row.pos(246., y), galley, ink);
+            if align && !line.text.trim().is_empty() {
+                let top = (50. + 29. * distance).max(28.);
+                let bottom = (78. + 29. * distance).min(102.);
+                if bottom > top && c.hit(243., top, 136., bottom-top, ("lyrics-align", i))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+                {
+                    self.ly.line_anchor = Some((line.t as f64 + self.settings.lyric_delay_ms as f64 / 1000., self.t));
+                    self.ly.browsing_line = None;
+                }
+            }
         }
         if !lyrics.synced {
             face.text(

@@ -83,48 +83,60 @@ pub(crate) fn messenger_icon(card: &Card, x: f32, y: f32, client: crate::app::Me
 pub(crate) fn notice_badge(card: &Card, x: f32, y: f32, item: &Alert) {
     match item.hud() {
         Some(SystemHud::Bluetooth) => {
-            let ink = if item.bluetooth.map_or_else(|| super::notice_types::bluetooth_notice_content(&item.body).1=="已断开", |(_,event)| event.disconnected()) {
-                Color32::from_gray(95)
-            } else {
-                theme::BLUE
-            };
-            card.circle(x, y, 11., ink);
-            device_icon(
-                card,
-                item.bluetooth.map_or(DeviceKind::Other, |b| b.0),
-                x - 7.5,
-                y - 7.5,
-                15.,
-            );
+            let down=item.bluetooth.map_or_else(|| super::notice_types::bluetooth_notice_content(&item.body).1=="已断开", |(_,event)| event.disconnected());
+            let level=item.last_wireless_battery.or_else(||super::notice_types::bluetooth_notice_content(&item.body).2);
+            let charging=matches!(item.bluetooth,Some((_,super::WirelessEvent::Charging)));
+            let ink=if down{theme::GRAY}else if charging{theme::GREEN}else{match level {Some(0..=20)=>theme::RED_TOP,Some(21..=40)=>Color32::from_rgb(255,182,64),Some(_)=>theme::GREEN,None=>theme::BLUE}};
+            let top=-std::f32::consts::FRAC_PI_2;
+            card.ring(x,y,8.8,2.6,Color32::from_gray(35));
+            let gap=if charging{0.48}else{0.};
+            card.arc(x,y,8.8,top+gap,top+std::f32::consts::TAU*if charging||down{1.}else{level.unwrap_or(100).min(100) as f32/100.}-gap,2.6,ink);
+            device_icon(card,item.bluetooth.map_or(DeviceKind::Other, |b|b.0),x-5.5,y-5.5,11.);
+            if charging{crate::desk_ui::icon(card,"zap",x-4.,y-13.,8.,theme::WHITE);}
+        }
+        Some(hud @ (SystemHud::NumLock | SystemHud::CapsLock | SystemHud::InputLanguage))=>key_state(card,x,y,hud,item),
+        Some(SystemHud::Network)=>network_state(card,x,y,item),
+        Some(SystemHud::PowerConnected|SystemHud::OnBattery|SystemHud::FullPower|SystemHud::Volume|SystemHud::Peripheral) => {
+            let shifted=card.shifted(x-(crate::app::HUD_W-18.),y-crate::app::BAR_H/2.);
+            super::notice_draw::small_meter(&shifted,item);
         }
         _ => notice_icon(&card.scaled(x, y, 0.85), x, y, item),
     }
 }
-fn connection_icon(card: &Card, x: f32, y: f32, item: &Alert) {
-    let connected = item.body.contains("已连接");
-    let color = if connected { theme::GREEN } else { theme::GRAY };
-    if item.body.starts_with("Wi-Fi") {
-        let emitter = y + 6.;
-        for radius in [4., 8., 12.] {
-            card.arc(x, emitter, radius, -2.36, -0.78, 1.6, color);
-        }
-        card.circle(x, emitter, 1.7, color);
-    } else if item.body.starts_with("以太网") {
-        card.stroke(x - 8., y - 7.5, 16., 14., 2., 1.5, color);
-        for i in 0..4 {
-            let lane = x - 4.2 + 2.8 * i as f32;
-            card.seg((lane, y - 5.), (lane, y - 1.5), 1.3, color);
-        }
-        card.stroke(x - 4., y + 4.5, 8., 4.5, 1., 1.4, color);
-    } else {
-        card.ring(x, y, 8., 1.4, color);
-        card.stroke(x - 3.5, y - 8., 7., 16., 3.5, 1., color);
-        card.seg((x - 7.5, y), (x + 7.5, y), 1., color);
+pub(super) fn key_state(card:&Card,x:f32,y:f32,hud:SystemHud,item:&Alert){
+    let green=Color32::from_rgb(48,209,88);
+    let ink=if item.body=="已开启"{green}else{Color32::from_gray(181)};
+    if hud==SystemHud::CapsLock {
+        crate::desk_ui::icon(card,"arrow-big-up",x-9.,y-9.,18.,ink);
+        return;
     }
-    if !connected {
-        card.seg((x - 8.5, y - 8.5), (x + 8.5, y + 8.5), 1.8, theme::WHITE);
-    }
+    let key=if hud==SystemHud::NumLock {"1"}else{match item.body.as_str(){
+        "中文"|"中"|"ZH"=>crate::tr!("中","ZH"),"英语"|"英"|"EN"=>crate::tr!("英","EN"),
+        "日语"=>crate::tr!("日","JA"),"韩语"=>crate::tr!("韩","KO"),
+        _=>item.body.as_str(),
+    }};
+    let small=key.chars().count()>1;
+    let size=if small{8.0}else{11.8};
+    let label=card.fit(key,size,W::Semibold,15.);
+    card.stroke(x-8.5,y-8.5,17.,17.,3.,1.25,ink);
+    card.centered_text(x,y,&label,size,W::Semibold,ink,H::Center);
 }
+pub(super) fn network_state(card:&Card,x:f32,y:f32,item:&Alert){
+    let connected=item.body.ends_with("已连接");
+    let key=if item.body.starts_with("以太网"){"ethernet-port"}else if connected{"wifi"}else{"wifi-off"};
+    crate::desk_ui::icon(card,key,x-9.,y-9.,18.,if connected{theme::GREEN}else{Color32::from_rgb(255,84,84)});
+}
+fn peripheral(c:&Card,x:f32,y:f32,item:&Alert){
+    let (glyph,ink)=match item.title.as_str(){
+        "蓝牙已开启"=>("radio-bluetooth",theme::GREEN),"蓝牙已关闭"=>("bluetooth-off",theme::GRAY),
+        "USB 已接入"=>("usb",theme::GREEN),"USB 已弹出"=>("triangle",theme::GRAY),
+        "正在打印"=>("printer",theme::BLUE),"打印已取消"=>("circle-x",Color32::from_rgb(255,84,84)),
+        _=>("printer",theme::GREEN)
+    };
+    crate::desk_ui::icon(c,glyph,x-8.,y-8.,16.,ink);
+    if item.title=="USB 已弹出"{c.fill(x-5.5,y+6.,11.,1.4,0.7,ink);}
+}
+
 fn power_icon(card: &Card, x: f32, y: f32, low: bool, plugged: bool) {
     let ink = match (low, plugged) {
         (true, _) => theme::RED_TOP,
@@ -157,54 +169,11 @@ pub(super) fn notice_icon(card: &Card, x: f32, y: f32, item: &Alert) {
         kind.icon(card, x, y, 1.);
         return;
     }
-    let enabled = if item.body == "已开启" {
-        theme::GREEN
-    } else {
-        theme::GRAY
-    };
     match item.hud() {
-        Some(SystemHud::CapsLock) => {
-            let up = [
-                (0., -9.),
-                (8., -1.),
-                (3., -1.),
-                (3., 5.),
-                (-3., 5.),
-                (-3., -1.),
-                (-8., -1.),
-            ]
-            .map(|(a, b)| (x + a, y + b));
-            card.poly(&up, enabled);
-            card.fill(x - 4., y + 7., 8., 2., 1., enabled);
-        }
-        Some(SystemHud::NumLock | SystemHud::InputLanguage) => {
-            let (width, height, text, ink) = if item.keyboard_hud() && item.title == "小键盘锁定"
-            {
-                (17., 15., "1", enabled)
-            } else {
-                (
-                    20.,
-                    17.,
-                    match item.body.as_str() {
-                        "中文" => crate::tr!("中", "ZH"),
-                        "英语" => "EN",
-                        _ => "Aa",
-                    },
-                    theme::GRAY,
-                )
-            };
-            card.stroke(x - width / 2., y - height / 2., width, height, 4., 1.2, ink);
-            card.centered_text(
-                x,
-                y,
-                text,
-                if text.len() == 2 { 9. } else { 10.5 },
-                W::Semibold,
-                if text == "1" { ink } else { theme::WHITE },
-                H::Center,
-            );
-        }
-        Some(SystemHud::Network) => connection_icon(card, x, y, item),
+        Some(hud @ (SystemHud::NumLock|SystemHud::CapsLock|SystemHud::InputLanguage)) =>
+            key_state(card,x,y,hud,item),
+        Some(SystemHud::Network) => network_state(card,x,y,item),
+        Some(SystemHud::Peripheral) => peripheral(card,x,y,item),
         Some(SystemHud::Volume) => crate::paint::speaker(card, x, y, false, theme::WHITE),
         Some(SystemHud::PowerConnected | SystemHud::OnBattery) => {
             power_icon(card, x, y, false, item.title == "电源已连接")

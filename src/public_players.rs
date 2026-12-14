@@ -27,6 +27,26 @@ pub(super) fn canonical(source: &str) -> Option<&'static str> {
         .map(|(exe, _)| *exe)
 }
 
+pub(super) fn netease(source: &str) -> bool {
+    canonical(source) == Some("cloudmusic.exe")
+}
+
+// CloudMusic keeps its ownerless browser host when minimized to the tray.
+// Its notification icon and desktop lyric windows may repeat the title.
+#[cfg(windows)]
+fn eligible(hwnd: windows::Win32::Foundation::HWND, exe: &str) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    unsafe {
+        if GetWindow(hwnd, GW_OWNER).is_ok() { return false; }
+        let visible = IsWindowVisible(hwnd).as_bool();
+        if !netease(exe) { return visible; }
+        let mut buf = [0u16; 64];
+        let n = GetClassNameW(hwnd, &mut buf).max(0) as usize;
+        let class = String::from_utf16_lossy(&buf[..n]);
+        class == "OrpheusBrowserHost" || (visible && !matches!(class.as_str(), "icon" | "DesktopLyrics"))
+    }
+}
+
 pub(super) fn label(source: &str) -> Option<&'static str> {
     let exe = canonical(source)?;
     PLAYERS
@@ -42,7 +62,7 @@ pub(super) fn bring_to_front(source: &str) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::*;
     let Some(window) = player_window(source) else { return false };
     unsafe {
-        if IsIconic(window).as_bool() {
+        if IsIconic(window).as_bool() || !IsWindowVisible(window).as_bool() {
             let _ = ShowWindowAsync(window, SW_RESTORE);
         }
         SetForegroundWindow(window).as_bool() || GetForegroundWindow() == window
@@ -59,23 +79,22 @@ pub(super) fn player_window(source: &str) -> Option<windows::Win32::Foundation::
     let pids = super::player_process::pids_named(exe);
     if pids.is_empty() { return None; }
     struct Target<'a> {
+        exe: &'a str,
         pids: &'a [u32],
         window: Option<HWND>,
     }
     unsafe extern "system" fn locate(hwnd: HWND, arg: LPARAM) -> BOOL {
-        if !IsWindowVisible(hwnd).as_bool() || GetWindow(hwnd, GW_OWNER).is_ok() {
-            return BOOL(1);
-        }
         let target = &mut *(arg.0 as *mut Target<'_>);
         let mut pid = 0;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        if target.pids.contains(&pid) {
+        if target.pids.contains(&pid) && eligible(hwnd, target.exe) {
             target.window = Some(hwnd);
             return BOOL(0);
         }
         BOOL(1)
     }
     let mut target = Target {
+        exe,
         pids: &pids,
         window: None,
     };
@@ -187,11 +206,18 @@ impl Captions {
             .iter()
             .find(|(exe, _)| Some(*exe) == existing)
             .or_else(|| self.items.first())?;
+        let window_controls = netease(exe);
+        let (title, artist) = if window_controls {
+            crate::lyrics::split_title_artist(title)
+        } else {
+            None
+        }.unwrap_or_else(|| (title.clone(), String::new()));
         Some(NowPlaying {
             source: (*exe).into(),
-            title: title.clone(),
+            title,
+            artist,
             playback_type: MediaKind::Music,
-            published: Some(super::Published::default()),
+            published: Some(super::Published { window_controls, ..Default::default() }),
             ..Default::default()
         })
     }
@@ -215,15 +241,12 @@ fn collect(out: &mut Vec<(&'static str, String)>) {
     }
     unsafe extern "system" fn visit(hwnd: HWND, param: LPARAM) -> BOOL {
         let state = &mut *(param.0 as *mut Seen<'_>);
-        if !IsWindowVisible(hwnd).as_bool() || GetWindow(hwnd, GW_OWNER).is_ok() {
-            return BOOL(1);
-        }
         let mut pid = 0;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
         let Some((_, exe)) = state.ids.iter().find(|(candidate, _)| *candidate == pid) else {
             return BOOL(1);
         };
-        if state.items.iter().any(|(found, _)| found == exe) {
+        if !eligible(hwnd, exe) || state.items.iter().any(|(found, _)| found == exe) {
             return BOOL(1);
         }
         let mut text = [0u16; 512];
@@ -283,6 +306,17 @@ pub(super) fn clock(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn netease_tray_splits_credits_without_inventing_a_clock() {
+        let captions = Captions {
+            items: vec![("cloudmusic.exe", "清晨 - A/B".into())],
+            ..Default::default()
+        };
+        let media = captions.fallback("CloudMusic").unwrap();
+        assert_eq!((media.title.as_str(), media.artist.as_str()), ("清晨", "A/B"));
+        assert!(media.published.unwrap().window_controls);
+        assert!(!media.has_timeline() && !media.status_known() && !media.can_seek());
+    }
     #[test]
     fn old_desktop_title_carries_no_guessed_status_or_timeline() {
         let captions = Captions {

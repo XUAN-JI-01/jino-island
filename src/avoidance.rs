@@ -125,10 +125,10 @@ impl Picker {
                 list.separator();
                 setting_row(
                     list,
-                    crate::tr!("常用浏览器", "Popular browsers"),
+                    crate::tr!("常用浏览器与 Word", "Browsers and Word"),
                     crate::tr!(
-                        "浏览器在前台时避让，包括未最大化的窗口。",
-                        "Includes browsers in regular and maximized windows."
+                        "检测岛下的标签页、搜索栏和工具栏等内容，在发生遮挡时收起。",
+                        "Collapse over tabs, search fields and toolbars."
                     ),
                     &mut settings.avoid_browsers,
                 );

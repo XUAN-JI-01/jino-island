@@ -48,6 +48,9 @@ impl App {
         }
     }
     pub(crate) fn phase_secs(&self, phase: Phase) -> f32 {
+        if phase==Phase::Focus {
+            if let Some(total)=self.atmosphere.quick.duration {return total;}
+        }
         let minutes = if phase == Phase::Focus {
             self.settings.focus_minutes
         } else {
