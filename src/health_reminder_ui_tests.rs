@@ -290,3 +290,67 @@ fn system_notify_defaults_on_and_persists(){
     h.app.settings.system_notify=true;h.app.settings.save();
     assert!(crate::model::Settings::load().system_notify);
 }
+
+#[test]
+fn health_badges_outside_wide_home_and_strip_flow_shots(){
+    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=due();
+    h.app.settings.visible_pages.fill(true);
+    h.app.settings.dabai.home_widgets=vec![8,4,1,0];
+    h.app.settings.dabai.atmosphere.overview=Some(false);
+    h.app.settings.dabai.home_tile_sizes.insert(100,[185,95]);
+    h.app.settings.island_shape=crate::model::IslandShape::Pill;
+    h.app.settings.pet=true;
+    h.app.show_page(8);h.app.choose_tab(&crate::dabai::Tab::Home);
+    h.app.forced_open_until=h.t+30.;
+    h.preview_textures=Some(Default::default());
+    let mut raster=feature_raster();
+    let shoot=|h:&mut H,r:&mut crate::preview_raster::Raster,name:&str,cursor:Option<Pos2>|{
+        if let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS"){
+            shoot_feature(h,r,std::path::Path::new(&dir),name,16,cursor,"2026-12-14");
+        }
+    };
+    for _ in 0..100{h.frame(vec![]);}
+    shoot(&mut h,&mut raster,"wide-health",None);
+    {
+      let mut guard=due();guard.app.settings.pet=true;guard.app.settings.island_shape=crate::model::IslandShape::Pill;
+      guard.preview_textures=Some(Default::default());
+      let mut other=feature_raster();
+      for _ in 0..75{guard.frame(vec![]);}
+      shoot(&mut guard,&mut other,"guard-health",None);
+      guard.app.settings.skin=crate::model::Skin::GlassDark;
+      guard.app.show_page(8);guard.app.forced_open_until=guard.t+20.;
+      for _ in 0..70{guard.frame(vec![]);}
+      guard.app.settings.settings_theme=crate::settings_theme::SettingsTheme::Dark;
+      shoot(&mut guard,&mut other,"glass-open",None);
+      assert_eq!(guard.app.effective_skin(),crate::model::Skin::GlassDark);
+      guard.app.settings.settings_theme=crate::settings_theme::SettingsTheme::Light;
+      for _ in 0..42{guard.frame(vec![]);}
+      shoot(&mut guard,&mut other,"frosted-light",None);
+      assert_eq!(guard.app.effective_skin(),crate::model::Skin::GlassLight);
+      assert_eq!(guard.app.settings.skin,crate::model::Skin::GlassDark);
+    }
+    h.frame(vec![]);
+    assert!(h.app.expanded_width()>420.);
+    let x=WIN_W*0.5;
+    for name in ["water","sit"]{
+        let r=badge(&h,name);
+        assert!((r.center().x-x).abs()>=h.app.expanded_width()*0.5, "{name} {r:?} {}",h.app.expanded_width());
+    }
+    let mut h=H::new();
+    h.app.settings.island_shape=crate::model::IslandShape::Pill;
+    h.app.settings.pet=true;
+    h.preview_textures=Some(Default::default());
+    h.app.pomo.running=true;
+    h.app.pomo.remaining=h.app.phase_secs(crate::app::Phase::Focus)*0.54;
+    for _ in 0..80{h.frame(vec![]);}
+    shoot(&mut h,&mut raster,"flow-focus",None);
+    h.app.settings.minimal=true;
+    for _ in 0..100{h.frame(vec![]);}
+    shoot(&mut h,&mut raster,"flow-timer-strip",None);
+    h.app.pomo.running=false;
+    h.app.pomo.remaining=h.app.phase_secs(crate::app::Phase::Focus);
+    for (name,x) in [("flow-strip-left",0.),("flow-strip-right",WIN_W)] {
+        shoot(&mut h,&mut raster,name,Some(Pos2::new(x,18.)));
+    }
+}

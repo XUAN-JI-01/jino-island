@@ -25,7 +25,7 @@ impl App {
         Some(PILL_ICON + PILL_GAP + 2. + width.ceil() - WEATHER_WIDTH)
     }
     fn weather_tooltip(&self, report: &weather::Snapshot) -> String {
-        crate::tr!("{} · {}\n更新于 {} · {}","{} · {}\nUpdated {} · {}";report.place,report.description(),weather::clock(report.at),self.weather_source.displayed.name())
+        crate::tr!("{} · {}\n更新于 {} · {}","{} · {}\nUpdated {} · {}";report.place,report.description(),weather::clock(report.at),self.weather_source.forecast_provider().name())
     }
     fn open_forecast_from(&mut self, response: egui::Response, tip: String) {
         if crate::quota_ui::bar_tooltip(response, tip).clicked() {

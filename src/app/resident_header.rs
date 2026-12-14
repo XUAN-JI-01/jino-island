@@ -86,7 +86,7 @@ impl App {
         let y=BAR_H/2.;
         let leading=lyric_leading(layout);
         if leading>0. {
-            let face_rect=lyric.rect(left,1.,leading-3.,BAR_H-2.);
+            let face_rect=crate::dabai_face::capsule_rect(&lyric,left+23.5);
             self.pet.draw_listening(&lyric,face_rect,self.t);
         }
         let end=center+b;

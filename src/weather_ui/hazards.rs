@@ -188,6 +188,8 @@ impl App {
                 ) {
                     self.settings.dabai.atmosphere.warnings = on;
                     self.atmosphere.warning = State::default();
+                    self.alerts.retain(|a| a.title != "天气预警");
+                    self.notice.take_if(|a| a.title == "天气预警");
                 }
             });
             if on {
@@ -270,15 +272,21 @@ impl App {
                     s.error = Some(err);
                     if matches!(
                         err,
-                        Error::Rate | Error::Limit | Error::Auth | Error::Storage
+                        Error::Rate | Error::Auth | Error::Storage
                     ) {
                         s.next = i64::MAX;
+                    } else if err == Error::Limit {
+                        s.next = now + 60;
                     }
                 }
             }
             return;
         }
         if now >= s.next {
+            if s.error == Some(Error::Limit) && qweather::budget_exhausted() {
+                s.next = now + 60;
+                return;
+            }
             let client = client.clone();
             let place = place.clone();
             s.next = now + 900;

@@ -13,7 +13,7 @@ macro_rules! sources {
         #[derive(Clone,Copy,Debug,PartialEq,Eq,Hash)]
         pub enum Provider { $($variant),+ }
         impl Provider {
-            pub const ALL:[Self;19]=[$(Self::$variant),+];
+            pub const ALL:[Self;20]=[$(Self::$variant),+];
             pub fn name(self)->&'static str {match self {$(Self::$variant=>$stored),+}}
             pub(crate) fn display_name(self)->&'static str {
                 if crate::locale::is_english(){match self {$(Self::$variant=>$english),+}}else{self.name()}
@@ -42,6 +42,7 @@ sources! {
     RelayGeneral => ("通用余额","General balance",Relay),
     RelayCustom => ("自定义查询","Custom query",Relay),
     Antigravity => ("Antigravity","Antigravity",Profile),
+    Jimeng => ("即梦","Jimeng",Wallet),
 }
 impl Default for Provider {
     fn default() -> Self {

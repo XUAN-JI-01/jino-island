@@ -150,34 +150,6 @@ impl App {
         Layout { width: (40. + first_x + widest).max(PW), clock, clock_at:egui::Pos2::ZERO, clock_page:None, tiles, pages: page + 1 }
     }
 
-    pub(super) fn draw_home_alignment(&self, c:&Card, left:f32, top:f32, layout:&Layout, page:usize) {
-        let Some(drag)=&self.dabai.home.resizing else {return};
-        let Some(rect)=layout.tile_rect(drag.id) else {return};
-        let ink=self.tab_color(&crate::dabai::Tab::Home);
-        let right=left+rect.right();
-        let bottom=top+rect.bottom();
-        if drag.horizontal.locked.is_some() {
-            let mut start = rect.top();
-            let mut end = rect.bottom();
-            let peers = std::iter::once((CLOCK,egui::Rect::from_min_size(layout.clock_at,layout.clock)))
-                .chain(layout.tiles.iter().filter(|tile|tile.page==page).map(|tile|
-                    (tile.id,egui::Rect::from_min_size(egui::pos2(tile.x,tile.y),tile.size))));
-            for (_, other) in peers.filter(|(id,_)| *id!=drag.id) {
-                if (other.right()-rect.right()).abs()<0.6 {
-                    start=start.min(other.top()); end=end.max(other.bottom());
-                } else if (other.width()-rect.width()).abs()<0.6 {
-                    let peer_edge=left+other.right();
-                    c.seg((peer_edge,top+other.top()),(peer_edge,top+other.bottom()),1.,ink);
-                }
-            }
-            c.seg((right,top+start),(right,top+end),1.,ink);
-        }
-        if drag.vertical.locked.is_some() {
-            let edge=layout.tiles.iter().filter(|tile|tile.page==page).map(|tile|tile.x+tile.size.x).fold(layout.clock.x,f32::max);
-            c.seg((left,bottom),(left+edge,bottom),1.,ink);
-        }
-    }
-
     pub(super) fn resize_home_tile(&mut self, c: &Card, id: usize, left: f32, top: f32, layout:&Layout, page:usize) {
         if !c.live { return; }
         let Some(rect) = layout.tile_rect(id) else {return};

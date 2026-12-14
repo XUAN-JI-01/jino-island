@@ -68,7 +68,7 @@ pub(crate) const CALENDAR_H: f32 = 216.0;
 pub const BAR_W: f32 = 163.0; // 收起药丸宽
 pub const BAR_H: f32 = 30.0; // 收起药丸高
 pub(crate) const HUD_W: f32 = 166.0;
-const LYRIC_LEADING: f32 = 41.0; // 点阵耳机与间距
+const LYRIC_LEADING: f32 = 50.0; // 点阵耳机与间距
 const LYRIC_TRAILING: f32 = 24.0; // 播放波形与间距
 
 // Measure and paint the same slot. A standalone lyric pill owns its portrait,
@@ -863,6 +863,7 @@ pub struct App {
     avoidance_foreground_changed:bool,
     /// 毛玻璃着色量（平滑过渡，避免背景变化时闪烁）；0 表示尚未初始化。
     glass_tint:f32,
+    frost_light:f32,
     liquid_light:bool,
     pub(crate) fluid:crate::fluid::Fluid,
     pub(crate) fluid_origin:Pos2,
@@ -882,7 +883,7 @@ pub struct App {
     pub(crate) notification_bell_at: f64,
     pub(crate) notice: Option<Alert>,
     pub(crate) hud_notice: Option<Alert>,
-    hud_alpha: f32,
+    pub(crate) hud_alpha: f32,
     notice_width: Spring,
     pub(crate) notice_details: bool,
     pub pending_messengers:Vec<Unread>,
@@ -971,8 +972,7 @@ impl App {
         let initial_lyrics=settings.lyrics_enabled;
         let initial_page = Self::visible_navigation_pages(&settings).next().unwrap_or(MUSIC_PAGE);
         let weather_source=crate::weather_source_ui::State::load();
-        let mut weather=crate::weather::State::load(&settings.weather_city,settings.weather_position.as_ref());
-        if weather_source.displayed==crate::weather_source_ui::Provider::Qweather {weather.snapshot=weather_source.runtime.snapshot();}
+        let weather=weather_source.load_weather(&settings.weather_city,settings.weather_position.as_ref());
         Self {
             #[cfg(windows)]
             wireless_enhancement: crate::bt::halo_component::Component::load(model::config_dir().join("wireless-battery")),
@@ -1080,7 +1080,7 @@ impl App {
             atmosphere:Default::default(),
             media: NowPlaying::default(),
             music_artwork: None,
-            forced_open_until:0.0, settings_open:false, about:Default::default(), settings_window:std::sync::Arc::new(std::sync::Mutex::new(crate::settings_window::State::load())), displays:Vec::new(), browser_at_top:false, browser_minimal_active:false, glass_tint:0.0, liquid_light:false, fluid:Default::default(), fluid_origin:Pos2::ZERO, fluid_art:None, fluid_title:String::new(), screen:None, horizontal_width:WIN_W, settings_focus_requested:false, settings_tab:0, settings_category:0, messenger_statuses:Default::default(), notification_apps:model::NotificationApps::load(), subpage:None, task_dialog:None,
+            forced_open_until:0.0, settings_open:false, about:Default::default(), settings_window:std::sync::Arc::new(std::sync::Mutex::new(crate::settings_window::State::load())), displays:Vec::new(), browser_at_top:false, browser_minimal_active:false, glass_tint:0.0, frost_light:0., liquid_light:false, fluid:Default::default(), fluid_origin:Pos2::ZERO, fluid_art:None, fluid_title:String::new(), screen:None, horizontal_width:WIN_W, settings_focus_requested:false, settings_tab:0, settings_category:0, messenger_statuses:Default::default(), notification_apps:model::NotificationApps::load(), subpage:None, task_dialog:None,
             listener_status: crate::tr!("尚未连接", "Not connected").into(),
             notification_bell_until: 0.0, notification_bell_at: -10.0, notice: None, hud_notice: None, hud_alpha: 0.0, notice_width:Spring::new(0.0,CLOSE.0,CLOSE.1), notice_details:false, pending_messengers:Vec::new(), messenger_scroll:0.0, alerts: Default::default(), history: Default::default(), pending: vec![],
             todo_first: 0, todo_choosing: false, pet: Default::default(), last_drink: None,
@@ -1340,7 +1340,7 @@ impl App {
     }
 
     pub(crate) fn effective_minimal(&self) -> bool {
-        self.position_drag.is_none() && self.dabai.peek.is_none() && !self.download_link()
+        self.position_drag.is_none() && self.dabai.peek.is_none() && !self.download_banner()
             && !matches!(self.strip_wake, Some(StripWake::Restoring | StripWake::Resident))
             && (self.settings.minimal || self.browser_minimal_active || self.dabai.hidden
                 || self.active_only() && !self.settings.pet && !self.pomo.running && !self.media.playing && self.resident_session_title().is_none() && self.transfer_idle())
@@ -1391,11 +1391,16 @@ impl App {
     /// Leave room for the round end cap beside the 15-column face.
     pub(crate) fn pet_space(&self)->f32 {if self.settings.pet && !self.effective_minimal(){50.0}else{0.0}}
     fn notice_pet_center(&self) -> f32 { (self.pet_space() - 22.).max(0.) }
+    // The face has 10 rows at an integral 3 px pitch. Reserve breathing room
+    // around its complete grid, including transient stars and headphones.
+    fn capsule_height(&self)->f32 {
+        if self.settings.pet && !self.side() {BAR_H+6.}else{BAR_H}
+    }
     fn base_size(&self) -> (f32, f32) {
         if !self.open && self.dabai.peek.is_some(){return crate::desk_ui::MESSAGE_BANNER;}
         if self.download_banner(){return (210.,BAR_H);}
         if !self.compact_notices()&&!self.open {
-            if let Some(a)=&self.notice {let (width,height)=self.notice_size(a);return (width+self.pet_space(),height);}
+            if let Some(a)=&self.notice {let (width,height)=self.notice_size(a);return (width+self.pet_space(),if height==BAR_H{self.capsule_height()}else{height});}
         }
         if self.side() {
             // 左右停靠：竖向胶囊（通知仍是贴边滑出的横向卡片，见上）。
@@ -1404,7 +1409,7 @@ impl App {
         if !self.island_lyrics_active() && self.effective_minimal() && self.notification_bell().is_none() {
             (BAR_W_MIN, BAR_H_MIN)
         } else {
-            (self.resident.target.width.min(self.resident_limit())+self.festival_margin(), BAR_H)
+            (self.resident.target.width.min(self.resident_limit())+self.festival_margin(), self.capsule_height())
         }
     }
 
@@ -1431,7 +1436,7 @@ impl App {
             && self.screen.is_some_and(|screen| screen.width() > WIN_W)
             && self.horizontal_body_limit() < with_hover;
         let home = if self.open && !self.side() && self.desk.view == crate::capsule_desk::View::Home {
-            self.preferred_home_width() + 12.
+            self.preferred_home_width() + self.home_edge_space()
         } else { 0. };
         home.max(with_hover).max(if clipped_anchor { WIN_W + 1. } else { WIN_W })
     }
@@ -1466,9 +1471,13 @@ impl App {
             && self.navigation_pages().nth(1).is_some()
     }
 
+    fn home_edge_space(&self) -> f32 {
+        if self.unread_count()>0 {12. + UNREAD_GAP + UNREAD_W} else {12.}
+    }
+
     pub(crate) fn expanded_width(&self) -> f32 {
         if self.desk.view!=crate::capsule_desk::View::Home || self.side() || self.desk.overflow {return PW;}
-        self.preferred_home_width().min((self.horizontal_body_limit() - 12.).max(200.))
+        self.preferred_home_width().min((self.horizontal_body_limit() - self.home_edge_space()).max(200.))
     }
 
     pub(crate) fn expanded_height(&self)->f32 {
@@ -1808,6 +1817,10 @@ impl App {
                 // samples the opposite side of a light/dark window boundary.
                 painter.rect_filled(panel, panel.width().min(panel.height())*0.5,Color32::from_rgba_unmultiplied(7,10,17,211));
             }
+            if strip_settled && self.module_on(FOCUS_PAGE) && self.notice.is_none() && self.dabai.peek.is_none() {
+                crate::focus_bar::strip_progress(&painter,panel,side,&self.pomo,self.phase_secs(self.pomo.phase));
+                if self.pomo.running {ctx.request_repaint_after(std::time::Duration::from_secs(1));}
+            }
             self.paint_atmosphere(&painter,body,radius,env,strip_settled);
         }
         let mut strip_repaint=std::time::Duration::MAX;
@@ -1820,12 +1833,8 @@ impl App {
                 painter.rect_filled(panel, cap, if light { Color32::from_gray(223) } else { Color32::from_gray(65) });
             }
             painter.rect_stroke(panel, cap, egui::Stroke::new(1. / painter.pixels_per_point(), rim), egui::StrokeKind::Inside);
-            let timer_shown = !env.fullscreen_hidden && self.module_on(FOCUS_PAGE)
-                && crate::focus_bar::strip_progress(&painter, panel, side, &self.pomo, self.phase_secs(self.pomo.phase));
-            if timer_shown && self.pomo.running {
-                strip_repaint = std::time::Duration::from_secs(1);
-            } else if !timer_shown && !env.fullscreen_hidden {
-                strip_repaint=crate::dabai_face::strip_eyes(&painter,panel,env.cursor,side,self.t,
+            if !env.fullscreen_hidden && self.settings.pet {
+                strip_repaint=crate::dabai_face::strip_eyes(&painter,panel,env.cursor.or_else(||ctx.pointer_hover_pos()),side,self.t,
                     bar::animations_enabled() && ctx.style().animation_time>0.,Color32::WHITE);
             }
         }
@@ -1842,6 +1851,9 @@ impl App {
         let mut face_pointer = crate::dabai_gestures::FramePointer::new(
             env.cursor.or_else(|| ctx.pointer_hover_pos()).filter(|_| !env.screen_locked && !env.fullscreen_hidden)
         );
+        if strip_settled && self.settings.pet {
+            face_pointer.watch.set(env.cursor.or_else(||ctx.pointer_hover_pos()).filter(|_|!env.fullscreen_hidden && !env.screen_locked).map(|pos| GazeWatch::at(panel,pos)));
+        }
         face_pointer.sense_gestures = can_sense && face_surface.is_some();
         face_pointer.face_visible = !env.screen_locked && !env.fullscreen_hidden && (!minimal_pill || self.open);
         let mut base = Card::new(ui, origin, clip);
@@ -2090,6 +2102,7 @@ impl App {
     }
 
     fn glass_surface_is_light(&self) -> bool {
+        if self.settings.skin.is_glass(){return self.effective_skin()==model::Skin::GlassLight;}
         #[cfg(all(windows, feature = "sdk-material"))]
         if self.glassy() && (self.material_appearance.ready || self.effective_skin() != model::Skin::Liquid) {
             return self.material_appearance.light;
@@ -2114,6 +2127,9 @@ impl App {
 
     /// 当前岛体和设置预览使用的主题。
     pub fn effective_skin(&self)->model::Skin {
+        if self.settings.skin.is_glass(){
+            return if self.settings.settings_theme.dark(self.dabai.colors.dark){model::Skin::GlassDark}else{model::Skin::GlassLight}
+        }
         self.settings.skin
     }
 
@@ -2124,7 +2140,7 @@ impl App {
             let accent=self.dabai.colors.accent(false);
             return Some(crate::skin_paint::Palette{paper:[246,246,248],ink:[24,24,28],accent:Some([accent.r(),accent.g(),accent.b()]),dark_alpha:1.0,lift:1.0,darken:0.72,chip:0.85,glass_chrome:false});
         }
-        match self.settings.skin {model::Skin::Cream=>Some(crate::skin_paint::CREAM),model::Skin::GlassLight=>Some(crate::skin_paint::GLASS_LIGHT),model::Skin::GlassDark=>Some(crate::skin_paint::GLASS_DARK),model::Skin::Liquid=>Some(crate::skin_paint::GLASS_DARK),model::Skin::Classic|model::Skin::Fluid=>None}
+        match self.effective_skin() {model::Skin::Cream=>Some(crate::skin_paint::CREAM),model::Skin::GlassLight=>Some(crate::skin_paint::GLASS_LIGHT),model::Skin::GlassDark=>Some(crate::skin_paint::GLASS_DARK),model::Skin::Liquid=>Some(crate::skin_paint::GLASS_DARK),model::Skin::Classic|model::Skin::Fluid=>None}
     }
 
     /// 设置页预览用的岛体底色：没有真实模糊，毛玻璃按较实的玻璃表现。
@@ -2140,8 +2156,11 @@ impl App {
     fn glass_fill(&self)->Color32 {
         let alpha=(self.glass_tint.clamp(0.0,1.0)*255.0).round() as u8;
         match self.effective_skin() {
-            model::Skin::GlassDark=>{let (r,g,b)=glass::GROUND_DARK;Color32::from_rgba_unmultiplied(r,g,b,((self.glass_tint.clamp(0.25,0.95))*255.0).round() as u8)}
-            model::Skin::GlassLight=>{let [r,g,b]=glass::LIGHT_GROUND.map(|v|(v*255.0).round() as u8);Color32::from_rgba_unmultiplied(r,g,b,alpha)}
+            model::Skin::GlassDark|model::Skin::GlassLight=>{
+                let (r,g,b)=glass::GROUND_DARK;
+                let [r,g,b]=std::array::from_fn(|i|lerp([r,g,b][i] as f32,glass::LIGHT_GROUND[i]*255.,self.frost_light).round() as u8);
+                Color32::from_rgba_unmultiplied(r,g,b,alpha)
+            }
             model::Skin::Cream=>{let [r,g,b]=crate::skin_paint::CREAM.paper;Color32::from_rgb(r,g,b)}
             model::Skin::Classic if !self.settings.settings_theme.dark(self.dabai.colors.dark)=>Color32::from_rgb(246,246,248),
             model::Skin::Liquid => {
@@ -2346,7 +2365,8 @@ impl App {
         let transition=smoothstep(0.03,0.85,p);
         if !original && transition>=0.999{return;}
         let header=if original{base.shifted(0.0,crate::desk_ui::HEADER*transition)}else{base.faded(1.0-transition)};
-        let base=&header;
+        let padded=header.shifted(0.,(self.capsule_height()-BAR_H)*0.5*(1.-transition));
+        let base=&padded;
         if !self.side() {self.shared_header(base,cx,p,reveal,env,resident_day);return;}
         let bar_alpha=1.0-smoothstep(0.0,0.3,p);
         let minimal=self.effective_minimal()&&self.notification_bell().is_none();

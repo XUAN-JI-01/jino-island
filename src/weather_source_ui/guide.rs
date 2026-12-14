@@ -1,96 +1,140 @@
 use super::*;
+const CONSOLE: &str = "https://console.qweather.com/";
+const PRICE: &str = "https://dev.qweather.com/docs/finance/pricing/";
+const KEY_LIMIT: &str = "https://blog.qweather.com/announce/request-volume-limit-for-api-key/";
 
-const SHEETS: [&[u8]; 3] = [
-    include_bytes!("../../assets/weather/qweather-01-project.png"),
-    include_bytes!("../../assets/weather/qweather-02-api-key.png"),
-    include_bytes!("../../assets/weather/qweather-03-daozai.png"),
-];
+pub(super) fn policy(ui: &mut egui::Ui) {
+    settings_hint(ui,crate::tr!("天气和基础服务每月免费额度 50,000 次，同一账号共享。超额可能产生费用，以控制台为准。","Weather and basic services share 50,000 free requests per account each month. Overage charges may apply."));
+    settings_hint(ui,crate::tr!("和风计划自 2027 年 2 月 1 日起逐步限制 API Key 认证，每天最多 1,000 次。","Starting 1 Feb 2027, QWeather plans to phase in a daily cap of 1,000 requests for API key authentication."));
+    ui.hyperlink_to(
+        crate::tr!("查看 API Key 限制公告", "API key announcement"),
+        KEY_LIMIT,
+    );
+}
+
+struct Guide<'a> {
+    ui: &'a mut egui::Ui,
+    z: f32,
+    accent: Color32,
+}
+impl Guide<'_> {
+    fn block(&mut self, title: &str, text: &str) {
+        self.ui.add_space(10.);
+        self.ui
+            .label(RichText::new(title).size(16. * self.z).strong());
+        self.ui
+            .add(egui::Label::new(RichText::new(text).size(14. * self.z)).wrap());
+    }
+    fn map(&mut self, parts: &[(&str, &str)]) {
+        let ink = self.accent;
+        let z = self.z;
+        egui::Frame::new()
+            .fill(ink.gamma_multiply(0.085))
+            .corner_radius(12)
+            .inner_margin(16)
+            .show(self.ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 8.;
+                for (i, (name, value)) in parts.iter().enumerate() {
+                    if i > 0 {
+                        ui.separator();
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add_sized(
+                            [124. * z, 22. * z],
+                            egui::Label::new(
+                                RichText::new(*name).color(ink).size(14. * z).strong(),
+                            )
+                            .wrap(),
+                        );
+                        ui.add(egui::Label::new(RichText::new(*value).size(14. * z)).wrap());
+                    });
+                }
+            });
+    }
+}
 
 impl State {
-    fn prepare_guide(&mut self, ctx: &egui::Context) {
-        if !self.tutorial_textures.is_empty() {
-            return;
-        }
-        for (sheet, bytes) in SHEETS.iter().enumerate() {
-            if sheet == 2 {
-                self.tutorial_step10 = self.tutorial_textures.len();
-            }
-            let Ok(decoded) = image::load_from_memory(bytes) else {
-                continue;
-            };
-            let pixels = decoded.into_rgba8();
-            let width = pixels.width() as usize;
-            let height = if sheet == 1 {
-                pixels.height().min(1880)
-            } else {
-                pixels.height()
-            } as usize;
-            let stride = width * 4;
-            for (index, tile) in pixels.as_raw()[..height * stride]
-                .chunks(stride * 1024)
-                .enumerate()
-            {
-                let image =
-                    egui::ColorImage::from_rgba_unmultiplied([width, tile.len() / stride], tile);
-                self.tutorial_textures.push(ctx.load_texture(
-                    format!("weather-tutorial-{sheet}-{}", index * 1024),
-                    image,
-                    egui::TextureOptions::LINEAR,
-                ));
-            }
-        }
-    }
     fn guide(&mut self, ui: &mut egui::Ui) {
-        let fit = crate::tr!("适应宽度", "Fit width");
-        ui.horizontal_wrapped(|ui| {
-            ui.strong(crate::tr!(
-                "配置教程 · 步骤 01–10",
-                "Setup guide · Steps 01–10"
-            ));
-            let selected = if self.tutorial_zoom > 0. {
-                format!("{:.0}%", 100. * self.tutorial_zoom)
-            } else {
-                fit.to_owned()
-            };
-            egui::ComboBox::from_id_salt("weather-tutorial-zoom")
-                .width(100.)
-                .selected_text(selected)
-                .show_ui(ui, |ui| {
-                    for (scale, label) in [(0., fit), (1., "100%"), (1.5, "150%"), (2., "200%")] {
-                        ui.selectable_value(&mut self.tutorial_zoom, scale, label);
-                    }
-                });
-        });
-        ui.add_space(8.);
-        settings_hint(ui,crate::tr!("仅需 GeoAPI + 天气预报两类权限，已涵盖搜索、实况、七日预报和日出日落。无需控制台 API。","GeoAPI and Weather Forecast permissions cover search, current conditions, seven-day forecasts, and sunrise and sunset times."));
-        settings_hint(
-            ui,
-            crate::tr!(
-                "教程可离线连续滚动查看，支持适应宽度与放大。",
-                "Scroll through the offline guide. Choose Fit width or zoom in."
-            ),
-        );
-        ui.add_space(8.);
-        self.prepare_guide(ui.ctx());
-        let width = if self.tutorial_zoom > 0. {
-            1040. * self.tutorial_zoom
+        let ink = if ui.visuals().dark_mode {
+            Color32::from_rgb(110, 205, 255)
         } else {
-            (ui.available_width() - 12.).max(1.)
+            Color32::from_rgb(0, 90, 153)
         };
-        egui::ScrollArea::both().id_salt("weather-tutorial").auto_shrink([false;2]).show(ui,|ui|{
-            ui.spacing_mut().item_spacing.y=0.;
-            for (index,texture) in self.tutorial_textures.iter().enumerate(){
-                if index==self.tutorial_step10{
-                    ui.add_space(14.);
-                    ui.heading(crate::tr!("10  回Jino的小岛配置并启用","10  Finish setup in Jino的小岛"));
-                    ui.add_space(8.);
-                    ui.label(crate::tr!("填写 API Host 和 API Key，点「测试连接」。通过后搜索并选择城市，点「保存并启用」。","Enter the API host and key and click Test connection. When it passes, find and choose a city, then click Save and enable."));
-                    ui.label(crate::tr!("当前生效变为「和风天气」后，切换完成。配置可收起；城市选择与应用按钮保持可用。","Setup is complete when QWeather is the active source. Collapse setup to keep the city controls in view."));
-                    ui.add_space(10.);
-                }
-                let size=texture.size_vec2();
-                ui.add(egui::Image::new(texture).fit_to_exact_size(size*(width/size.x)));
+        let pages = [
+            crate::tr!("01  选方式", "01  Mode"),
+            crate::tr!("02  建凭据", "02  Credentials"),
+            crate::tr!("03  接入小岛", "03  Connect"),
+            crate::tr!("04  查用量", "04  Usage"),
+        ];
+        let mut z = self.tutorial_zoom.max(1.).min(1.5);
+        ui.spacing_mut().item_spacing.y = 7.;
+        ui.visuals_mut().override_text_color=Some(if ui.visuals().dark_mode{Color32::from_gray(213)}else{Color32::from_gray(50)});
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(crate::tr!("和风天气配置指南", "QWeather setup"))
+                    .size(21.)
+                    .strong(),
+            );
+            ui.add_space(12.);
+            ui.hyperlink_to(crate::tr!("打开和风控制台", "Open console"), CONSOLE);
+            ui.add_space(8.);
+            for (value, name) in [(1., "100%"), (1.25, "125%"), (1.5, "150%")] {
+                ui.selectable_value(&mut z, value, name);
             }
+        });
+        self.tutorial_zoom = z;
+        ui.horizontal_wrapped(|ui| {
+            for (i, label) in pages.iter().enumerate() {
+                ui.selectable_value(&mut self.tutorial_page, i, RichText::new(*label).size(14.));
+            }
+        });
+        ui.separator();
+        let page = self.tutorial_page;
+        egui::ScrollArea::vertical().id_salt(("weather-guide",page)).auto_shrink([false;2]).show(ui,|ui|{
+            ui.add_space(6.);
+            let mut g=Guide{ui,z,accent:ink};
+            match page {
+                0=>{
+                    g.map(&[("Open-Meteo",crate::tr!("实况、逐小时和七日预报。无需 Key。","Conditions and hourly and daily forecasts. No key needed.")),
+                        (crate::tr!("组合模式","Combined"),crate::tr!("Open-Meteo 查天气，和风查城市和预警。","Open-Meteo for weather, QWeather for cities and alerts.")),
+                        (crate::tr!("和风独立","QWeather only"),crate::tr!("和风提供城市、实况、七日预报和可选预警。","QWeather for cities, conditions, daily forecasts and optional alerts."))]);
+                    g.block(crate::tr!("只想增加天气预警？","Adding alerts?"),crate::tr!("打开「设置 → 天气 → 和风天气」，选择「组合模式」。小岛会用同一城市的坐标查询两个服务。原有 Open-Meteo 城市列表会保留。","Open Settings → Weather → QWeather and select Combined. Both services use the selected coordinates. Your Open-Meteo city list is preserved."));
+                    g.block(crate::tr!("在控制台创建项目","Create a project"),crate::tr!("登录和风控制台，在「项目管理」中创建项目，建议取名「Jino 天气」。已有独立项目可以直接打开。","Sign in to the console. Under Projects create a project called Jino Weather, or open an existing dedicated project."));
+                    g.block(crate::tr!("按模式选择权限","Choose permissions"),crate::tr!("组合模式勾选 GeoAPI、天气预警。和风独立勾选 GeoAPI、天气预报，需要提醒时再加天气预警。两种模式都无需空气质量或控制台 API。","Combined needs GeoAPI and Weather Alerts. QWeather only needs GeoAPI and Weather Forecast, plus Weather Alerts for notifications. Neither requires Air Quality or Console API."));
+                }
+                1=>{
+                    g.map(&[("API Host",crate::tr!("控制台 → 设置 → API Host → 复制专属域名","Console → Settings → API Host → copy your domain")),
+                      ("API Key",crate::tr!("项目管理 → 选中项目 → 添加凭据 → API KEY","Projects → Your project → Add credential → API KEY"))]);
+                    g.block(crate::tr!("复制分配给你的域名","Copy your assigned host"),crate::tr!("域名以 .qweatherapi.com 结尾。只复制域名，去掉网址路径、末尾斜杠和参数。控制台的网址不能用于这个字段。","Copy only the domain ending in .qweatherapi.com. Omit the path, trailing slash and query. The console URL will not work here."));
+                    g.ui.hyperlink_to(crate::tr!("查找 API Host","Find API Host"),"https://dev.qweather.com/docs/configuration/api-host/");
+                    g.block(crate::tr!("创建 API Key 并妥善保存","Create and protect the key"),crate::tr!("给凭据命名，认证选 API KEY。在「指定 API」里勾选上一步列出的权限，确认并保存。复制密钥，勿填项目 ID 或凭据 ID，也不要公开密钥。","Name the credential and select API KEY. Copy the resulting secret. Project IDs, credential IDs and JWTs cannot be used here. Keep the key out of screenshots."));
+                    g.ui.hyperlink_to(crate::tr!("查看项目和凭据说明","Project and credential guide"),"https://dev.qweather.com/docs/configuration/project-and-key/");
+                }
+                2=>{
+                    g.map(&[(crate::tr!("和风配置","Setup"),crate::tr!("展开 → 填写 API Host 和 API Key → 测试连接","Expand → Enter API Host and API Key → Test connection")),
+                        (crate::tr!("和风城市","Cities"),crate::tr!("输入区县 → 选中下拉候选 → 保存并启用","Type a district → Choose a match → Save and enable")),
+                        (crate::tr!("天气预警播报","Alerts"),crate::tr!("开启消息提醒总开关 → 在天气页打开预警播报","Enable notifications → Turn on alerts in Weather"))]);
+                    g.block(crate::tr!("核对测试结果","Check the test result"),crate::tr!("小岛用北京做连接测试。组合模式检查城市与预警，和风独立检查城市、实况和七日预报。测试通过后请手动选择自己的城市，核对省市再保存。","The test uses Beijing. Combined checks cities and alerts. QWeather only checks cities, conditions and a daily forecast. Choose your own city and verify the region before saving."));
+                    g.block(crate::tr!("确认配置生效","Verify the setup"),crate::tr!("组合模式下「当前生效」显示 Open-Meteo + QWeather。已保存多个城市时，点击城市行即可切换。只更新当前城市。","In Combined mode look for Open-Meteo + QWeather as the active source. Select a saved city to switch. Only the active city updates."));
+                    g.block(crate::tr!("没有弹窗也可能正常","No alert yet?"),crate::tr!("开启后约每 15 分钟查询一次，首次查询没有生效中的预警时不会弹窗。预警可能延迟，请以当地气象部门发布为准。","Checks run about every 15 minutes. No active alert means no popup. Alerts may be delayed. Follow your local weather authority."));
+                }
+                _=>{
+                    g.map(&[(crate::tr!("本机保护","Device limits"),crate::tr!("每日 1,000 次，每月 5,000 次。达到任一上限即暂停和风请求。","1,000 per day and 5,000 per month. Either limit pauses QWeather requests.")),
+                    (crate::tr!("预警开启","Alerts on"),crate::tr!("连续运行 24 小时，组合模式约 96 次，和风独立约 124 次。","About 96 Combined or 124 QWeather-only requests per 24 hours."))]);
+                    g.block(crate::tr!("怎样读懂用量","Read the counters"),crate::tr!("以上按单城正常自动更新估算。测试、搜索、手动刷新和失败尝试另计。本机按当地日期计数，其他设备的用量请去控制台查看。","Estimates assume one city and normal automatic updates. Tests, searches, refreshes and failed attempts count separately. Local dates apply. See the console for account-wide usage."));
+                    policy(g.ui);
+                    g.ui.hyperlink_to(crate::tr!("查看官方阶梯定价","Pricing"),PRICE);
+                    g.block(crate::tr!("连接失败或收到 403、429","Connection failed, 403 or 429"),crate::tr!("先检查 Host、Key 和项目权限，再查控制台用量与余额。遇到限流先暂停，恢复后再测试一次。预警报错可在天气页点「重新检查预警」。","Check the host, key and permissions, then usage and balance. Wait for limits to reset before retesting. For alert errors use Retry in Weather."));
+                }
+            }
+            ui.add_space(12.);
+            ui.separator();
+            ui.horizontal_wrapped(|ui|{
+                if page>0 && ui.button(crate::tr!("上一步","Back")).clicked(){self.tutorial_page-=1;}
+                if page+1<pages.len() && ui.button(RichText::new(pages[page+1]).color(ink).strong()).clicked(){self.tutorial_page+=1;}
+                if page==3 && ui.button(crate::tr!("回到天气设置","Return to Weather")).clicked(){self.tutorial_open=false;}
+            });
         });
     }
 }
@@ -98,7 +142,6 @@ impl App {
     pub(crate) fn weather_tutorial_ui(&mut self, ctx: &egui::Context) {
         let guide = &mut self.weather_source;
         if !guide.tutorial_open {
-            guide.tutorial_textures.clear();
             return;
         }
         let builder = egui::ViewportBuilder::default()
@@ -119,7 +162,6 @@ impl App {
             |ctx, _| {
                 if ctx.input(|i| i.viewport().close_requested()) {
                     guide.tutorial_open = false;
-                    guide.tutorial_textures.clear();
                     return;
                 }
                 let previous = ctx.style();

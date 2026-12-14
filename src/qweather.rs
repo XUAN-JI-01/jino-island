@@ -19,6 +19,7 @@ use std::{
     },
 };
 
+pub(crate) const DAY_LIMIT: u32 = 1_000;
 pub(crate) const LIMIT: u32 = 5000;
 pub(crate) const CURRENT_INTERVAL: i64 = 60 * 60;
 pub(crate) const DAILY_INTERVAL: i64 = 6 * 60 * 60;
@@ -63,6 +64,7 @@ pub(crate) struct Search {
 #[serde(default)]
 pub(crate) struct Config {
     pub provider: Provider,
+    pub hybrid: bool,
     pub host: String,
     pub credential: String,
     pub location: Option<Location>,
@@ -119,9 +121,9 @@ impl Error {
     pub fn text(self) -> &'static str {
         match self{
         Self::Invalid=>crate::tr!("请填写有效的官方 API Host 和 API Key。","Enter your assigned API host and API key."),
-        Self::Auth=>crate::tr!("和风拒绝了请求，请检查凭据、账户余额和 API 权限。","QWeather denied the request. Check credentials, account balance and API permissions."),
+        Self::Auth=>crate::tr!("和风拒绝了请求，请检查凭据、权限、余额和当日用量。","QWeather denied the request. Check credentials, account balance and API permissions."),
         Self::Rate=>crate::tr!("和风请求过于频繁，已暂停自动重试，请稍后手动刷新。","QWeather has limited requests. Try refreshing manually later."),
-        Self::Limit=>crate::tr!("本机本月已达 5,000 次上限，已停止和风请求；可切回 Open-Meteo。","This device has used its 5,000 monthly requests. Open-Meteo remains available."),
+        Self::Limit=>crate::tr!("本机已达到和风日或月保护上限，额度重置后自动恢复。","Local daily or monthly limit reached. Requests resume after reset."),
         Self::Network=>crate::tr!("无法连接和风天气，请检查网络后重试。","Couldn't reach QWeather. Check your network and try again."),
         Self::Response=>crate::tr!("和风返回的数据无效或暂不可用。","QWeather data is invalid or unavailable."),
         Self::Storage=>crate::tr!("无法安全保存配置或请求计数，已停止请求。","Could not save settings or request count. Requests are paused."),
@@ -160,17 +162,26 @@ pub(crate) fn normalize_host(input: &str) -> Result<String, &'static str> {
 }
 
 #[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
 struct Usage {
+    day: String,
+    today: u32,
     month: String,
     attempts: u32,
 }
+#[cfg(test)]
 fn month() -> String {
     chrono::Local::now().format("%Y-%m").to_string()
 }
 fn budget_path() -> PathBuf {
     stored("qweather-usage.json")
 }
+#[cfg(test)]
 fn reserve(file: &Path, period: &str) -> Result<(), Error> {
+    reserve_on(file, &format!("{period}-01"))
+}
+fn reserve_on(file: &Path, date: &str) -> Result<(), Error> {
+    let period = &date[..7];
     // Keep the lock on a separate stable inode: the JSON record itself is replaced atomically.
     let folder = file.parent().ok_or(Error::Storage)?;
     std::fs::create_dir_all(folder).map_err(|_| Error::Storage)?;
@@ -188,23 +199,27 @@ fn reserve(file: &Path, period: &str) -> Result<(), Error> {
     } else {
         0
     };
-    if used >= LIMIT {
+    let today = if previous.day == date { previous.today } else { 0 };
+    if used >= LIMIT || today >= DAY_LIMIT {
         return Err(Error::Limit);
     }
     write_json(
         file,
         &Usage {
             month: period.into(),
+            day: date.into(),
+            today: today + 1,
             attempts: used + 1,
         },
     )
 }
-pub fn usage() -> u32 {
-    read_json::<Usage>(&budget_path())
-        .ok()
-        .flatten()
-        .filter(|r| r.month == month())
-        .map_or(0, |r| r.attempts)
+pub(crate) fn totals() -> Result<(u32, u32), Error> {
+    let u = read_json::<Usage>(&budget_path())?.unwrap_or_default();
+    let day = chrono::Local::now().date_naive().to_string();
+    Ok((if u.day == day {u.today} else {0}, if u.month == day[..7] {u.attempts} else {0}))
+}
+pub(crate) fn budget_exhausted() -> bool {
+    !matches!(totals(), Ok((d, m)) if d < DAY_LIMIT && m < LIMIT)
 }
 pub(crate) fn spawn<T: Send + 'static>(
     job: impl FnOnce() -> Result<T, Error> + Send + 'static,
@@ -240,6 +255,7 @@ pub(crate) struct Runtime {
     errors: [Option<Error>; 2],
     paused: bool,
     current_failures: u32,
+    retry_count: [u8; 2],
     snapshot_second: Option<i64>,
     snapshot_date: Option<chrono::NaiveDate>,
     limit_check_minute: Option<i64>,
@@ -314,7 +330,7 @@ impl Runtime {
             let minute = now.div_euclid(60);
             if self.error != Some(Error::Limit)
                 || self.limit_check_minute.replace(minute) == Some(minute)
-                || usage() >= LIMIT
+                || budget_exhausted()
             {
                 return;
             }
@@ -343,10 +359,15 @@ impl Runtime {
         ];
         for (slot, last, data_at, interval, missing, daily) in inputs {
             let since = now.saturating_sub(data_at);
-            let wait = if manual { 30 } else { 120 };
+            // A manual refresh updates conditions, reusing a still-valid daily forecast.
+            let wait = if manual { 30 } else { 120 << self.retry_count[daily as usize].saturating_sub(1).min(4) };
+            let same_day = !daily || location.timezone.parse::<chrono_tz::Tz>().ok().is_some_and(|tz| {
+                let date = |at| tz.timestamp_opt(at, 0).single().map(|t| t.date_naive());
+                date(now) == date(data_at)
+            });
             if slot.is_some()
                 || now.saturating_sub(*last) < wait
-                || (!manual && !missing && (0..interval).contains(&since))
+                || ((!manual || daily) && !missing && (0..interval).contains(&since) && same_day)
             {
                 continue;
             }
@@ -377,6 +398,7 @@ impl Runtime {
                 }
                 Ok(raw)
             });
+            self.retry_count[i] = if checked.is_err() { self.retry_count[i].saturating_add(1) } else { 0 };
             self.errors[i] = checked.as_ref().err().copied();
             match checked {
                 Ok(raw) => {
@@ -487,6 +509,7 @@ mod integrity {
             &Usage {
                 month: "fixture".into(),
                 attempts: LIMIT - 1,
+                ..Default::default()
             },
         )
         .unwrap();

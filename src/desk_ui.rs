@@ -5,7 +5,7 @@ use eframe::egui::{self,Color32,RichText,ScrollArea};
 use std::time::Instant;
 
 pub(crate) const HEADER:f32=30.0;
-pub(crate) const MESSAGE_BANNER:(f32,f32)=(380.0,60.0);
+pub(crate) const MESSAGE_BANNER:(f32,f32)=(400.0,60.0);
 const ACCENT:Color32=Color32::from_rgb(140,192,252);
 const GREEN:Color32=Color32::from_rgb(112,218,170);
 const AMBER:Color32=Color32::from_rgb(246,182,108);
@@ -239,11 +239,11 @@ impl App {
         let (width,height)=MESSAGE_BANNER;
         let mid=height/2.0;
         let with_pet=self.settings.pet && !self.side();
-        let icon_x=if with_pet{63.0}else{26.0};
+        let icon_x=if with_pet{76.0}else{26.0};
         if with_pet {
             let palette=self.island_palette();
             self.pet.dabai_face=msg.notification_face();
-            self.pet.draw(&c.shifted(0.0,mid-15.0).scaled(26.0,15.0,0.82),26.0,self.t,palette);
+            self.pet.draw(&c.shifted(0.0,mid-15.0),35.0,self.t,palette);
         }
         match &msg.target {
             Target::Windows{client:Some(client),..}=>crate::extras::messenger_icon(&c.scaled(icon_x,mid,1.22),icon_x,mid,*client),
@@ -257,7 +257,7 @@ impl App {
         let title=msg.source.clone();
         let text=format!("有新消息 · 请到{}查看",msg.source);
         c.centered_text(text_x,mid-8.5,&c.fit(&title,12.5,W::Semibold,text_w),12.5,W::Semibold,theme::WHITE,H::Left);
-        let secondary=if self.settings.dabai.atmosphere.message_light && self.atmosphere.message_at.is_some_and(|at|self.t-at<=1.55) {Color32::from_gray(222)}else{theme::GRAY};
+        let secondary=if self.settings.dabai.atmosphere.message_light {Color32::from_gray(222)}else{theme::GRAY};
         c.centered_text(text_x,mid+9.0,&c.fit(&text,11.5,W::Regular,text_w),11.5,W::Regular,secondary,H::Left);
         let body=c.hit(6.0,3.0,actions_x-10.0,height-6.0,("peek-read",msg.id)).on_hover_text("查看这条提醒").on_hover_cursor(egui::CursorIcon::PointingHand);
         let button=|x:f32,label:&str,id:&str|{

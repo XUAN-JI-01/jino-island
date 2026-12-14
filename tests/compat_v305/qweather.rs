@@ -13,8 +13,26 @@ mod tests {
         assert_eq!(normalize_host(" HTTPS://EXAMPLE.re.qweatherapi.com ").unwrap(),"example.re.qweatherapi.com");
     }
     #[test]
+    fn daily_budget_migrates_old_count_and_resets_independently() {
+        let dir=directory();
+        let p=dir.join("usage.json");
+        std::fs::write(&p, r#"{"month":"2026-12","attempts":95}"#).unwrap();
+        reserve_on(&p, "2026-12-13").unwrap();
+        let mut u: Usage=read_json(&p).unwrap().unwrap();
+        assert_eq!((u.today,u.attempts),(1,96));
+        u.today=DAY_LIMIT-1; u.attempts=1094;
+        write_json(&p,&u).unwrap();
+        let jobs:Vec<_>=(0..8).map(|_|{let p=p.clone();std::thread::spawn(move||reserve_on(&p,"2026-12-13"))}).collect();
+        assert_eq!(jobs.into_iter().map(|j|j.join().unwrap()).filter(Result::is_ok).count(),1);
+        assert_eq!(reserve_on(&p,"2026-12-13"),Err(Error::Limit));
+        reserve_on(&p, "2026-12-14").unwrap();
+        let u:Usage=read_json(&p).unwrap().unwrap();
+        assert_eq!((u.today,u.attempts),(1,1096));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
     fn monthly_limit_persists_handles_concurrency_and_resets_next_month(){
-        let dir=directory();let p=dir.join("usage.json");crate::model::atomic_write(&p,&serde_json::to_vec(&Usage{month:"2026-11".into(),attempts:LIMIT-5}).unwrap()).unwrap();
+        let dir=directory();let p=dir.join("usage.json");crate::model::atomic_write(&p,&serde_json::to_vec(&Usage{month:"2026-11".into(),attempts:LIMIT-5,..Default::default()}).unwrap()).unwrap();
         let workers:Vec<_>=(0..20).map(|_|{let p=p.clone();std::thread::spawn(move||reserve(&p,"2026-11"))}).collect();
         assert_eq!(workers.into_iter().filter(|t|t.thread().id()!=std::thread::current().id()).map(|t|t.join().unwrap()).filter(Result::is_ok).count(),5);
         assert_eq!(reserve(&p,"2026-11"),Err(Error::Limit));assert!(reserve(&p,"2026-12").is_ok());
@@ -30,7 +48,7 @@ mod tests {
         let results=c.search("余杭","浙江").unwrap();assert_eq!(results.locations[0].position.region,"浙江省 · 杭州");
         c.weather(&location(),false).unwrap();c.weather(&location(),true).unwrap();assert_eq!(sent.load(Ordering::SeqCst),6);
         c.gate.store(false,Ordering::SeqCst);assert_eq!(c.weather(&location(),false),Err(Error::Disabled));assert_eq!(sent.load(Ordering::SeqCst),6);
-        c.gate.store(true,Ordering::SeqCst);crate::model::atomic_write(&p,&serde_json::to_vec(&Usage{month:month(),attempts:LIMIT}).unwrap()).unwrap();
+        c.gate.store(true,Ordering::SeqCst);crate::model::atomic_write(&p,&serde_json::to_vec(&Usage{month:month(),attempts:LIMIT,..Default::default()}).unwrap()).unwrap();
         assert!(matches!(c.search("县","省"),Err(Error::Limit)));assert_eq!(c.weather(&location(),false),Err(Error::Limit));assert_eq!(c.test(),Err(Error::Limit));assert_eq!(sent.load(Ordering::SeqCst),6);std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]

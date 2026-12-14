@@ -422,3 +422,12 @@ mod allocation_tests {
         assert_eq!(allocation(size(8191, 8191), 8191, None), size(8191, 8191));
     }
 }
+
+#[cfg(test)]
+#[test]
+fn liquid_program_125(){
+    validate_shader(&shader_source(super::LIQUID_SHADER)).unwrap();
+}
+#[cfg(test)]
+#[path="optics_test.rs"]
+mod optics_test;

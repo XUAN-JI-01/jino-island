@@ -63,9 +63,10 @@ fn install(cancel: &AtomicBool) -> Result<PathBuf, String> {
 }
 fn hex_digest(bytes: &[u8]) -> String { bytes.iter().map(|v| format!("{v:02x}")).collect() }
 
-fn command(path: &Path, args: &[&str], seconds: u64, cancel: &AtomicBool) -> Result<Value, String> {
+fn command(profile:Option<&str>, path: &Path, args: &[&str], seconds: u64, cancel: &AtomicBool) -> Result<Value, String> {
     if cancel.load(Ordering::Acquire) { return Err(CANCELLED.into()); }
     let mut cmd = Command::new(path);
+    if let Some(id)=profile {cmd.args(["--profile",id]);}
     #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(0x08000000); }
     let mut child = cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped())
         .spawn().map_err(|_| "即梦 CLI 启动失败，请重新选择程序。")?;
@@ -105,7 +106,10 @@ fn command(path: &Path, args: &[&str], seconds: u64, cancel: &AtomicBool) -> Res
     Ok(json)
 }
 pub(super) fn read_account(path: &Path, cancel: &AtomicBool) -> Result<f64, String> {
-    let json = command(path, &["auth", "account", "--format", "json"], 18, cancel)?;
+    read_profile(None,path,cancel)
+}
+pub(super) fn read_profile(profile:Option<&str>,path:&Path,cancel:&AtomicBool)->Result<f64,String>{
+    let json = command(profile,path, &["auth", "account", "--format", "json"], 18, cancel)?;
     super::credits(&json).ok_or_else(|| "此账户响应未提供可用积分。".into())
 }
 pub(super) enum Progress {
@@ -124,14 +128,17 @@ fn verification_uri(challenge: &Value) -> Option<(String, Option<String>)> {
     let code = if complete.is_none() {Some(challenge.get("userCode")?.as_str()?.to_owned())} else {None};
     Some((url.into(), code))
 }
-pub(super) fn connect(custom: &str, cancel: &AtomicBool, mut report: impl FnMut(Progress)) -> Result<f64, String> {
+pub(super) fn connect(custom: &str, cancel: &AtomicBool, report: impl FnMut(Progress)) -> Result<f64, String> {
+    connect_profile(None,custom,cancel,report)
+}
+pub(super) fn connect_profile(profile:Option<&str>,custom:&str,cancel:&AtomicBool,mut report:impl FnMut(Progress))->Result<f64,String>{
     let path = match find_cli(custom) {
         Some(path) => path,
         None if !custom.trim().is_empty() => return Err("找不到指定的 CLI。请选择有效文件，或点「使用官方工具」。".into()),
         None => { report(Progress::Preparing("正在下载并校验即梦官方工具…")); install(cancel)? }
     };
     report(Progress::Preparing("正在连接即梦…"));
-    let login = command(&path, &["auth", "login", "--no-browser", "--non-interactive", "--format", "json"], 30, cancel)?;
+    let login = command(profile,&path, &["auth", "login", "--no-browser", "--non-interactive", "--format", "json"], 30, cancel)?;
     match login.pointer("/data/status").and_then(Value::as_str) {
         Some("reused" | "logged_in") => {}
         Some("authorization_required") => {
@@ -139,13 +146,13 @@ pub(super) fn connect(custom: &str, cancel: &AtomicBool, mut report: impl FnMut(
             let (url, user_code) = verification_uri(ch).ok_or("即梦返回的授权地址无效，请更新官方工具。")?;
             let device = ch.get("deviceCode").and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or("即梦缺少本次授权信息。")?;
             report(Progress::Authorize { url, user_code });
-            let result = command(&path, &["auth", "wait", "--device-code", device, "--timeout", "5m", "--format", "json"], 310, cancel)?;
+            let result = command(profile,&path, &["auth", "wait", "--device-code", device, "--timeout", "5m", "--format", "json"], 310, cancel)?;
             if result.pointer("/data/status").and_then(Value::as_str) != Some("logged_in") { return Err("授权尚未完成，请重新连接。".into()); }
         }
         _ => return Err("无法识别即梦登录状态，请更新官方工具。".into()),
     }
     report(Progress::Preparing("授权成功，正在读取积分…"));
-    read_account(&path, cancel)
+    read_profile(profile,&path, cancel)
 }
 
 #[cfg(test)]

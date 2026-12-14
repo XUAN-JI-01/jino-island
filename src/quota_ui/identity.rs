@@ -18,6 +18,7 @@ fn swatch(choice: Accent, provider: Provider) -> Color32 {
         Accent::Brand => match provider {
             Provider::Codex => 0x69a7f5,
             Provider::WorkBuddy => 0x2ec18f,
+            Provider::Jimeng => 0x3ec3cd,
             Provider::DeepSeek => 0x4d6bfe,
             Provider::Claude => 0xff741a,
             Provider::OpenCodeGo | Provider::Kiro => 0x8e43ff,
@@ -77,6 +78,7 @@ pub(super) fn keeps_brand_color(p: Provider) -> bool {
     matches!(
         p,
         Provider::Doubao
+            | Provider::Jimeng
             | Provider::WorkBuddy
             | Provider::ZCode
             | Provider::MiniMax
@@ -216,6 +218,7 @@ fn raster(mark: Mark, pixels: u32) -> Option<egui::ColorImage> {
     Some(image)
 }
 fn texture(ctx: &egui::Context, mark: Mark, pixels: u32) -> Option<egui::TextureHandle> {
+    if matches!(mark,Mark::Provider(Provider::Jimeng)){return super::jimeng_texture(ctx);}
     let id = egui::Id::new("usage-identities-v31");
     let now = Instant::now();
     let pixels = pixels.clamp(1, 1024);

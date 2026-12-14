@@ -141,7 +141,7 @@ fn qweather_draft_hides_default_cities_requires_validation_and_can_collapse_with
         h.app.weather_source.host="https://not-official.invalid".into();h.app.weather_source.key="frontend-placeholder".into();
         click(&mut h,"测试连接");assert!(h.app.weather_source.message.unwrap().1);
         click(&mut h,"保存并启用");assert!(h.app.weather_source.displayed==Provider::OpenMeteo);
-        click(&mut h,"免费额度详情");assert!(text(&h).contains("50,000"));assert!(!text(&h).contains("840")&&!text(&h).contains("预估"));
+        click(&mut h,"免费额度详情");for _ in 0..12 {draw(&mut h,vec![],egui::vec2(740.,1100.),1.);}assert!(text(&h).contains("50,000"));assert!(!text(&h).contains("840")&&!text(&h).contains("预估"));
         click(&mut h,"收起");assert!(!h.app.weather_source.config_open);draw(&mut h,vec![],egui::vec2(740.0,1100.0),1.0);
         assert!(!text(&h).lines().any(|line|line=="API Host"));assert!(text(&h).contains("和风城市")&&text(&h).contains("保存并启用"));
         click(&mut h,"展开");assert!(h.app.weather_source.config_open);
@@ -149,14 +149,13 @@ fn qweather_draft_hides_default_cities_requires_validation_and_can_collapse_with
         h.app.settings.save();let saved=std::fs::read_to_string(crate::model::config_dir().join("settings.txt")).unwrap();assert!(!saved.contains("frontend-placeholder"));
         click(&mut h,"配置教程 ↗");assert!(h.app.weather_source.tutorial_open);
         let (_,children)=draw(&mut h,vec![],egui::vec2(740.0,1100.0),1.0);assert!(children.iter().any(|(id,_)|*id==egui::ViewportId::from_hash_of("daozai-weather-tutorial")));
-        let second_tiles:Vec<_>=h.ctx.tex_manager().read().allocated().filter(|(_,meta)|meta.name.starts_with("weather-tutorial-1-")).map(|(id,_)|*id).collect();assert!(!second_tiles.is_empty());
-        let mut second_visible=false;
-        for frame in 0..45 {
-            let mut events=vec![egui::Event::PointerMoved(Pos2::new(400.0,400.0))];if frame==2||frame==24{events.push(egui::Event::MouseWheel{unit:egui::MouseWheelUnit::Point,delta:egui::vec2(0.0,if frame==2{-2000.0}else{-10000.0}),modifiers:Default::default()});}
-            let (_,children)=draw(&mut h,events,egui::vec2(740.0,1100.0),1.0);let help=&children.iter().find(|(id,_)|*id==egui::ViewportId::from_hash_of("daozai-weather-tutorial")).unwrap().1;
-            second_visible|=help.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Rect(r)if second_tiles.contains(&r.fill_texture_id())&&s.clip_rect.intersects(r.rect)));
+        for (page, heading) in ["按模式选择权限","复制分配给你的域名","核对测试结果","怎样读懂用量"].into_iter().enumerate() {
+            h.app.weather_source.tutorial_page=page;
+            let (_,children)=draw(&mut h,vec![],egui::vec2(740.0,1100.0),1.);
+            let help=&children.iter().find(|(id,_)|*id==egui::ViewportId::from_hash_of("daozai-weather-tutorial")).unwrap().1;
+            assert!(help.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==heading)), "{heading}");
+            assert!(!help.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains("frontend-placeholder"))));
         }
-        assert!(second_visible,"长图应能连续滚到新教程后半段");
         h.app.weather_source.close();assert!(h.app.weather_source.key.is_empty());assert!(!h.app.weather_source.tutorial_open);
     }
 }
@@ -210,7 +209,7 @@ fn qweather_source_card_shows_account_free_quota_separately_from_local_usage(){
         draw(&mut h,events,egui::vec2(740.0,1200.0),1.0);
         text.push_str(&rendered_quota(&h));
     }
-    assert!(text.contains("本机本月已请求")&&text.contains("免费额度 50,000 次"),"应可在天气页滚动查看本机用量和账号额度");assert!(!text.contains("5,000"),"来源卡不能把本机保护值写成账号免费额度");
+    assert!(text.contains("本机本月已请求")&&text.contains("免费额度 50,000 次"),"应可在天气页滚动查看本机用量和账号额度");assert!(text.contains("本机今日已请求") && text.contains("/ 5,000") && text.contains("/ 1,000") && text.contains("2027 年 2 月 1 日"));
 }
 
 #[test]
@@ -257,11 +256,17 @@ fn qweather_frontend_gallery(){
         ("qweather-five-cities",SettingsTheme::Dark,egui::vec2(740.0,1250.0),false,false),
         ("qweather-small",SettingsTheme::Dark,egui::vec2(600.0,450.0),false,false),
         ("qweather-default",SettingsTheme::Dark,egui::vec2(690.0,560.0),false,false),
-        ("qweather-tutorial-long",SettingsTheme::Dark,egui::vec2(740.0,1100.0),true,false),
-        ("qweather-tutorial-long-end",SettingsTheme::Light,egui::vec2(740.0,1100.0),true,true),
+        ("qweather-guide-key",SettingsTheme::Light,egui::vec2(740.,1100.),true,false),
+        ("qweather-guide-connect",SettingsTheme::Dark,egui::vec2(740.,1100.),true,false),
+        ("qweather-guide-quota",SettingsTheme::Light,egui::vec2(820.,1610.),false,false),
+        ("qweather-hybrid",SettingsTheme::Light,egui::vec2(820.,835.),false,false),
+        ("qweather-guide-mode",SettingsTheme::Dark,egui::vec2(740.0,1100.0),true,false),
+        ("qweather-guide-usage",SettingsTheme::Light,egui::vec2(740.0,1100.0),true,true),
     ]{
         let mut h=fixture(theme);h.app.weather_source.selected=Provider::Qweather;
         h.app.weather_source.host="example.xy.qweatherapi.com".into();h.app.weather_source.key="frontend-placeholder".into();
+        h.app.weather_source.tutorial_page=match name {"qweather-guide-key"=>1,"qweather-guide-connect"=>2,"qweather-guide-usage"=>3,_=>0};
+        h.app.weather_source.hybrid=name=="qweather-hybrid";
         h.app.weather_source.tutorial_open=help;h.app.weather_source.config_open=name!="qweather-collapsed";
         if name.contains("ready")||name.contains("city-picker"){
             h.app.weather_source.mock_verified();h.app.weather_source.config_open=false;
@@ -270,6 +275,10 @@ fn qweather_frontend_gallery(){
         if name.contains("city-picker"){
             h.app.weather_source.province="浙江".into();h.app.weather_source.query="杭".into();h.app.weather_source.mock_search_results(vec![district("杭州",0),district("余杭",1),district("临平",2)]);
             h.ctx.memory_mut(|m|m.open_popup(egui::Id::new("qweather-city-options")));
+        }
+        if name=="qweather-guide-quota" {
+            qweather_data_fixture(&mut h);h.app.weather_source.key.clear();h.app.weather_source.config_open=false;
+            h.app.weather_source.hybrid=true;h.app.weather_source.config.hybrid=true;
         }
         if name=="qweather-five-cities" {
             qweather_data_fixture(&mut h);h.app.weather_source.key.clear();h.app.weather_source.config_open=false;
@@ -346,4 +355,96 @@ fn market_123_settings_and_live_trial(){
     assert!(!labels.iter().any(|s|matches!(s.as_str(),"演示下载"|"演示消息光效"|"新年桌面"|"潮汐蓝"|"暮杏"|"竹影")));
     visit(&mut h,12,"weather123");
     assert!(texts(&h).iter().any(|s|s=="支持天气预警播报"));
+}
+
+#[test]
+fn qweather_combined_routes_the_selected_position_and_keeps_manual_city() {
+    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=fixture(SettingsTheme::Dark);
+    h.app.settings.weather_city="厦门".into();
+    h.app.weather_source.selected=Provider::Qweather;
+    h.app.weather_source.hybrid=true;
+    h.app.weather_source.mock_verified();
+    for _ in 0..3 {draw(&mut h,vec![],egui::vec2(740.,1100.),1.);}
+    click(&mut h,"保存并启用");
+    assert!(h.app.weather_source.displayed==Provider::Qweather);
+    assert!(h.app.weather_source.forecast_provider()==Provider::OpenMeteo);
+    assert_eq!(h.app.weather_source.forecast_city("厦门"),"余杭");
+    let second=district("临平",2);
+    h.app.qweather_select_location(second.clone());
+    assert_eq!(h.app.weather_source.forecast_city("厦门"),"临平");
+    assert_eq!(h.app.settings.weather_city,"厦门");
+    assert!(h.app.weather.snapshot.is_none());
+    h.app.qweather_remove_city(&second);
+    assert_eq!(h.app.weather_source.forecast_city("厦门"),"余杭");
+    let first=h.app.weather_source.config.location.clone().unwrap();
+    h.app.qweather_remove_city(&first);
+    assert!(h.app.weather_source.forecast_provider()==Provider::Qweather);
+    assert!(h.app.weather_source.hybrid_location().is_none());
+    h.app.weather_tick();
+    assert!(h.app.weather.snapshot.is_none());
+}
+
+#[test]
+fn home_preview_124(){
+ let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+ let mut h=fixture(SettingsTheme::Dark);
+ h.app.settings.island_shape=crate::model::IslandShape::Pill;
+ h.app.settings.dabai.atmosphere.overview=Some(true);
+ h.app.settings.dabai.home_widgets=vec![8,4,1,0];
+ h.app.settings.visible_pages.fill(true);
+ h.app.settings_tab=crate::extras::SETTINGS_TAB_HOME;
+ let size=egui::vec2(740.,1100.);
+ for _ in 0..4{draw(&mut h,vec![],size,1.);}
+ click(&mut h,"自由排列");assert!(!h.app.overview_mode());
+ for _ in 0..3{draw(&mut h,vec![],size,1.);}
+ let at=h.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t)if t.galley.text()=="天气" && t.visual_bounding_rect().left()>210.=>Some(t.visual_bounding_rect().center()),_=>None}).unwrap();
+ let send=|h:&mut H,pos:Pos2,pressed:Option<bool>|{
+    let mut events=vec![egui::Event::PointerMoved(pos)];
+    if let Some(pressed)=pressed{events.push(egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()});}
+    draw(h,events,size,1.);
+ };
+ send(&mut h,at,Some(true));send(&mut h,at+egui::vec2(40.,20.),None);send(&mut h,at+egui::vec2(125.,45.),None);send(&mut h,at+egui::vec2(125.,45.),Some(false));
+ assert!(h.app.settings.dabai.home_tile_positions.contains_key(&8),"no weather move at {at:?} tab {}",h.app.settings_tab);
+ assert_eq!(crate::model::Settings::load().dabai.home_tile_positions,h.app.settings.dabai.home_tile_positions);
+ click(&mut h,"信息概览");assert!(h.app.overview_mode());
+ let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS")else{return};
+ for (name,w,scale) in [("home-fixed",805.,1.),("home-adjust",805.,1.),("home-small",705.,1.25),("tools",840.,1.),("tools-small",705.,1.25),("jimeng-list",842.,1.),("jimeng-add",842.,1.)]{
+  let size=egui::vec2(w,980.);
+  let (width,height)=((w*scale)as usize,(size.y*scale)as usize);
+  let mut raster=crate::preview_raster::Raster::new(width,height);
+
+  let mut h=fixture(SettingsTheme::Dark);
+  h.app.settings.island_shape=crate::model::IslandShape::Pill;
+  h.app.settings.dabai.atmosphere.overview=Some(name=="home-fixed");
+  h.app.settings.dabai.home_widgets=vec![8,4,1,0];
+  h.app.settings.visible_pages.fill(true);
+  h.app.settings_tab=if name.starts_with("tools"){19}else{crate::extras::SETTINGS_TAB_HOME};
+  h.app.settings.dabai.agent=true;h.app.settings.dabai.atmosphere.access.mcp=true;
+  h.app.desk.connections=Some(vec![(crate::agent_bridge::Agent::Claude,crate::capsule_desk::Connection::Unreadable),(crate::agent_bridge::Agent::Codex,crate::capsule_desk::Connection::Configured),(crate::agent_bridge::Agent::WorkBuddy,crate::capsule_desk::Connection::Configured),(crate::agent_bridge::Agent::Kimi,crate::capsule_desk::Connection::Missing),(crate::agent_bridge::Agent::Doubao,crate::capsule_desk::Connection::Manual)]);
+  h.app.desk.hook_sources.push(crate::agent_bridge::Agent::WorkBuddy);
+  if name.starts_with("jimeng"){
+    h.app.settings_tab=11;
+    h.app.settings.dabai.jimeng_enabled=true;h.app.settings.dabai.jimeng_pinned=true;
+    h.app.dabai.jimeng.balance=Some(749.);
+    h.app.quota.config.accounts.clear();
+    for (label,n) in [("工作室",12.56),("个人创作",2048.)]{
+       let id=label.to_string();
+       h.app.quota.config.accounts.push(crate::quota::Account{id:id.clone(),alias:id.clone(),provider:crate::quota::Provider::Jimeng,source:Default::default(),slot:None,enabled:true,pinned:true});
+       h.app.quota.rows.insert(id,Ok(crate::jimeng::profiles::snapshot(n)));
+    }
+    h.app.quota.provider=crate::quota::Provider::Jimeng;
+    h.app.quota.connect_open=name=="jimeng-add";
+    if !h.app.quota.connect_open{h.app.quota.detail_account=Some("工作室".into());}
+  }
+  for frame in 0..6{
+    let (root,children)=draw(&mut h,vec![],size,scale);raster.update_textures(&root.textures_delta);
+    for (_,out) in &children{raster.update_textures(&out.textures_delta);}
+    let out=&children.iter().find(|(child,_)|*child==egui::ViewportId::from_hash_of("daozai-settings")).unwrap().1;
+    if frame==5{
+       raster.buf.fill([0.10,0.10,0.11,1.0]);raster.draw(&h.ctx.tessellate(out.shapes.clone(),out.pixels_per_point),out.pixels_per_point);
+       let mut rgba=Vec::new();raster.to_rgba8(&mut rgba);image::save_buffer(std::path::Path::new(&dir).join(format!("{name}.png")),&rgba,width as u32,height as u32,image::ColorType::Rgba8).unwrap();
+    }
+  }
+ }
 }

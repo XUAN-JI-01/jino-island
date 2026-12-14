@@ -57,6 +57,7 @@ pub(crate) struct Desk {
     pub(crate) face_event:Option<crate::dabai::AgentExpression>,
     #[cfg(windows)] pub monitor:Option<crate::local_sessions::Monitor>,
     pub connection_feedback: String,
+    pub failed_sources:Vec<Agent>,
     pub jump_feedback:String, pub jump_result:Option<mpsc::Receiver<String>>,
     #[cfg(test)] pub test_jump:Option<(Agent,String)>,
     pub setup:bool,pub feedback:String,pub overflow:bool,pub message_focus:Option<u64>,
@@ -328,6 +329,7 @@ impl Desk {
             self.remember_reply(&mut d.event,at,notify)
         } else {d.event.reply=None;false};
         let event=d.event.clone();let id=self.next();
+        self.failed_sources.retain(|a|*a!=event.agent);
         if !self.hook_sources.contains(&event.agent){self.hook_sources.push(event.agent);}
         let previous=self.sessions.iter().find(|s|s.event.agent==event.agent&&s.event.session==event.session);
         if !approval && previous.is_some_and(|s|s.at>at){return;}
@@ -504,15 +506,16 @@ impl Desk {
     }
     pub fn connect_agent(&mut self, agent:Agent, install:bool) {
         if !install{self.hook_sources.retain(|a|*a!=agent);}
-        self.connection_feedback=configure(agent,install).unwrap_or_else(|e|format!("{}：{e}",agent.name()));
+        self.failed_sources.retain(|a|*a!=agent);
+        self.connection_feedback=configure(agent,install).unwrap_or_else(|e|{self.failed_sources.push(agent);format!("{}：{e}",agent.name())});
         self.detect_connections();
     }
     pub fn connect_detected(&mut self, prefs:&crate::dabai::Preferences) {
         self.detect_connections();
-        let mut configured=Vec::new();let mut failed=Vec::new();
+        let mut configured=Vec::new();let mut failed=Vec::new();self.failed_sources.clear();
         for &(agent,state) in self.connections.as_deref().unwrap_or_default() {
             if state.connectable() && prefs.enabled(agent) {
-                match configure(agent,true) { Ok(_)=>configured.push(agent.name()), Err(e)=>failed.push(format!("{}：{e}",agent.name())) }
+                match configure(agent,true) { Ok(_)=>configured.push(agent.name()), Err(e)=>{self.failed_sources.push(agent);failed.push(format!("{}：{e}",agent.name()))} }
             }
         }
         let mut parts=Vec::new();

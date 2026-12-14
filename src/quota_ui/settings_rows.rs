@@ -72,7 +72,8 @@ impl App {
         &mut self,
         ui: &mut egui::Ui,
     ) -> (Option<String>, Option<String>, bool) {
-        let sources = self.quota.config.sources(SourceList::All, true);
+        let include_default=!self.settings.dabai.jimeng_hidden;
+        let sources = self.quota.config.sources(SourceList::All, include_default);
         let count = sources.len();
         let mut remove = None;
         let mut connect = None;
@@ -198,7 +199,8 @@ impl App {
             ui.add_space(6.0);
         }
         if let Some((from, to)) = reorder {
-            if self.quota.config.reorder_sources(from, to) {
+            let real=|i:usize|if !include_default && i>=self.quota.config.jimeng_position.unwrap_or(0){i+1}else{i};
+            if self.quota.config.reorder_sources(real(from), real(to)) {
                 changed = true;
                 ui.ctx().request_repaint();
             }

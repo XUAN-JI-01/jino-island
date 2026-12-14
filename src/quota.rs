@@ -87,6 +87,7 @@ fn fetch(agent: &ureq::Agent, account: &Account) -> Result<Snapshot, (String, u6
         Claude => claude::fetch(account).map_err(|message| (message, 0)),
         Kimi => kimi_session::fetch(account),
         WorkBuddy => workbuddy::fetch(agent, account),
+        Jimeng => crate::jimeng::fetch_profile(account).map_err(|message|(message,0)),
         DeepSeek => deepseek::fetch(agent, account),
         Antigravity => antigravity::fetch(&account.source),
         ZCode => Err((ZCODE_RECONNECT.to_owned(), 0)),

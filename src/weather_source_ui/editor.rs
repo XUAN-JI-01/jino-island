@@ -3,9 +3,8 @@ use super::*;
 
 fn free_tier(ui: &mut egui::Ui) {
     egui::CollapsingHeader::new(crate::tr!("免费额度详情","Free tier details")).id_salt("qweather-free-details").show(ui,|ui|{
-        ui.label(crate::tr!("每自然月前 50,000 次免费","First 50,000 requests per calendar month are free"));
-        settings_hint(ui,crate::tr!("同一和风开发者账号合计，GeoAPI 与天气预报共享，并非每个 Key 各享一份。超额继续按量计费，不会自动停止。","GeoAPI and Weather Forecast share the developer account's free tier across all keys. Excess requests are billed as you go."));
-        settings_hint(ui,crate::tr!("Jino的小岛限制本机每自然月最多 5,000 次请求，包含搜索、测试、刷新和失败尝试；不能限制同账号其他设备、应用或项目的用量。","Jino的小岛 limits this device to 5,000 requests per calendar month, including searches, tests, refreshes, and failed attempts. Usage elsewhere is unaffected."));
+        super::guide::policy(ui);
+        settings_hint(ui,crate::tr!("本机提前启用保护，每天最多 1,000 次、每月最多 5,000 次，其他设备另计。","Local safeguards are already active with limits of 1,000 attempts daily and 5,000 monthly on this device."));
         ui.hyperlink_to(crate::tr!("官方计费说明","Official pricing"),"https://dev.qweather.com/docs/finance/pricing/");
     });
 }
@@ -45,7 +44,7 @@ impl State {
         ui.add_space(5.);
         settings_hint(
             ui,
-            &crate::tr!("当前生效：{}{}","Active source: {}{}";self.displayed.name(),suffix),
+            &crate::tr!("当前生效：{}{}","Active source: {}{}";if self.hybrid_location().is_some() {"Open-Meteo + QWeather"} else {self.displayed.name()},suffix),
         );
     }
     fn header(&mut self, ui: &mut egui::Ui) {
@@ -65,6 +64,7 @@ impl State {
                 "https://console.qweather.com/",
             );
             if ui.link(crate::tr!("配置教程 ↗", "Setup guide ↗")).clicked() {
+                self.tutorial_page = 0;
                 self.tutorial_open = true;
             }
             // In an unverified expanded draft the city controls may be below the fold.
@@ -161,7 +161,11 @@ impl State {
             1,
             crate::tr!("创建项目和 API Key", "Create a project and API key"),
         );
-        step_hint(ui,1,crate::tr!("在和风控制台创建项目和凭据：点上方「配置网站 ↗」打开控制台，照「配置教程 ↗」的 10 步图文操作。只需 GeoAPI 和天气预报两类权限。","Open the QWeather Console and follow the ten steps in the setup guide. Grant GeoAPI and Weather Forecast permissions."));
+        step_hint(ui,1,if self.hybrid {
+            crate::tr!("控制台中勾选 GeoAPI 和天气预警。测试会查询北京的城市和预警接口。","Enable GeoAPI and Weather Alerts. Testing checks both endpoints for Beijing.")
+        } else {
+            crate::tr!("控制台中勾选 GeoAPI 和天气预报。如需预警播报，再勾选天气预警。","Enable GeoAPI and Weather Forecast. Add Weather Alerts for notifications.")
+        });
         step(
             ui,
             2,
@@ -209,6 +213,16 @@ impl App {
             self.weather_source.provider_cards(ui);
             match self.weather_source.selected {
                 Provider::Qweather => {
+                    let mut hybrid = self.weather_source.hybrid;
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(crate::tr!("预报方式", "Forecast"));
+                        ui.selectable_value(&mut hybrid, false, crate::tr!("和风独立", "QWeather only"));
+                        ui.selectable_value(&mut hybrid, true, crate::tr!("组合模式", "Combined"));
+                    });
+                    if hybrid != self.weather_source.hybrid { self.change_forecast_mode(hybrid); }
+                    if hybrid {
+                        settings_hint(ui, crate::tr!("Open-Meteo 按所选城市坐标提供实况与预报，和风负责城市搜索和预警。","Open-Meteo uses the selected coordinates for conditions and forecasts. QWeather handles cities and alerts."));
+                    }
                     if self.weather_source.configuration(ui) {
                         self.forget_weather_credential();
                     }

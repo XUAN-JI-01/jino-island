@@ -2,6 +2,7 @@ use super::{quota, App, Cmd, Provider, Snapshot};
 impl App {
     pub(crate) fn quota_close_connection(&mut self) {
         let state = &mut self.quota;
+        state.jimeng_login.take();
         state.connect_open = false;
         state.connect_target.take();
         state.api_connecting.take();
@@ -148,7 +149,7 @@ impl App {
             }
         }
     }
-    pub(super) fn quota_remove_account(&mut self, id: &str) {
+    pub(crate) fn quota_remove_account(&mut self, id: &str) {
         let Some(prior) = self
             .quota
             .config
@@ -188,6 +189,8 @@ impl App {
         self.quota.rows.remove(id);
         self.quota.stale.remove(id);
         self.quota.busy.remove(id);
+        self.quota.active_levels.remove(id);
+        self.settings.dabai.hidden_agent_quotas.retain(|key|key!=id);
         self.quota.save_snapshots();
         let cleanup = match prior.provider {
             Provider::WorkBuddy => {

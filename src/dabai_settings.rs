@@ -112,17 +112,37 @@ impl App {
             ui.add_enabled_ui(self.settings.dabai.agent,|ui|{
                 for &(agent,state) in &connections{
                     ui.push_id(agent.name(),|ui|{
+                        let key=ui.id().with("connection-panel");
+                        let mut details=ui.data(|d|d.get_temp::<bool>(key)).unwrap_or(false);
                         ui.horizontal(|ui|{
                             let toggle=match agent{crate::agent_bridge::Agent::Claude=>&mut self.settings.dabai.claude,crate::agent_bridge::Agent::Codex=>&mut self.settings.dabai.codex,crate::agent_bridge::Agent::Kimi=>&mut self.settings.dabai.kimi,crate::agent_bridge::Agent::WorkBuddy=>&mut self.settings.dabai.workbuddy,crate::agent_bridge::Agent::Doubao=>&mut self.settings.dabai.doubao};
                             ui.label(agent.name());
                             let clicked=ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
                                 crate::extras::setting_switch(ui,toggle,agent.name());
-                                let clicked=ui.small_button(state.action()).clicked();
-                                ui.weak(if *toggle{self.desk.receipt(agent,state)}else{"已关闭"});
+                                use crate::capsule_desk::Connection;
+                                let clicked=ui.add_sized([72.,25.],egui::Button::new("管理连接").selected(details)).clicked();
+                                let text=if !*toggle||!self.settings.dabai.agent{"已关闭"}
+                                else if self.desk.failed_sources.contains(&agent)||matches!(state,Connection::Partial|Connection::Unreadable){"连接失败"}
+                                else if self.desk.hook_sources.contains(&agent)||self.desk.local_sources.contains(&agent){"连接成功"}
+                                else if state==Connection::Configured{"等待连接"}else{"未连接"};
+                                crate::mcp::status(ui,text).on_hover_text(self.desk.receipt(agent,state));
                                 clicked
                             }).inner;
-                            if clicked{self.tool_connection_action(agent,state);}
+                            if clicked{details=!details;ui.data_mut(|d|d.insert_temp(key,details));}
                         });
+                        if details{
+                            use crate::capsule_desk::Connection;
+                            let action=match state{Connection::Configured=>"断开连接",Connection::Manual|Connection::Unreadable=>"接入说明",Connection::Partial=>"修复连接",_=>"建立连接"};
+                            ui.horizontal_wrapped(|ui|{
+                                if ui.button(action).clicked(){self.tool_connection_action(agent,state);ui.data_mut(|d|d.remove::<bool>(key));}
+                                settings_hint(ui,match state{
+                                   Connection::Configured=>"断开会移除会话钩子，本机记录读取由下方开关控制。",
+                                   Connection::Manual=>"豆包 · 方舟通过 API 接入会话事件。",
+                                   Connection::Unreadable=>"配置无法读取，请先检查原文件。",
+                                   _=>"允许小岛接收该客户端的会话状态。"
+                                });
+                            });
+                        }
                     });ui.add_space(4.0);
                 }
                 if !self.desk.connection_feedback.is_empty(){settings_hint(ui,&self.desk.connection_feedback);}

@@ -2,6 +2,8 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Winter {
     pub(super) until: f64,
+    #[cfg(windows)]
+    retry_after: f64,
     cap: Vec<f32>,
     elapsed: f32,
     step: f32,
@@ -36,7 +38,7 @@ impl Winter {
         ctx.request_repaint_after(Duration::from_millis(if drag { 155 } else { 85 }));
         #[cfg(windows)]
         {
-            if self.sender.is_none() {
+            if self.sender.is_none() && env.t >= self.retry_after {
                 let (tx, rx) = std::sync::mpsc::sync_channel(1);
                 if std::thread::Builder::new()
                     .name("new-year-snow".into())
@@ -47,7 +49,13 @@ impl Winter {
                 }
             }
             if let Some(tx) = self.sender.as_ref() {
-                let _ = tx.try_send((prefs.depth.clamp(1, 3), party, drag));
+                if matches!(
+                    tx.try_send((prefs.depth.clamp(1, 3), party, drag)),
+                    Err(std::sync::mpsc::TrySendError::Disconnected(_))
+                ) {
+                    self.sender = None;
+                    self.retry_after = env.t + 4.;
+                }
             }
         }
     }
@@ -135,32 +143,99 @@ mod desktop {
         }
         let _ = EndPaint(hwnd, &ps);
     }
-    pub(super) unsafe fn run(rx: Receiver<(u8, bool, bool)>) {
-        let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
-        if w <= 0 || h <= 0 {
-            return;
+    // Stay inside Explorer's desktop group. Never fall back to a popup over applications.
+    unsafe fn desktop_host() -> Option<HWND> {
+        let shell = GetShellWindow();
+        if shell.0.is_null() {
+            return None;
         }
-        let Ok(hwnd) = CreateWindowExW(
-            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+        let mut shell_pid = 0;
+        GetWindowThreadProcessId(shell, Some(&mut shell_pid));
+        if shell_pid == 0 {
+            return None;
+        }
+        let contains_view = |h| FindWindowExW(h, None, w!("SHELLDLL_DefView"), None).is_ok();
+        if contains_view(shell) {
+            return Some(shell);
+        }
+        let mut after = HWND::default();
+        while let Ok(h) = FindWindowExW(HWND::default(), after, w!("WorkerW"), None) {
+            let mut pid = 0;
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            if pid == shell_pid && contains_view(h) {
+                return Some(h);
+            }
+            after = h;
+        }
+        None
+    }
+    unsafe fn create_layer(host: HWND, w: i32, h: i32) -> Option<HWND> {
+        CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
             w!("STATIC"),
             w!(""),
-            WS_POPUP,
+            WS_CHILD,
             0,
             0,
             w,
             h,
+            host,
             None,
             None,
             None,
-            None,
-        ) else {
+        )
+        .ok()
+    }
+    #[test]
+    #[ignore = "requires an interactive Explorer desktop"]
+    fn snow_host_125() {
+        unsafe {
+            let host = desktop_host().expect("Explorer desktop");
+            let layer = create_layer(host, 64, 64).expect("child surface");
+            let parent = GetParent(layer).unwrap();
+            let ext = GetWindowLongW(layer, GWL_EXSTYLE) as u32;
+            let style = GetWindowLongW(layer, GWL_STYLE) as u32;
+            let visible = IsWindowVisible(layer).as_bool();
+            let layered = SetLayeredWindowAttributes(layer, COLORREF(0), 255, LWA_COLORKEY);
+            let _ = DestroyWindow(layer);
+            assert_eq!(parent, host);
+            assert_eq!(ext & WS_EX_TOPMOST.0, 0);
+            assert_ne!(style & WS_CHILD.0, 0);
+            assert!(!visible && layered.is_ok());
+        }
+    }
+    pub(super) unsafe fn run(rx: Receiver<(u8, bool, bool)>) {
+        let Some(host) = desktop_host() else {
+            // Wait for an Explorer restart, without repeatedly spawning new workers.
+            while rx.recv_timeout(Duration::from_secs(4)).is_ok() {
+                std::thread::sleep(Duration::from_secs(1));
+                if desktop_host().is_some() {
+                    return;
+                }
+            }
+            return;
+        };
+        let mut client = RECT::default();
+        if GetClientRect(host, &mut client).is_err() {
+            return;
+        }
+        let (w, h) = (client.right, client.bottom);
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        let Some(hwnd) = create_layer(host, w, h) else {
             return;
         };
         if SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_COLORKEY).is_err() {
             let _ = DestroyWindow(hwnd);
             return;
         }
-        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        if GetParent(hwnd).ok() != Some(host)
+            || SetWindowPos(hwnd, HWND_TOP, 0, 0, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW).is_err()
+        {
+            let _ = DestroyWindow(hwnd);
+            return;
+        }
         let start = Instant::now();
         let mut last = start;
         let mut points: Vec<(i32, i32, i32, bool)> = Vec::with_capacity(100);
@@ -196,7 +271,13 @@ mod desktop {
             delay = frame;
             let t = start.elapsed().as_secs_f32();
             let mut pointer = POINT::default();
-            let _ = GetCursorPos(&mut pointer);
+            if GetParent(hwnd).ok() != Some(host) {
+                break;
+            }
+            if GetCursorPos(&mut pointer).is_err() || !ScreenToClient(hwnd, &mut pointer).as_bool()
+            {
+                continue;
+            }
             let dirty = |x, y| {
                 let _ = InvalidateRect(
                     hwnd,

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 impl State {
     pub(super) fn request_pending(&self) -> bool {
-        self.api_connecting.is_some() || self.deepseek_connecting.is_some() || self.workbuddy_connecting.is_some()
+        self.jimeng_login.is_some() || self.api_connecting.is_some() || self.deepseek_connecting.is_some() || self.workbuddy_connecting.is_some()
     }
     fn switch_service(&mut self, next: Provider) {
         let same_relay = self.provider.relay() && next.relay();
@@ -215,6 +215,7 @@ impl App {
             return self.shortcut_actions(ui, url);
         }
         match source {
+            Provider::Jimeng => return self.jimeng_profile_form(ui),
             Provider::WorkBuddy => self.workbuddy_authorization_form(ui),
             Provider::DeepSeek => self.deepseek_options(ui),
             Provider::Kimi => return self.kimi_options(ui),

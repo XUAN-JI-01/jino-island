@@ -220,8 +220,8 @@ impl App {
             H::Center,
         );
         let small = c
-            .shifted(195. - 209.5, 53.5 - 89.)
-            .scaled(209.5, 89., 0.173);
+            .shifted(202. - 209.5, 53.5 - 89.)
+            .scaled(209.5, 89., 30. / 104.);
         self.home_portrait(&small, 209.5);
         let m = &self.performance;
         let cpu = m.latest.cpu.filter(|_| perf);
@@ -361,7 +361,7 @@ impl App {
             icon(c, "bluetooth", 365., 125., 17., theme::GRAY);
             c.centered_text(373.5, 155., "设备", 9.5, W::Regular, theme::GRAY, H::Center);
         }
-        if !self.editing_home(){
+        if c.live && !self.editing_home(){
             self.overview_apps(c, cmds);
             self.edit_button(c,378.,185.);
         }

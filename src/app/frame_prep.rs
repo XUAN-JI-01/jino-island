@@ -19,7 +19,7 @@ impl App {
         self.quota_tick();
         self.weather_tick();
         self.warning_tick(env);
-        self.refresh_tint(env);
+        self.refresh_tint(env,ctx);
         self.advance_atmosphere(ctx, env);
         self.advance_avoidance(env, ctx);
         if !self.started {
@@ -32,11 +32,13 @@ impl App {
         (self.dt, elapsed)
     }
 
-    fn refresh_tint(&mut self, env: &Env) {
+    fn refresh_tint(&mut self, env: &Env, ctx: &egui::Context) {
         let skin = self.effective_skin();
         if skin.is_glass() {
             let tint = if skin == model::Skin::GlassLight { glass::light_tint } else { glass::glass_tint };
             let value = tint(env.backdrop, env.glass_blur);
+            let light=skin==model::Skin::GlassLight;
+            self.frost_light=ctx.animate_bool_with_time(egui::Id::new("frosted-theme"),light,if bar::animations_enabled(){0.32}else{0.});
             self.glass_tint = match self.glass_tint {
                 old if old > 0. => anim::approach(old, value, 3., self.dt),
                 _ => value,

@@ -27,14 +27,14 @@ impl App {
             );
             setting_row(
                 ui,
-                crate::tr!("消息掠光", "Message shimmer"),
+                crate::tr!("提醒光影", "Notification flow"),
                 crate::tr!(
-                    "掠光跟随消息来源变色，无法识别时使用默认渐变。",
-                    "Use the sender app’s colors or the default gradient."
+                    "消息与系统提醒沿岛边流动，颜色随应用和事件变化。",
+                    "Flowing light follows the app or event colors."
                 ),
                 &mut v.message_light,
             );
-            setting_row(ui,crate::tr!("下载进度","Downloads"),crate::tr!("监测系统下载目录的临时文件，在本机读取支持的浏览器下载进度。","Watch temporary files in Downloads and read supported browser progress locally."),&mut v.downloads);
+            setting_row(ui,crate::tr!("下载进度","Downloads"),crate::tr!("在本机检测系统和浏览器下载目录，读取 Edge、Chrome 等的下载进度。","Watch temporary files in Downloads and read supported browser progress locally."),&mut v.downloads);
             setting_row(
                 ui,
                 crate::tr!("天气动效", "Weather motion"),
@@ -151,8 +151,8 @@ impl App {
                     ui,
                     crate::tr!("桌面飘雪", "Desktop snowfall"),
                     crate::tr!(
-                        "移动鼠标拨开雪花，拖动窗口时降低刷新频率。",
-                        "Stir the snow with your pointer. Slows while dragging."
+                        "飘雪和迎新互动只出现在桌面，不遮挡应用窗口。",
+                        "Snow and celebrations stay on the desktop, behind apps."
                     ),
                     &mut v.winter,
                 );

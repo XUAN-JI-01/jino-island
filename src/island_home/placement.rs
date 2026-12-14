@@ -274,49 +274,6 @@ impl App {
         (layout, extent)
     }
 
-    pub(super) fn move_guides(&self, c: &Card, left: f32, top: f32, layout: &Layout) {
-        let Some(m) = &self.dabai.home.moving else {
-            return;
-        };
-        let Some(r) = layout.tile_rect(m.id) else {
-            return;
-        };
-        let ink = egui::Color32::from_rgb(67, 222, 231);
-        for s in layout.slots(0).iter().filter(|s| s.id != m.id) {
-            let other = s.rect;
-            for (x, x2) in [
-                (r.left(), other.left()),
-                (r.right(), other.right()),
-                (r.center().x, other.center().x),
-            ] {
-                if (x - x2).abs() < 0.55 {
-                    c.seg(
-                        (left + x, top + r.top().min(other.top())),
-                        (left + x, top + r.bottom().max(other.bottom())),
-                        0.85,
-                        ink,
-                    );
-                    break;
-                }
-            }
-            for (y, y2) in [
-                (r.top(), other.top()),
-                (r.bottom(), other.bottom()),
-                (r.center().y, other.center().y),
-            ] {
-                if (y - y2).abs() < 0.55 {
-                    c.seg(
-                        (left + r.left().min(other.left()), top + y),
-                        (left + r.right().max(other.right()), top + y),
-                        0.85,
-                        ink,
-                    );
-                    break;
-                }
-            }
-        }
-    }
-
     pub(super) fn move_home_tile(
         &mut self,
         c: &Card,

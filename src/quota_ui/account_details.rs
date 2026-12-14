@@ -152,7 +152,9 @@ impl App {
             ui.label(egui::RichText::new(crate::tr!("名称", "Name")).size(12.));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let unlocked = !state.request_pending();
-                if ui
+                if account.provider==Provider::Jimeng {
+                    if ui.add_enabled_ui(unlocked,|ui|crate::jimeng::profiles::clear_button(ui,&account.id)).inner{*remove=Some(account.id.clone());}
+                }else if ui
                     .add_enabled(unlocked, egui::Button::new(crate::tr!("移除", "Remove")))
                     .clicked()
                 {
@@ -299,7 +301,7 @@ impl App {
                 caption(ui, m.with_timezone(&Local).format(format).to_string(), 10.);
             }
         });
-        if !account.provider.balance() || account.provider == Provider::WorkBuddy {
+        if !account.provider.balance() || matches!(account.provider, Provider::WorkBuddy|Provider::Jimeng) {
             let saved = state
                 .config
                 .colors

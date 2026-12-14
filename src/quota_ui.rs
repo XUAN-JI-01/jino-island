@@ -43,6 +43,7 @@ pub(crate) struct State {
     pub relay_user_token:bool,pub relay_user_id:String,
     pub relay_script:String,pub relay_access_token:String,
     pub connect_open:bool,pub connect_target:Option<String>,
+    pub jimeng_login:Option<crate::jimeng::Login>,
     pub(crate) workbuddy_connecting:Option<quota::workbuddy::Connect>,
     workbuddy_other:HashMap<String,readings::WalletRecord>,
     rules: alerts::Rules,
@@ -127,7 +128,7 @@ pub(crate) fn resident_logo_rect(center:egui::Pos2, size:f32, pixels_per_point:f
 
 impl App {
     fn points_badge(&self, account:&Account)->bool {
-        account.provider == Provider::WorkBuddy || self.quota.rows.get(&account.id).and_then(|r|r.as_ref().ok()).and_then(alerts::reading).is_some_and(|(unit,_)|unit==alerts::Unit::Points)
+        matches!(account.provider,Provider::Jimeng|Provider::WorkBuddy) || self.quota.rows.get(&account.id).and_then(|r|r.as_ref().ok()).and_then(alerts::reading).is_some_and(|(unit,_)|unit==alerts::Unit::Points)
     }
     fn quota_ring_colors(&self,a:&Account,snapshot:Option<&Snapshot>)->[Color32;2] {
         let mut colors = accent_colors(&self.quota.config, a);
@@ -320,7 +321,13 @@ impl App {
             }
             header.text(319.0,23.0,if self.quota.busy.is_empty(){crate::tr!("刷新", "Refresh")}else{crate::tr!("更新中", "Updating")},10.5,W::Regular,theme::GRAY,H::Center);
         }
-        let sources = self.quota.config.sources(SourceList::Enabled, true);
+        let sources = self.quota.config.sources(SourceList::Enabled, !self.settings.dabai.jimeng_hidden);
+        if sources.is_empty(){
+            c.centered_text(209.5,78.,"还没有启用的额度账号",13.,W::Semibold,theme::GRAY,H::Center);
+            c.centered_text(209.5,113.,"添加账号",12.,W::Semibold,crate::jimeng::BRAND,H::Center);
+            if c.hit(155.,96.,109.,34.,"add-quota").clicked(){self.open_feature_settings(6);}
+            return;
+        }
         let selected = if self.dabai.jimeng.selected { QuotaSource::Jimeng } else {
             self.quota.config.selected_index().map_or(QuotaSource::Jimeng, QuotaSource::Account)
         };
@@ -377,7 +384,7 @@ impl App {
                     Some(reason)=>format!("{status}\n{reason}"),None=>status.clone(),
                 };
                 let ink=if stale.is_some()&&!busy{Color32::from_rgb(255,166,77)}else{theme::GRAY};
-                if matches!(a.provider, Provider::Codex | Provider::WorkBuddy) {
+                if matches!(a.provider, Provider::Codex | Provider::WorkBuddy | Provider::Jimeng) {
                     crate::jimeng::footer(c,&a.id,&status,&tooltip,ink);
                 }else{
                     let width=if a.provider.balance(){315.0}else{200.0};
@@ -385,6 +392,18 @@ impl App {
                     c.hit(44.0,148.0,width,12.0,("quota-update-time",&a.id)).on_hover_text(tooltip);
                 }
             }
+        }
+        if a.provider == Provider::Jimeng {
+            let n=snapshot.and_then(|s|s.credits.as_ref()).map(|v|v.remaining);
+            let balance=n.map(crate::jimeng::amount).unwrap_or_else(||"—".into());
+            let error=self.quota.stale.get(&a.id).or_else(||result.and_then(|r|r.as_ref().err()));
+            let status=if self.quota.busy.contains(&a.id){"正在查询"}else if error.is_some(){"需处理"}else if n.is_some(){"已连接"}else{"等待读取"};
+            crate::jimeng::summary(c,"可用积分",&balance,error.map_or("",String::as_str),&[("即梦账号".into(),a.alias.clone()),("连接状态".into(),status.into())],colors[0]);
+            c.centered_text(340.,145.,"账号设置",10.5,W::Regular,theme::GRAY,H::Center);
+            if c.hit(305.,134.,70.,22.,("jimeng-profile",&a.id)).clicked(){
+                self.quota.detail_account=Some(a.id.clone());self.open_feature_settings(6);
+            }
+            return;
         }
         if a.provider == Provider::WorkBuddy {
             self.workbuddy_credit_card(c, header, selected);
@@ -541,6 +560,7 @@ impl App {
             if ui.button(crate::tr!("＋ 添加账号", "＋ Add account")).clicked(){self.quota_open_connection(None);}
             if ui.button(crate::tr!("识别本机账号", "Find local accounts")).clicked(){self.quota.note=self.quota.config.discover().message();}
             if ui.add_enabled(self.quota.busy.is_empty(),egui::Button::new(crate::tr!("刷新额度", "Refresh quota"))).clicked(){
+                if self.settings.dabai.jimeng_enabled{self.refresh_jimeng(ui.ctx());}
                 self.pending.push(Cmd::QuotaRefresh);
             }
         });ui.add_space(8.0);

@@ -182,9 +182,9 @@ impl App {
                 self.dt,
             );
         }
-        if motion && (on || prefs.downloads) {
+        if motion {
             state.phase =
-                (state.phase + self.dt * (0.56 + state.load * 2.8)) % std::f32::consts::TAU;
+                (state.phase + self.dt * (0.82 + if on {state.load * 1.65} else {0.})) % std::f32::consts::TAU;
         }
         state
             .downloads
@@ -219,7 +219,6 @@ impl App {
             && !self.side()
             && self.notice.is_none()
             && self.dabai.peek.is_none()
-            && !self.browser_minimal_active
             && !self.dabai.hidden
             && !self.focus_quiet()
             && self.transfer().is_some_and(|(_, done)| {
@@ -303,58 +302,86 @@ impl App {
     ) {
         let state = &self.atmosphere;
         let motion = bar_layout::animations_enabled() && p.ctx().style().animation_time > 0.;
-        let sweep = state
-            .message_at
-            .filter(|_| {
-                (self.dabai.peek.is_some() && self.settings.dabai.atmosphere.message_light)
-            })
-            .map(|at| ((self.t - at) / 1.55) as f32)
-            .filter(|v| (0.0..=1.0).contains(v) && motion);
-        let download = self
-            .transfer()
-            .filter(|_| self.notice.is_none() && self.dabai.peek.is_none() && !self.focus_quiet());
+        let peek = self.dabai.peek.is_some();
+        let notice = self.notice.as_ref().or_else(|| self.hud_notice.as_ref().filter(|_|self.hud_alpha>0.02));
+        let popup = (peek || notice.is_some()) && self.settings.dabai.atmosphere.message_light && motion;
+        let total = self.phase_secs(self.pomo.phase);
+        let focus = !self.open && self.module_on(crate::app::FOCUS_PAGE)
+            && total > 0. && (self.pomo.running || self.pomo.remaining < total);
+        let transfer = self.transfer().filter(|_|!self.focus_quiet());
+        // A completed download owns its brief action banner. The running timer
+        // otherwise keeps its progress until a higher priority notice arrives.
+        let timer = focus && !self.download_link();
+        let progress = if peek || notice.is_some() {None}
+            else if timer {Some((Some((1. - self.pomo.remaining / total).clamp(0.,1.)),false))}
+            else {transfer};
         let festive = self.new_year();
         if b.width() < 3. || b.height() < 3. {
             return;
         }
-        let glow = self.ambient_enabled() && self.notice.is_none() && self.dabai.peek.is_none();
+        let glow = self.ambient_enabled() || (self.effective_minimal() && !self.open && motion);
         let decorated=festive && !strip && !self.open && self.festival_margin()>0. && b.height()>=26. && b.height()<40.
             && b.width()>=self.resident.target.width+68.;
         if festive {festival::silk(p,b,r,self.glassy());}
-        if glow || sweep.is_some() || download.is_some() {
-            let stopped = download.is_some_and(|v| v.1);
-            if motion && (glow || sweep.is_some() || (download.is_some() && !stopped)) {
-                p.ctx()
-                    .request_repaint_after(Duration::from_millis(if sweep.is_some() {
-                        24
-                    } else if strip || state.load > 0.65 {
-                        50
-                    } else {
-                        40
-                    }));
+        if glow || popup || progress.is_some() {
+            let stopped = progress.is_some_and(|v| v.1);
+            let frozen = stopped || (timer && !self.pomo.running && !popup);
+            if motion && !frozen {
+                let delay = if state.load>0.65 {60} else if strip && !popup && progress.is_none() {83}
+                    else if popup {32} else {40};
+                p.ctx().request_repaint_after(Duration::from_millis(delay));
             }
-            let mut pal = if festive {festival::WARM} else {palette(0, state.light)};
-            if stopped {
-                pal = [
-                    Color32::from_rgb(9, 75, 46),
-                    Color32::from_rgb(49, 234, 142),
-                    Color32::from_rgb(155, 246, 154),
-                ]
-            } else if download.is_some() {
-                pal = palette(1, state.light);
-            } else if sweep.is_some() {
-                pal = state.brand.unwrap_or([
-                    Color32::from_rgb(54, 29, 90),
-                    Color32::from_rgb(249, 167, 106),
-                    Color32::from_rgb(247, 122, 230),
-                ])
-            }
-            wash(p, b, r, pal, state.phase, download, sweep, strip);
+            let rgb=Color32::from_rgb;
+            let base=if festive {festival::WARM} else {palette(0,state.light)};
+            let pal = if popup {
+                let fallback=[rgb(54,29,90),rgb(249,167,106),rgb(247,122,230)];
+                if peek {state.brand.unwrap_or(fallback)}
+                else {notice.map_or(fallback, |a| notice_colors(a,fallback))}
+            } else if stopped {
+                [rgb(9,75,46),rgb(49,234,142),rgb(155,246,154)]
+            } else if timer {
+                if self.pomo.phase==Phase::Focus {
+                    [rgb(90,19,27),rgb(255,76,76),rgb(255,157,76)]
+                } else {[rgb(6,59,49),rgb(47,209,128),rgb(95,221,213)]}
+            } else if progress.is_some() {palette(1,state.light)} else {base};
+            let phase=if frozen || !motion {0.} else {state.phase};
+            wash(p,b,r,pal,phase,progress,popup,strip);
         }
         if decorated {festival::ornaments(p,b);}
         self.atmosphere
             .winter
             .paint(p, b, env, self.settings.dabai.atmosphere.snow);
+    }
+}
+fn notice_colors(a:&Alert, default:[Color32;3])->[Color32;3] {
+    use SystemHud::*;
+    use WirelessEvent::*;
+    let rgb=Color32::from_rgb;
+    if let Some(client)=a.messenger() {
+        return crate::message_source::Source::Client(client).sweep().unwrap_or(default);
+    }
+    let green=[rgb(10,56,46),rgb(33,218,123),rgb(101,244,199)];
+    let amber=[rgb(72,33,22),rgb(255,107,69),rgb(255,194,77)];
+    let blue=[rgb(15,42,94),rgb(57,152,255),rgb(82,229,230)];
+    if a.title=="天气预警" {
+        let tone=crate::weather_ui::hazards::color(&a.body);
+        return [color(Color32::BLACK,tone,0.24),tone,color(tone,rgb(255,174,85),0.26)];
+    }
+    if let Some((_,state))=a.bluetooth {
+        return match state {Charging|Full|Connected|ReceiverInserted=>green,
+            LowBattery|CriticalBattery=>amber,_=>[rgb(28,38,55),rgb(129,153,180),rgb(94,126,170)]};
+    }
+    if a.health().is_some() {return blue;}
+    match a.hud() {
+        Some(PowerConnected|FullPower)=>green,
+        Some(OnBattery)=>amber,
+        Some(Music)=>[rgb(47,23,76),rgb(255,99,149),rgb(162,115,254)],
+        Some(Peripheral) if a.title=="打印已取消"=>amber,
+        Some(Peripheral) if a.title=="打印完成"=>green,
+        Some(Network|Bluetooth|Volume|Peripheral)=>blue,
+        Some(CapsLock|NumLock|InputLanguage)=>[rgb(25,28,62),rgb(104,128,250),rgb(118,210,255)],
+        None if a.title=="专注计时" || a.title.contains("电量偏低")=>amber,
+        None=>default,
     }
 }
 // A low-resolution ribbon mesh follows the analytic end caps. No blur buffers.
@@ -365,7 +392,7 @@ fn wash(
     pal: [Color32; 3],
     phase: f32,
     download: Option<(Option<f32>, bool)>,
-    sweep: Option<f32>,
+    popup: bool,
     strip: bool,
 ) {
     let side = b.height() > b.width();
@@ -379,7 +406,7 @@ fn wash(
     let mut mesh = egui::Mesh::default();
     let at = |x: f32, y: f32| {
         if side {
-            b.left_bottom() + vec2(y, -x)
+            b.left_top() + vec2(y, x)
         } else {
             b.left_top() + vec2(x, y)
         }
@@ -398,14 +425,15 @@ fn wash(
             let edge = (v * 2. - 1.).abs();
             let chroma = wave(u * 5. + phase + v * 1.2);
             let hot = color(pal[1], pal[2], chroma);
-            let (rgb, alpha) = if let Some(t) = sweep {
-                let offset = u - (1.55 * t - 0.27) + 0.065 * (v - 0.5);
-                let tail = (-(offset * offset) * 22.).exp();
-                let flash = (-(offset * offset) * 540.).exp();
-                (
-                    color(hot, Color32::WHITE, flash * 0.58),
-                    tail * (0.075 + edge * edge * 0.36) + flash * (0.085 + edge * edge * 0.33),
-                )
+            let (rgb, alpha) = if popup {
+                // Counter-moving lobes travel along the rim. Keep the centre dark
+                // and never mix the source colour with a white specular stripe.
+                let bend = (v-0.5) * (u*5. + phase).cos();
+                let a = wave(u*7.1 - 2.*phase + bend*1.6);
+                let b = wave(u*10.4 + phase + v*2.3);
+                let tide = 0.20 + 0.54*a*a + 0.26*b;
+                (color(pal[0],hot,0.45+0.55*tide),
+                    (0.10 + edge*edge*0.57)*tide + 0.025)
             } else if let Some((level, done)) = download {
                 let line = level.unwrap_or(crest);
                 let dist = u - line
@@ -422,11 +450,11 @@ fn wash(
                 let lip = if done {
                     0.
                 } else {
-                    (-dist * dist * 1800.).exp()
+                    (-dist * dist * 590.).exp()
                 };
                 (
                     color(pal[0], hot, (edge * 0.5 + arc * 0.22 + lip * 0.6).min(1.)),
-                    fill * (0.65 + 0.25 * edge) + 0.4 * lip,
+                    fill * (0.60 + 0.22 * edge) + 0.31 * lip + if done {0.} else {edge*edge*(0.05+0.19*arc)},
                 )
             } else {
                 let rib = (v - 0.3 - 0.38 * arc).abs();

@@ -9536,7 +9536,8 @@ fn shoot_feature(h:&mut H,raster:&mut crate::preview_raster::Raster,dest:&std::p
             let mut rgba=Vec::new();raster.to_rgba8(&mut rgba);
             let image=image::RgbaImage::from_raw((w*ppp) as u32,(hgt*ppp) as u32,rgba).unwrap();
             let crop_h=(h.app.expanded_height()*ppp+24.0).max(330.0).min(hgt*ppp) as u32;
-            let crop_w=(h.app.expanded_width().max(h.app.current_width())*ppp+32.).round() as u32;
+            let margin=if name=="wide-health" {224.} else {32.};
+            let crop_w=(h.app.expanded_width().max(h.app.current_width())*ppp+margin).round() as u32;
             let crop_x=((WIN_W*ppp-crop_w as f32)*0.5).max(0.) as u32;
             image::imageops::crop_imm(&image,crop_x,0,crop_w,crop_h).to_image().save(dest.join(format!("{name}.png"))).unwrap();
         }

@@ -72,7 +72,7 @@ impl App {
                 .on_hover_cursor(egui::CursorIcon::Grab);
             tile_content::boundary(c,clock_bounds,self.tab_color(&Tab::Home),0.);
             let eye_height = face_h - 35.;
-            let scale = (eye_height / 104.).min(face_w / 220.).min(0.60);
+            let scale = ((eye_height - 8.).max(1.) / 104.).min(face_w / 220.).min(0.60);
             let portrait = c.clipped(at.x, at.y, face_w, eye_height)
                 .shifted(at.x + face_w / 2. - 209.5, at.y + eye_height / 2. - 89.)
                 .scaled(209.5, 89., scale);
@@ -109,7 +109,6 @@ impl App {
             self.resize_home_tile(c, page, left, 37., &layout, current);
             if !editing && hit.clicked(){self.choose_tab(&tab);}
         }
-        self.draw_home_alignment(c, left, 37., &layout, current);
         if layout.tiles.is_empty() {
             let board = width - 40.;
             let clock_right = layout.clock_at.x + face_w;
@@ -125,7 +124,6 @@ impl App {
                 if r.clicked() { if let Some(d)=&mut self.dabai.home.edit {d.picker=true;}else{self.start_layout();} }
             }
         }
-        self.move_guides(c,left,37.,&layout);
     }
 
     fn home_tile_controls(&mut self, c:&Card, page:usize, x:f32, y:f32, count:usize, env:&Env, cmds:&mut Vec<Cmd>) {
@@ -188,57 +186,4 @@ impl App {
         }
     }
 
-    pub(super) fn home_widgets_settings(&mut self,ui:&mut egui::Ui) {
-        let mut overview=self.overview_mode();
-        ui.horizontal_wrapped(|ui| {
-            ui.label(crate::tr!("首页布局","Home layout"));
-            ui.selectable_value(&mut overview,true,crate::tr!("信息概览","Overview"));
-            ui.selectable_value(&mut overview,false,crate::tr!("自由排列","Custom"));
-        });
-        if overview!=self.overview_mode() {self.switch_home_layout(overview);ui.ctx().request_repaint_of(egui::ViewportId::ROOT);}
-        ui.collapsing(crate::tr!("首页板块与排序","Home widgets and order"),|ui|{
-            let mut options=self.settings.dabai.home_widgets.clone();
-            options.retain(|p|WIDGETS.contains(p)); options.dedup();
-            for id in WIDGETS {if !options.contains(&id){options.push(id);}}
-            ui.weak(crate::tr!("拖动板块移动位置，拖右下角调整宽高。边缘和中心自动吸附，滚轮横向浏览。","Drag a tile to move it, or its bottom-right corner to resize. Snap to edges or centers. Scroll to pan."));
-            let mut changed=false;
-            if ui.add_enabled(!self.settings.dabai.home_tile_sizes.is_empty(), egui::Button::new(crate::tr!("恢复默认尺寸","Reset tile sizes"))).clicked() {
-                self.settings.dabai.home_tile_sizes.clear();
-                changed=true;
-            }
-            if ui.add_enabled(!self.settings.dabai.home_tile_positions.is_empty(), egui::Button::new(crate::tr!("恢复自动排列","Reset positions"))).clicked() {
-                self.settings.dabai.home_tile_positions.clear();
-                changed=true;
-            }
-            for id in options {
-                let title=self.tab_name(&widget_tab(id)).to_owned();
-                let selected=&mut self.settings.dabai.home_widgets;
-                let at=selected.iter().position(|p|*p==id);
-                ui.push_id(("home-widget-option",id),|ui|ui.horizontal(|ui|{
-                    let mut on=at.is_some();
-                    if ui.checkbox(&mut on,title).changed(){
-                        selected.retain(|p|*p!=id);
-                        if on {selected.push(id);}
-                        changed=true;
-                    } else if let Some(i)=at {
-                        let up = ui.add_enabled(i > 0, egui::Button::new("↑"))
-                            .on_hover_text(crate::tr!("上移","Move up")).clicked();
-                        let down = ui.add_enabled(i + 1 < selected.len(), egui::Button::new("↓"))
-                            .on_hover_text(crate::tr!("下移","Move down")).clicked();
-                        if up || down {
-                            let next = if up { i - 1 } else { i + 1 };
-                            let other = selected[next];
-                            let positions = &mut self.settings.dabai.home_tile_positions;
-                            let previous = positions.remove(&id);
-                            if let Some(pos) = positions.remove(&other) { positions.insert(id, pos); }
-                            if let Some(pos) = previous { positions.insert(other, pos); }
-                            selected.swap(i, next);
-                            changed = true;
-                        }
-                    }
-                }));
-            }
-            if changed {self.settings.dabai.atmosphere.overview=Some(false); self.dabai.home.scroll=0.;self.settings.save();ui.ctx().request_repaint_of(egui::ViewportId::ROOT);}
-        });
-    }
 }

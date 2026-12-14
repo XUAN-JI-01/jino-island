@@ -243,7 +243,9 @@ impl State {
             )
         } else {
             let texts = if self.tested.is_some() {
-                (crate::tr!("连接测试通过","Connection test passed"),crate::tr!("城市搜索、实况和七日预报可用。接下来选择城市，保存并启用。","City search, current conditions, and the seven-day forecast are available. Choose a city, then save and enable."))
+                (crate::tr!("连接测试通过","Connection test passed"),if self.hybrid {
+                    crate::tr!("和风城市搜索和预警接口可用。选好城市并保存后，可开启预警播报。","QWeather city and alert checks passed. Save a city to enable alerts.")
+                } else {crate::tr!("城市搜索、实况和七日预报可用。接下来选择城市，保存并启用。","City search, current conditions, and the seven-day forecast are available. Choose a city, then save and enable.")})
             } else if self.configured() {
                 (
                     crate::tr!("QWeather 已启用", "QWeather is enabled"),

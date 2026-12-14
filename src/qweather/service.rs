@@ -1,5 +1,5 @@
 //! Assigned HTTPS origin, metered dispatch and device credential store.
-use super::{month, normalize_host, reserve, Error, Location, Position, Search};
+use super::{normalize_host, reserve_on, Error, Location, Position, Search};
 use serde_json::Value;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -89,7 +89,7 @@ impl Client {
         let usage = self.budget.clone().unwrap_or_else(super::budget_path);
         #[cfg(not(test))]
         let usage = super::budget_path();
-        reserve(&usage, &month())?;
+        reserve_on(&usage, &chrono::Local::now().date_naive().to_string())?;
         if !self.gate.load(Ordering::Acquire) {
             return Err(Error::Disabled);
         }
@@ -205,6 +205,15 @@ impl Client {
         let path = format!("/weather/v1/{kind}/{:.2}/{:.2}", p.lat, p.lon);
         const ARGS: [(&str, &str); 3] = [("lang", "zh"), ("localTime", "true"), ("days", "7")];
         self.request(&path, &ARGS[..if daily { 3 } else { 2 }])
+    }
+    pub fn test_hybrid(&self) -> Result<(), Error> {
+        let place = self.search("北京", "")?.locations.into_iter().next().ok_or(Error::Response)?;
+        let v = self.warnings(&place)?;
+        if v["alerts"].is_array() || v["metadata"]["zeroResult"] == true {
+            Ok(())
+        } else {
+            Err(Error::Response)
+        }
     }
     pub fn test(&self) -> Result<(), Error> {
         let place = self

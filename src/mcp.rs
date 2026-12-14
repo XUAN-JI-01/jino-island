@@ -8,6 +8,7 @@ use eframe::egui;
 use serde_json::{json, Value};
 use std::{sync::mpsc::SyncSender, time::Instant};
 
+pub(crate) mod clients;
 pub(crate) struct Request {
     pub params: Value,
     pub tx: SyncSender<Vec<u8>>,
@@ -80,6 +81,7 @@ pub fn stdio() -> std::io::Result<()> {
     let mut out = io::stdout().lock();
     let mut ready = false;
     let mut line = Vec::new();
+    let tag = clients::tag();
     loop {
         line.clear();
         let len = input.by_ref().take(65537).read_until(b'\n', &mut line)?;
@@ -87,14 +89,23 @@ pub fn stdio() -> std::io::Result<()> {
             break;
         }
         let response = match serde_json::from_slice::<Value>(&line) {
-            Ok(v) => dispatch(&v, &mut ready, |p| {
-                crate::agent_bridge::tool(p).unwrap_or_else(|| {
-                    reply(
-                        "请先运行同一安装目录的小岛并启用本机工具，超时时请先核对执行结果。",
-                        true,
-                    )
+            Ok(v) => {
+                if ready && v["method"] == "tools/list" && v.get("id").is_some() {
+                    if let Some(i) = tag {
+                        let _ = crate::agent_bridge::tool(
+                            &json!({"_jino_peer":i,"pid":std::process::id()}),
+                        );
+                    }
+                }
+                dispatch(&v, &mut ready, |p| {
+                    clients::forward(tag, p).unwrap_or_else(|| {
+                        reply(
+                            "请先运行同一安装目录的小岛并启用本机工具，超时时请先核对执行结果。",
+                            true,
+                        )
+                    })
                 })
-            }),
+            }
             Err(_) => Some(
                 json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}),
             ),
@@ -119,6 +130,26 @@ fn config(client: usize, exe: &str) -> String {
         .unwrap()
     }
 }
+pub(crate) fn status(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let ink = match text {
+        "连接成功" => {
+            if ui.visuals().dark_mode {
+                egui::Color32::from_rgb(71, 214, 144)
+            } else {
+                egui::Color32::from_rgb(0, 119, 63)
+            }
+        }
+        "连接失败" => {
+            if ui.visuals().dark_mode {
+                egui::Color32::from_rgb(255, 111, 112)
+            } else {
+                egui::Color32::from_rgb(188, 35, 38)
+            }
+        }
+        _ => ui.visuals().weak_text_color(),
+    };
+    ui.colored_label(ink, text)
+}
 impl App {
     pub fn mcp_settings(&mut self, ui: &mut egui::Ui) {
         settings_label(ui, crate::tr!("本机工具 · MCP", "Local tools · MCP"));
@@ -128,55 +159,24 @@ impl App {
             setting_row(
                 ui,
                 "允许本机 AI 调用",
-                "客户端可新增待办和提醒、查询日程标题与时间、控制专注。只接入信任的客户端。",
+                "可添加待办和提醒、查询日程标题与时间、控制专注。关闭总开关会暂停所有调用。",
                 enabled,
             );
-            ui.horizontal_wrapped(|ui| {
-                for (i, name) in ["Codex", "WorkBuddy", "Qoder", "通用 JSON"]
-                    .iter()
-                    .enumerate()
-                {
-                    if ui.selectable_value(&mut s.client, i, *name).changed() {
-                        s.copied = false;
-                    }
-                }
-            });
-            let Ok(path) = std::env::current_exe() else {
-                return;
-            };
-            let code = config(s.client, &path.to_string_lossy());
-            ui.add(
-                egui::Label::new(egui::RichText::new(&code).monospace().size(12.))
-                    .wrap()
-                    .selectable(true),
-            );
-            if ui
-                .button(if !*enabled {
-                    "启用并复制配置"
-                } else if s.copied {
-                    "已复制 · 再次复制"
-                } else {
-                    "复制配置"
-                })
-                .clicked()
-            {
-                *enabled = true;
-                ui.ctx().copy_text(code);
-                s.copied = true;
-            }
-            settings_hint(
-                ui,
-                [
-                    "将配置合并到 Codex 的 config.toml。使用时保持小岛运行。",
-                    "合并到 WorkBuddy 的 MCP 配置。使用时保持小岛运行。",
-                    "在 Qoder 的 MCP 设置中添加本地服务器。",
-                    "将 jino 条目合并到客户端的 mcpServers。",
-                ][s.client],
-            );
-            settings_hint(
-                ui,
-                "可以试试「明天下午三点提醒我交周报」「今天有哪些日程」「开始 25 分钟专注」。",
-            );
+            s.clients.show(ui, enabled);
+            settings_hint(ui,"打开对应开关会写入客户端配置，关闭会移除该项。保持小岛运行，在客户端刷新 MCP 或重启客户端。");
+            ui.collapsing("手动接入与其他客户端",|ui|{
+ ui.horizontal_wrapped(|ui|{
+ for (i,name) in ["Codex","WorkBuddy","Qoder","通用 JSON","TRAE","豆包模型","Qwen Code"].iter().enumerate(){
+ if ui.selectable_value(&mut s.client,i,*name).changed(){s.copied=false}
+ }
+ });
+ let Ok(path)=std::env::current_exe()else{return};
+ let code=config(s.client,&path.to_string_lossy());
+ settings_hint(ui,["将配置合并到 Codex 的 config.toml。","在 WorkBuddy 连接器中添加本地 MCP 服务。粘贴到聊天框不会注册工具。","在 Qoder 的连接器中添加自定义 MCP。","合并到客户端的 mcpServers，使用标准输入输出。","在 TRAE 的 MCP 设置中添加本地服务，使用 JSON 配置。","豆包应用插件仅支持远程服务。可在 Cherry Studio 配置支持工具调用的豆包模型，再导入本地 MCP。","合并到 ~/.qwen/settings.json 的 mcpServers。"][s.client]);
+ ui.add(egui::Label::new(egui::RichText::new(&code).size(12.5)).wrap().selectable(true));
+ if ui.button(if s.copied{"已复制 · 再次复制"}else{"复制配置"}).clicked(){ui.ctx().copy_text(code);s.copied=true;}
+ settings_hint(ui,"手动接入后也需要开启总开关。可在客户端试试「查看当前专注状态」。");
+ });
         });
     }
     pub(crate) fn poll_mcp(&mut self, env: &Env) {
@@ -193,9 +193,13 @@ impl App {
             if request.deadline < Instant::now() {
                 continue;
             }
-            let answer = match self.run_tool(&request.params, env) {
-                Ok(t) => reply(&t, false),
-                Err(t) => reply(t, true),
+            let answer = if self.atmosphere.quick.clients.receipt(&request.params) {
+                reply("ok", false)
+            } else {
+                match self.run_tool(&request.params, env) {
+                    Ok(t) => reply(&t, false),
+                    Err(t) => reply(t, true),
+                }
             };
             let _ = request.tx.try_send(answer.to_string().into_bytes());
         }

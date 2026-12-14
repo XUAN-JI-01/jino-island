@@ -5,6 +5,8 @@ use std::{sync::mpsc,time::{Duration,Instant}};
 
 #[path = "jimeng_link.rs"]
 mod link;
+pub(crate) mod profiles;
+pub(crate) use profiles::{Login,fetch_profile};
 use link::{find_cli, Progress};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
@@ -168,6 +170,15 @@ impl App {
         if self.settings.dabai.jimeng_enabled && self.dabai.jimeng.last.is_none_or(|t|t.elapsed()>=Duration::from_secs(300)){self.refresh_jimeng(c.ui.ctx());}
     }
     pub(crate) fn jimeng_details(&mut self, ui: &mut egui::Ui) {
+        if profiles::clear_button(ui,"@jimeng"){
+            self.settings.dabai.jimeng_enabled=false;
+            self.settings.dabai.jimeng_pinned=false;
+            self.settings.dabai.jimeng_hidden=true;
+            self.dabai.jimeng=Default::default();
+            self.settings.save();
+            ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+            return;
+        }
         let enabled = self.settings.dabai.jimeng_enabled;
         crate::extras::setting_row(ui,"显示即梦积分","用即梦官方工具读取当前账户余额。首次连接会在浏览器中请求授权。",&mut self.settings.dabai.jimeng_enabled);
         ui.add_enabled_ui(self.settings.dabai.jimeng_enabled,|ui|{

@@ -8,6 +8,8 @@ fn fixture(display: f32, offset: f32, ids: &[usize]) -> H {
     h.home_display = Some((display, offset));
     h.preview_textures = Some(Default::default());
     h.app.settings.visible_pages.fill(true);
+    // This fixture exercises drag and resize on the free layout.
+    h.app.settings.dabai.atmosphere.overview = Some(false);
     h.app.settings.dabai.home_widgets = ids.to_vec();
     h.app.weather.snapshot = Some(crate::weather::Snapshot {
         place: "杭州".into(),

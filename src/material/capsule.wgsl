@@ -70,19 +70,31 @@ fn material(input: MaterialIn) -> vec4<f32> {
     let dpi = max(frame.env.z, 0.5);
     let opening = clamp(frame.shape.y, 0.0, 1.0);
     let flex = clamp(frame.motion.z, 0.0, 1.0);
-    let bevel = max(1.0, min(0.41 * short_side, (8.5 + 12.0 * opening + 4.0 * flex) * dpi));
+    let bevel = max(1.0, min(0.435 * short_side, (10.8 + 10.0 * opening + 3.0 * flex) * dpi));
     let depth = max(0.0, -distance);
     let bevel_position = clamp(1.0 - depth / bevel, 0.0, 1.0);
     let incline = bevel_position * bevel_position * (3.0 - 2.0 * bevel_position);
-    let outward = gradient / max(0.001, length(gradient));
+    var outward = gradient / max(0.001, length(gradient));
+    // Use the continuous rounded-rect normal on capsules to avoid visible
+    // 2x2 derivative steps when a fine desktop line crosses a corner.
+    if (frame.notch.z < 0.5 && !on_badge && distance == body_distance) {
+        let extent = frame.body.zw * 0.5;
+        let core = max(vec2f(0.0),extent - min(frame.shape.x,min(extent.x,extent.y)));
+        let local = pixel - centre;
+        let edge = local - clamp(local,-core,core);
+        let radius = length(edge);
+        outward = mix(outward, edge/max(0.001,radius),smoothstep(0.1,1.0,radius));
+    }
     let normal = normalize(vec3<f32>(outward * incline * (1.7 + 0.5 * flex), 1.0));
     // Retrace a viewing ray through the rounded cap into the planar desktop beneath it.
     let ray = refract(vec3<f32>(0.0, 0.0, -1.0), normal, 1.0 / 1.46);
-    let thickness = bevel * (0.74 + 0.53 * sqrt(1.0 - bevel_position));
-    let focus = (centre - pixel) * (0.028 + 0.012 * flex);
+    let thickness = bevel * (0.94 + 0.61 * sqrt(max(0.0, 1.0 - bevel_position)));
+    // Limit central magnification on wide cards; the lens should not smear long edges.
+    let axis = centre - pixel;
+    let focus = axis * min(0.038 + 0.014 * flex, 4.5 * dpi / max(1.0, length(axis)));
     let button = button_surface(pixel, dpi);
     let sample_pos = pixel + focus + ray.xy * (thickness / max(0.1, -ray.z)) + button.displacement;
-    let spread = dpi * (0.85 + 0.62 * opening + 1.1 * incline);
+    let spread = dpi * (0.96 + 0.72 * opening - 0.30 * incline);
     // The disc of a small aperture suppresses desktop subpixel fringing under text.
     let aperture_a = vec2<f32>(0.91, 0.41) * spread;
     let aperture_b = vec2<f32>(-0.41, 0.91) * spread;
@@ -90,35 +102,40 @@ fn material(input: MaterialIn) -> vec4<f32> {
         sample_backdrop(sample_pos + aperture_a) + sample_backdrop(sample_pos - aperture_a)
         + sample_backdrop(sample_pos + aperture_b) + sample_backdrop(sample_pos - aperture_b));
     if (incline > 0.02) {
-        let spectrum = outward * (1.15 * dpi * incline);
+        let spectrum = outward * (0.64 * dpi * incline * smoothstep(0.0, 1.6 * dpi, depth));
         rgb.r = mix(rgb.r, sample_backdrop(sample_pos - spectrum).r, 0.62);
         rgb.b = mix(rgb.b, sample_backdrop(sample_pos + spectrum).b, 0.62);
     }
 
-    // Optical transmission is local. A neutral smoked plate keeps the
-    // foreground readable over light surfaces without inverting individual glyphs.
+    // Adapt transmission to the same filtered light signal as foreground ink.
+    // Keep local contrast in the centre, leaving more colour through the lip.
     let tone = capsule_luma(rgb);
-    let local_light = smoothstep(0.15, 0.85, tone);
-    // Shorter paths through the bevel transmit more of the plate than the thick middle.
-    let transmittance = mix(mix(0.78, 0.52, local_light), 0.84, bevel_position);
-    rgb = rgb * transmittance + vec3<f32>(mix(0.011, 0.038, local_light) * (1.0 - bevel_position));
+    let day = smoothstep(0.32, 0.68, frame.motion.y);
+    let bright = smoothstep(0.10, 0.94, tone);
+    let shadow_plate = rgb * mix(0.91, 0.45, bright) + vec3f(0.016,0.018,0.024);
+    let sun_plate = mix(rgb, vec3f(0.965,0.978,1.0), mix(0.58,0.065,bright));
+    let filtered = mix(shadow_plate, sun_plate, day);
+    rgb = mix(filtered, rgb, 0.66 * incline);
 
-    let lamp = normalize(vec2<f32>(-0.48, -0.88));
-    let facing = dot(outward, lamp);
-    let key = max(facing, 0.0);
-    let bounce = max(-facing, 0.0);
-    let hairline = 1.0 - smoothstep(0.2 * dpi, 1.32 * dpi, depth);
-    let shoulder = exp(-depth / max(2.0 * dpi, bevel * 0.53));
-    let glint = hairline * (0.08 + 0.13 * key + 0.04 * bounce) + shoulder * 0.035;
-    // An inner shadow on the opposite face keeps the contour visible on white.
-    let shade = hairline * (0.11 + 0.20 * bounce) + shoulder * (0.024 + 0.08 * bounce);
+    // Two soft reflections travel with the curvature of the edge. Their
+    // direction responds to the existing spring velocity without a new timer.
+    let lamp = normalize(vec2f(-0.58 + clamp(frame.motion.x,-1.0,1.0)*0.16,-0.82));
+    let facing = dot(outward,lamp);
+    let key = max(facing,0.0);
+    let bounce = max(-facing,0.0);
+    let rim = 1.0 - smoothstep(0.16*dpi,1.32*dpi,depth);
+    let shoulder = exp(-depth/max(1.25*dpi,bevel*0.39));
+    let pool = 1.0 - smoothstep(0.0,0.32,abs(bevel_position-0.53));
+    let glint = rim*(0.10 + 0.39*key*key + 0.23*bounce*bounce)
+              + shoulder*(0.026 + 0.085*key) + pool*bounce*0.055;
+    let shade = rim*(0.06+0.22*bounce+0.14*day) + shoulder*(0.025+0.075*bounce);
     rgb *= 1.0 - shade - button.shade;
-    rgb = mix(rgb, vec3<f32>(1.0), clamp(glint + button.reflection, 0.0, 0.72));
+    rgb = mix(rgb, vec3f(0.965,0.985,1.0), clamp(glint + button.reflection,0.0,0.70));
     // Protected or unavailable source windows remain visible through the OS
     // compositor. Paint only the glass rim and a legible translucent wash there.
-    let sample_uv = clamp(sample_pos / frame.tex.xy, vec2<f32>(0.0), vec2<f32>(1.0));
+    let sample_uv = clamp(sample_pos, vec2f(0.5), max(vec2f(0.5),frame.tex.zw-0.5)) / frame.tex.xy;
     let available = textureSampleLevel(backdrop, backdrop_sampler, sample_uv, 0.0).a;
     let rim_alpha = clamp(0.22 + shade + glint, 0.0, 0.84);
-    let pass_through = vec4<f32>(vec3<f32>(glint * 0.8), rim_alpha);
+    let pass_through = vec4f(vec3f(min(rim_alpha,glint*0.8 + 0.20*day)), rim_alpha);
     return mix(pass_through, vec4<f32>(rgb, 1.0), available) * coverage;
 }

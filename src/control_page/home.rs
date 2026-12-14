@@ -31,7 +31,7 @@ impl State {
             c.circle(34., y, if r.hovered() { 10. } else { 9. }, ink);
             glyph(&c.scaled(34., y, 0.78), i, 34., y, theme::WHITE);
             c.centered_text(48., y, title, 10., W::Semibold, theme::WHITE, H::Left);
-            let label = if self.switching_radio == Some(i) {
+            let label = if self.switching_radio == Some(i) || state==RadioState::Pending {
                 "…"
             } else {
                 state.text()

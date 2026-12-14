@@ -17,17 +17,15 @@ fn gradient_rule(p:&egui::Painter,start:Pos2,axis:Vec2,length:f32,a:f32,w:f32,mi
         p.line_segment(pts,egui::Stroke::new(w,rim_color(mix,0.8*strength)));
     }
 }
-fn sweep(p:&egui::Painter,path:&[Pos2],body:Rect,side:bool,t:f32) {
-    let radius=(if side{body.height()}else{body.width()})*0.5;
-    let wave=anim::ease_out_cubic(t)*(radius+12.);
-    for segment in path.windows(2){
-        let [a,b]=[segment[0],segment[1]];
-        let center=a.lerp(b,0.5)-body.center();
-        let dist=if side{center.y.abs()}else{center.x.abs()};
-        let alpha=(-((dist-wave)/18.).powi(2)).exp()*(1.-t).powf(1.2);
-        if alpha<0.01{continue;}
-        for (width,mix,strength) in [(6.,1.,0.30),(1.8,0.45,0.95)] {
-            p.line_segment([a,b],egui::Stroke::new(width,rim_color(mix,strength*alpha)));
+fn flowing_rim(p:&egui::Painter,path:&[Pos2],body:Rect,side:bool,t:f32) {
+    let span=if side {body.height()} else {body.width()};
+    let k=(std::f32::consts::PI*t).sin().max(0.);
+    for seg in path.windows(2) {
+        let pos=seg[0].lerp(seg[1],0.5)-body.center();
+        let u=if side{pos.y}else{pos.x}/span.max(1.);
+        let tide=0.58+0.26*(u*7.-4.*t).sin()+0.16*(u*11.+t*3.).cos();
+        for (width,strength) in [(5.,0.26),(2.,0.77)] {
+            p.line_segment([seg[0],seg[1]],egui::Stroke::new(width,rim_color(1.,strength*k*tide)));
         }
     }
 }
@@ -98,7 +96,7 @@ impl App {
             }
             p.add(egui::Shape::line(points.clone(),egui::Stroke::new(lerp(1.,1.6,lock),rim_color(lock,0.95*strength))));
         }
-        if moving{sweep(p,&points,body,dock.is_side(),age);}
+        if moving{flowing_rim(p,&points,body,dock.is_side(),age);}
         Some(bounds)
     }
 

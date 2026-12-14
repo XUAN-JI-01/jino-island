@@ -242,38 +242,50 @@ impl MatrixPose {
             &pose(self.to),&Lights::new(self.to,self.time),t,dark)
     }
     pub(crate) fn dots(&self, bounds:Rect, unit:f32, ppp:f32, dark:bool, mut emit:impl FnMut(Rect,Color32)) {
-        const ENLARGEMENT:f32=1.5;
-        let space=bounds.size()*ppp;
-        let pitch=(2.5*unit*ppp*ENLARGEMENT).round().max(1.).min(space.x/15.).min(space.y/10.);
-        let pitch=if pitch>=1. {pitch.floor()}else{pitch};
-        if pitch<=0. {return;}
-        // At 100% DPI the 47 × 28 slot narrowly misses a regular 3 px pitch.
-        // Keep the centres fixed between frames, sharing seams near the rim
-        // rather than reducing the entire face to 1 px dots.
-        const SMALL_X: [u8;15] = [0,2,5,8,11,14,16,19,22,24,27,30,33,36,38];
-        const SMALL_Y: [u8;10] = [0,2,5,8,11,14,17,20,22,24];
-        let small = pitch == 2. && space.x >= 41. && space.y >= 27.;
-        let side = if small { 2. } else { (pitch-1.).max(1.).min(pitch) };
-        let half = if small { vec2(20.,13.) } else { vec2(7.*pitch+0.5*side,4.5*pitch+0.5*side) };
-        let origin=bounds.center()*ppp-half;
+        // Work in physical pixels. Round the grid origin once, never individual cells.
+        let Some(grid) = DotGrid::fit(bounds, unit, ppp) else {return};
         let frame=self.colors(dark);
         for row in 0..10 {
             for col in 0..15 {
                 let color=frame[row*15+col];
                 if color.a()==0 {continue;}
-                let offset = if small {
-                    vec2(f32::from(SMALL_X[col]), f32::from(SMALL_Y[row]))
-                } else {
-                    vec2(col as f32, row as f32)*pitch
-                };
-                let x=(origin.x+offset.x).round()/ppp;
-                let y=(origin.y+offset.y).round()/ppp;
-                let dot=Rect::from_min_size(Pos2::new(x,y),Vec2::splat(side/ppp)).intersect(bounds);
+                let dot = grid.cell(col, row);
                 if dot.is_positive(){emit(dot,color);}
 
             }
         }
     }
+}
+
+struct DotGrid {
+    origin: Pos2,
+    pitch: f32,
+    side: f32,
+    ppp: f32,
+}
+
+impl DotGrid {
+    fn fit(bounds: Rect, unit: f32, ppp: f32) -> Option<Self> {
+        let min = (bounds.min * ppp).ceil();
+        let max = (bounds.max * ppp).floor();
+        let space = max - min;
+        let target = (3.75 * unit * ppp).round().max(1.);
+        let pitch = target.min(((space.x + 1.) / 15.).floor()).min(((space.y + 1.) / 10.).floor());
+        if pitch < 1. {return None;}
+        let side = (pitch - 1.).max(1.);
+        let extent = vec2(14., 9.) * pitch + Vec2::splat(side);
+        let origin = min + ((space - extent) * 0.5).round();
+        Some(Self {origin, pitch, side, ppp})
+    }
+    fn cell(&self, col: usize, row: usize) -> Rect {
+        let at = self.origin + vec2(col as f32, row as f32) * self.pitch;
+        Rect::from_min_size(at / self.ppp, Vec2::splat(self.side / self.ppp))
+    }
+}
+
+/// Shared by resident, status, music and message capsules.
+pub(crate) fn capsule_rect(c: &Card<'_>, cx: f32) -> Rect {
+    c.rect(cx - 23.5, 0., 47., 30.)
 }
 
 #[derive(Clone, Copy)]
@@ -437,7 +449,7 @@ pub(crate) fn in_rect(
 }
 
 pub(crate) fn paint(c: &Card<'_>, cx: f32, face: usize, t: f64, dark_ink: bool) {
-    in_rect(c, c.rect(cx - 23.5, 1., 47., 28.), face, face, 1., t, FaceStyle::Eyes { dark: dark_ink }, Vec2::ZERO, 0., None);
+    in_rect(c, capsule_rect(c, cx), face, face, 1., t, FaceStyle::Eyes { dark: dark_ink }, Vec2::ZERO, 0., None);
 }
 
 #[cfg(test)]

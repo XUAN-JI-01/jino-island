@@ -258,7 +258,7 @@ impl Pet {
             crate::dabai_face::paint(c, cx, self.dabai_face, time, ink);
             return;
         }
-        let rect = c.rect(cx - 23.5, 1., 47., 28.);
+        let rect = crate::dabai_face::capsule_rect(c, cx);
         let animate = crate::bar_layout::animations_enabled() && c.ui.style().animation_time > 0.;
         let (pressed, held) = c.ui.input(|input| {
             let ptr = &input.pointer;

@@ -6,7 +6,7 @@ impl App {
         self.weather_source.displayed == Provider::Qweather
     }
     pub(super) fn weather_is_stale(&self, report: &weather::Snapshot) -> bool {
-        let (retry, interval) = match self.weather_source.displayed {
+        let (retry, interval) = match self.weather_source.forecast_provider() {
             Provider::OpenMeteo => (self.weather.failures >= 2, weather::INTERVAL),
             Provider::Qweather => (
                 self.weather_source.runtime.current_refresh_failed(),
@@ -19,10 +19,10 @@ impl App {
         if !self.module_on(WEATHER_PAGE) {
             return false;
         }
-        match self.weather_source.displayed {
+        match self.weather_source.forecast_provider() {
             Provider::OpenMeteo => self
                 .weather
-                .can_refresh(&self.settings.weather_city, self.t),
+                .can_refresh(self.weather_source.forecast_city(&self.settings.weather_city), self.t),
             Provider::Qweather => {
                 self.weather_source.client.is_some()
                     && self
@@ -36,10 +36,10 @@ impl App {
         if !self.module_on(WEATHER_PAGE) {
             return;
         }
-        match self.weather_source.displayed {
+        match self.weather_source.forecast_provider() {
             Provider::OpenMeteo => {
                 self.weather
-                    .refresh_manual(&self.settings.weather_city, self.t);
+                    .refresh_manual(self.weather_source.forecast_city(&self.settings.weather_city), self.t);
             }
             Provider::Qweather =>
             {
@@ -62,15 +62,16 @@ impl App {
         let source = &mut self.weather_source;
         source.poll(enabled);
         let now = chrono::Utc::now().timestamp();
-        match source.displayed {
+        match source.forecast_provider() {
             Provider::OpenMeteo => {
-                self.weather.poll(&self.settings.weather_city, enabled);
+                let city = source.forecast_city(&self.settings.weather_city);
+                self.weather.poll(city, enabled);
                 #[cfg(not(test))]
                 if self
                     .weather
-                    .should_refresh(&self.settings.weather_city, self.t, now, enabled)
+                    .should_refresh(city, self.t, now, enabled)
                 {
-                    self.weather.refresh(&self.settings.weather_city, self.t);
+                    self.weather.refresh(city, self.t);
                 }
             }
             Provider::Qweather => {

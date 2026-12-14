@@ -18,6 +18,26 @@ fn gate(open: bool) -> Arc<AtomicBool> {
 }
 
 impl State {
+    // City management and alerts always belong to the selected QWeather city.
+    // Only the forecast switches source. Never use the unrelated automatic location.
+    pub(crate) fn hybrid_location(&self) -> Option<&Location> {
+        self.config.location.as_ref().filter(|p|
+            self.displayed == Provider::Qweather && self.config.hybrid && p.position.valid())
+    }
+    pub(crate) fn forecast_provider(&self) -> Provider {
+        if self.hybrid_location().is_some() {Provider::OpenMeteo} else {self.displayed}
+    }
+    pub(crate) fn forecast_city<'a>(&'a self, fallback: &'a str) -> &'a str {
+        self.hybrid_location().map_or(fallback, |p| p.position.label.as_str())
+    }
+    pub(crate) fn load_weather(&self, city: &str, position: Option<&crate::weather::Position>) -> crate::weather::State {
+        if let Some(loc) = self.hybrid_location() {
+            return crate::weather::State::load(&loc.position.label, Some(&loc.position));
+        }
+        let mut state = crate::weather::State::load(city, position);
+        if self.displayed == Provider::Qweather {state.snapshot = self.runtime.snapshot();}
+        state
+    }
     pub fn load() -> Self {
         let mut source = Self::default();
         if cfg!(test) {
@@ -34,6 +54,7 @@ impl State {
         source.displayed = config.provider;
         source.picked = config.location.clone();
         source.host.clone_from(&config.host);
+        source.hybrid = config.hybrid;
         source.config = config;
         source
     }
@@ -53,7 +74,7 @@ impl State {
         self.key.clear();
         self.query.clear();
         self.tutorial_open = false;
-        self.tutorial_textures.clear();
+        self.hybrid = self.config.hybrid;
     }
     fn candidate(&self) -> Result<Client, Error> {
         let host = normalize_host(&self.host).map_err(|_| Error::Invalid)?;
@@ -78,7 +99,11 @@ impl State {
         self.draft_gate = Some(Arc::clone(&client.gate));
         #[cfg(not(test))]
         {
-            self.testing = Some(qweather::spawn(move || client.test().map(|()| client)));
+            let hybrid = self.hybrid;
+            self.testing = Some(qweather::spawn(move || {
+                if hybrid {client.test_hybrid()?;} else {client.test()?;}
+                Ok(client)
+            }));
         }
         #[cfg(test)]
         {
@@ -161,7 +186,8 @@ impl State {
             && now >= self.search_changed_at + 0.45
     }
     pub(super) fn search(&mut self) {
-        if !self.configured() || !self.ready_term() || self.search.is_some() {
+        if !self.configured() || !self.ready_term() || self.search.is_some()
+            || (self.search_sent && self.search_error.is_none()) {
             return;
         }
         let Some(client) = self.tested.as_ref().or(self.client.as_ref()) else {
@@ -258,6 +284,7 @@ impl State {
             next.saved.push(location.clone());
         }
         next.location = Some(location);
+        next.hybrid = self.hybrid;
         next.host.clone_from(&client.host);
         let previous_slot = std::mem::replace(
             &mut next.credential,
@@ -286,6 +313,22 @@ impl State {
     }
 }
 impl App {
+    pub(super) fn change_forecast_mode(&mut self, hybrid: bool) {
+        let s = &mut self.weather_source;
+        let active = s.displayed == Provider::Qweather && s.client.is_some()
+            && s.key.is_empty() && s.host == s.config.host;
+        if active {
+            let mut next = s.config.clone();
+            next.hybrid = hybrid;
+            if let Err(e) = s.commit(next) {
+                s.message = Some((e.text(), true));
+                return;
+            }
+        }
+        s.invalidate();
+        s.hybrid = hybrid;
+        if active {self.qweather_sync_location();}
+    }
     pub(super) fn apply_weather_source(&mut self) {
         if !self.module_on(WEATHER_PAGE) {
             return;
@@ -305,23 +348,13 @@ impl App {
             }
             Ok(true) => {}
         }
-        match draft.selected {
-            Provider::OpenMeteo => {
-                if let Some(client) = &draft.client {
-                    client.gate.store(false, Ordering::Release);
-                }
-                self.weather = crate::weather::State::load(
-                    &self.settings.weather_city,
-                    self.settings.weather_position.as_ref(),
-                );
-            }
-            Provider::Qweather => {
-                self.weather
-                    .switch("", None, chrono::Utc::now().timestamp());
-                self.weather.snapshot = draft.runtime.snapshot();
+        if draft.selected == Provider::OpenMeteo {
+            if let Some(client) = &draft.client {
+                client.gate.store(false, Ordering::Release);
             }
         }
         draft.displayed = draft.selected;
+        self.weather = draft.load_weather(&self.settings.weather_city, self.settings.weather_position.as_ref());
         draft.key.clear();
         draft.invalidate();
         draft.config_open = false;
@@ -355,7 +388,12 @@ impl App {
         source
             .runtime
             .reset(&source.config.host, source.picked.clone());
-        self.weather.snapshot = source.runtime.snapshot();
+        if let Some(loc) = source.hybrid_location() {
+            self.weather.switch(&loc.position.label, Some(loc.position.clone()), chrono::Utc::now().timestamp());
+        } else {
+            self.weather.switch("", None, chrono::Utc::now().timestamp());
+            self.weather.snapshot = source.runtime.snapshot();
+        }
         self.weather.loading = false;
         self.weather.error = None;
     }

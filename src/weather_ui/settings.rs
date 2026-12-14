@@ -375,7 +375,11 @@ impl App {
             ui.add_space(5.);
             ui.horizontal_wrapped(|ui| {
                 ui.weak(crate::tr!("天气数据来自", "Weather data by"));
-                ui.hyperlink_to(current.name(), current.url());
+                let forecast = self.weather_source.forecast_provider();
+                ui.hyperlink_to(forecast.name(), forecast.url());
+                if self.weather_source.hybrid_location().is_some() {
+                    ui.hyperlink_to(crate::tr!("城市与预警 · 和风天气","Cities & alerts · QWeather"), Provider::Qweather.url());
+                }
                 ui.weak(crate::tr!(
                     "· 离线时保留上次天气，温度转灰提示",
                     "· Offline: keeps the last reading and dims the temperature"

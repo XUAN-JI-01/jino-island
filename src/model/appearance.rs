@@ -70,7 +70,7 @@ impl Skin {
             },
             Self::GlassDark => ChoiceText {
                 title: ("磨砂玻璃", "Frosted Glass"),
-                detail: ("中等开销 · 由 Windows 合成背景模糊。", "Medium · Windows blurs the backdrop."),
+                detail: ("中等开销 · 背景由 Windows 模糊，明暗随主题切换。", "Medium · Windows blur follows your light or dark theme."),
             },
             Self::Liquid => ChoiceText {
                 title: ("液态玻璃", "Liquid Glass"),

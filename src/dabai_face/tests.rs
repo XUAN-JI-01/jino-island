@@ -69,7 +69,7 @@ fn jino_pixel_expressions_keep_the_faceplate_and_respond_to_input() {
     for face in GALLERY {
         let img=render_face(face,Gesture::default());
         if let Some(out)=std::env::var_os("CAPSULE_DESK_SHOTS") {
-            let small=render(vec2(47.,28.),1.,face,face,1.,FaceStyle::Eyes {dark:false},Gesture::default());
+            let small=render(vec2(47.,30.),1.,face,face,1.,FaceStyle::Eyes {dark:false},Gesture::default());
             small.save(std::path::Path::new(&out).join(format!("jino-small-{face}.png"))).unwrap();
             render(vec2(100.,49.),1.,face,face,1.,FaceStyle::Eyes {dark:false},Gesture::default())
                 .save(std::path::Path::new(&out).join(format!("jino-home-eyes-{face}.png"))).unwrap();
@@ -166,7 +166,7 @@ fn neutral_eyes_have_two_columns_of_five_separate_square_leds_at_each_dpi() {
         }
         lengths
     }
-    for size in [vec2(39.,24.), vec2(47.,28.), vec2(210.,98.)] {
+    for size in [vec2(39.,24.), vec2(47.,30.), vec2(210.,98.)] {
         for ppp in [1.,1.25,1.5,2.] {
             for dark in [false,true] {
                 let img=render(size,ppp,0,0,1.,FaceStyle::Eyes {dark},Gesture::default());
@@ -176,7 +176,7 @@ fn neutral_eyes_have_two_columns_of_five_separate_square_leds_at_each_dpi() {
                     .find(|&(x,y)|lit(x,y)).expect("left eye must be visible");
                 let cols=runs((0..w).map(|i|lit(i,y)));
                 let rows=runs((0..h).map(|i|lit(x,i)));
-                if size==vec2(47.,28.) && ppp==1. { assert_eq!(rows,[2;5]); }
+                if size==vec2(47.,30.) && ppp==1. { assert_eq!(rows,[2;5]); }
                 assert_eq!(cols.len(),4,"two separate columns in each eye at {size:?} × {ppp}");
                 assert_eq!(rows.len(),5,"five separated rows at {size:?} × {ppp}");
                 assert!(cols.iter().chain(&rows).all(|width|*width==rows[0]));
@@ -225,11 +225,11 @@ fn resident_dot_preview_for_each_direction_and_lid_phase() {
             let phase=t+(id%8) as f64*0.42;
             let gesture=Gesture{look:gaze,time:Some(t),blink:blink_clock(phase,false).amount,
                 other_blink:Some(blink_clock(phase-0.026,false).amount),..Default::default()};
-            render(vec2(47.,28.),3.,id,id,1.,FaceStyle::Eyes{dark:false},gesture)
+            render(vec2(47.,30.),3.,id,id,1.,FaceStyle::Eyes{dark:false},gesture)
                 .save(path.join(format!("face-{id}-{step:02}.png"))).unwrap();
         }
         for (name,look) in [("left",vec2(-1.,0.)),("center",Vec2::ZERO),("right",vec2(1.,0.))] {
-            render(vec2(47.,28.),1.,id,id,1.,FaceStyle::Eyes{dark:false},Gesture{look,..Default::default()})
+            render(vec2(47.,30.),1.,id,id,1.,FaceStyle::Eyes{dark:false},Gesture{look,..Default::default()})
                 .save(path.join(format!("face-{id}-{name}.png"))).unwrap();
         }
     }
@@ -277,7 +277,7 @@ fn expression_sequence_preview() {
             let mix=(t as f32/1.1).clamp(0.,1.);
             let lids=blink_clock(t,false);
             let gesture=Gesture{time:Some(t),blink:lids.amount,other_blink:Some(blink_clock(t-0.026,false).amount),..Default::default()};
-            render(vec2(47.,28.),3.,from,to,mix,FaceStyle::Eyes{dark:false},gesture)
+            render(vec2(47.,30.),3.,from,to,mix,FaceStyle::Eyes{dark:false},gesture)
                 .save(path.join(format!("action-{to}-{i:02}.png"))).unwrap();
         }
     }
@@ -373,4 +373,24 @@ fn music_resident_quiet_holds_and_fixed_headphones() {
     }
     assert_eq!(cues, 12);
     assert!((37..=38).contains(&blinks));
+}
+
+#[test]
+fn capsule_grid_is_even_and_solid_at_fractional_dpi() {
+    for ppp in [1., 1.25, 1.5, 1.75, 2.] {
+        for x in [0., 0.37, 0.9] {
+            let b = Rect::from_min_size(Pos2::new(x, x), vec2(47.,30.));
+            let g = DotGrid::fit(b, 47./57., ppp).unwrap();
+            assert!(g.side >= 2.);
+            for row in 0..10 {
+                for col in 0..15 {
+                    let r = g.cell(col,row);
+                    assert!(b.expand(0.001).contains_rect(r));
+                    assert!((r.width()*ppp-g.side).abs()<0.001);
+                    let v = (r.min - g.cell(0,0).min)*ppp;
+                    assert!((v-vec2(col as f32,row as f32)*g.pitch).length()<0.001);
+                }
+            }
+        }
+    }
 }

@@ -359,7 +359,10 @@ impl Settings {
             if !s.weather_saved.contains(&position) {s.weather_saved.insert(0,position);}
         }
         s.weather_saved.dedup();s.weather_saved.truncate(crate::weather::MAX_CITIES);
-        if !has_dabai_preferences && s.browser_minimal{s.dabai.auto_edge=true;}
+        if !has_dabai_preferences {
+            if s.browser_minimal{s.dabai.auto_edge=true;}
+            s.dabai.atmosphere.overview=Some(true);
+        }
         if s.skin == Skin::GlassDark { s.glass_blur = true; }
         s
     }
@@ -382,6 +385,13 @@ pub(crate) use tasks::weekday_names;
 mod tests {
     use super::*;
 
+    #[test]
+    fn new_profile_uses_overview_and_respects_saved_layout(){
+        assert_eq!(Settings::from_records([]).dabai.atmosphere.overview,Some(true));
+        let old=Settings::from_records([("dabai".into(),r#"{"home_widgets":[8,4,1,0],"atmosphere":{"overview":false},"home_tile_sizes":{"8":[132,40]}}"#.into())]);
+        assert_eq!(old.dabai.atmosphere.overview,Some(false));
+        assert_eq!(old.dabai.home_tile_sizes.get(&8),Some(&[132,40]));
+    }
     #[test]
     fn old_reminders_are_independent_and_the_last_saved_choice_wins() {
         assert_eq!(pending_health("\u{feff}sit=1\nunknown=1\nwater=0"), [false, true]);

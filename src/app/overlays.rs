@@ -74,7 +74,7 @@ impl App {
             if paint_header{self.resident_header(&base.faded(1.-smoothstep(0.05,header_end,amount)),panel,panel.center().x,pc,self.reveal,env,day);}
             if let Some(a)=self.hud_notice.clone(){
                 let clip=panel.intersect(base.ui.max_rect());
-                let draw=Card::new(base.ui,panel.min+Vec2::X*self.pet_space(),clip).faded(opacity);
+                let draw=Card::new(base.ui,panel.min+egui::vec2(self.pet_space(),if self.notice_size(&a).1==BAR_H{(self.capsule_height()-BAR_H)*0.5}else{0.}),clip).faded(opacity);
                 let live=banner&&opacity>=0.85;
                 if live&&a.title=="系统音量"{visible=Some(clip);}
                 self.draw_notice(&if live{draw}else{draw.ghost()},panel,&a,cmds);
@@ -83,7 +83,7 @@ impl App {
             if let Some(a)=self.notice.clone(){
                 let clip=panel.intersect(base.ui.max_rect());
                 visible=Some(clip);
-                let card=Card::new(base.ui,panel.min+Vec2::X*self.pet_space(),clip);
+                let card=Card::new(base.ui,panel.min+egui::vec2(self.pet_space(),if self.notice_size(&a).1==BAR_H{(self.capsule_height()-BAR_H)*0.5}else{0.}),clip);
                 if a.slim_reminder() {
                     self.draw_slim_reminder(&card,&a);
                 } else {

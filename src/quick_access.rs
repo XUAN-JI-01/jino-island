@@ -32,6 +32,7 @@ pub(crate) struct State {
     draft: Option<String>,
     conflict: bool,
     pub summon_until: Option<f64>,
+    pub clients: crate::mcp::clients::State,
     pub client: usize,
     pub copied: bool,
     pub requests: Option<std::sync::mpsc::Receiver<crate::mcp::Request>>,

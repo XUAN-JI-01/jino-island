@@ -28,8 +28,8 @@ impl App {
     }
     fn forecast_credit(&self, c: &Card, cmds: &mut Vec<Cmd>) {
         let footer = WEATHER_H - 7.;
-        let source = self.weather_source.displayed;
-        let name = if self.uses_qweather() {
+        let source = self.weather_source.forecast_provider();
+        let name = if source == crate::qweather::Provider::Qweather {
             "QWeather"
         } else {
             source.name()
@@ -42,7 +42,7 @@ impl App {
         }
         let snapshot = self.weather.snapshot.as_ref();
         let now = chrono::Utc::now().timestamp();
-        if self.uses_qweather() {
+        if source == crate::qweather::Provider::Qweather {
             let at = self.weather_source.runtime.stamps().1;
             let label = if at == 0 {
                 crate::tr!("预报未取得", "Forecast unavailable").into()
@@ -84,7 +84,7 @@ impl App {
         }
         if let Some(report) = snapshot {
             let at = weather::clock(report.at);
-            let label = if self.uses_qweather() {
+            let label = if source == crate::qweather::Provider::Qweather {
                 crate::tr!("实况 {at}","Current {at}";)
             } else {
                 at.clone()
@@ -99,7 +99,7 @@ impl App {
             c.text(right, footer, &label, 8.5, W::Regular, ink, H::Right);
             let button = c.hit(right - 32., footer - 9., 32., 13., "weather-stamp");
             if button.hovered() {
-                let stamp = if self.uses_qweather() {
+                let stamp = if source == crate::qweather::Provider::Qweather {
                     crate::weather_source_ui::updated_at(report.at)
                 } else {
                     at

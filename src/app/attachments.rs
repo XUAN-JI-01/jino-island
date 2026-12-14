@@ -2,7 +2,7 @@ use super::*;
 use crate::extras::AlertSource;
 
 const DOT: Color32 = Color32::from_rgb(255,59,48);
-const STACK_STEP: f32 = 22.;
+const STACK_STEP: f32 = 25.;
 
 fn centered_top(x:f32, y:f32, size:Vec2)->Rect {
     Rect::from_min_size(Pos2::new(x-size.x/2., y),size)
@@ -62,7 +62,7 @@ impl App {
     pub(super) fn unread_count(&self)->usize { self.health_badges().len() }
 
     pub(super) fn unread_stack_len(&self,_horizontal:bool)->f32 {
-        self.unread_count().checked_sub(1).map_or(0.,|other|32.+STACK_STEP*other as f32)
+        self.unread_count().checked_sub(1).map_or(0.,|other|40.+STACK_STEP*other as f32)
     }
     pub(crate) fn resident_limit(&self)->f32 {
         let span=match self.dock(){
@@ -94,6 +94,17 @@ impl App {
             Vec2::X * align(win.center().x, body.center().x, bounds.left() + inset - body.left(),
                 bounds.right() - inset - body.right(), bounds.center().x - body.center().x)
         } else {Vec2::ZERO};
+        // Pick the free flank after clamping the animated body to the monitor.
+        // Keep the card centred until the badge itself would cross the work area.
+        if badge.is_some() && self.messenger_appear()>0.02 && !self.side() && bounds.is_positive() {
+            let card=panel.translate(delta);
+            let extra=self.messenger_badge_rect(win,card);
+            let all=extra.map_or(card,|r|card.union(r));
+            let shift=if all.width()<=bounds.width() {
+                Vec2::X * 0f32.max(bounds.left()-all.left()).min(bounds.right()-all.right())
+            } else {Vec2::ZERO};
+            return (delta+shift,extra.map(|r|r.translate(shift)),notice.map(|r|r.translate(delta+shift)));
+        }
         (delta,badge.map(|r|r.translate(delta)),notice.map(|r|r.translate(delta)))
     }
 
@@ -102,10 +113,11 @@ impl App {
         let bounds=self.screen.map_or(win,|m|m.intersect(win));
         let open_scale=self.messenger_appear();
         if open_scale>0.02 {
-            let card=self.island_rect(win,PW,self.page_height.pos);
+            let card=panel;
             let inset=self.unread_top_inset();
             let size=Vec2::new(UNREAD_W,self.unread_capsule_height(card.height()-inset));
-            let west=self.dock()==model::Dock::Right || (!self.side() && card.right()+UNREAD_GAP+size.x>bounds.right());
+            let east_room=bounds.right()-card.right();
+            let west=self.dock()==model::Dock::Right || (!self.side() && east_room<UNREAD_GAP+size.x && card.left()-bounds.left()>east_room);
             let x=if west {card.left()-UNREAD_GAP-size.x/2.} else {card.right()+UNREAD_GAP+size.x/2.};
             return Some(Rect::from_center_size(Pos2::new(x,card.top()+inset+size.y/2.),size*open_scale));
         }
@@ -117,7 +129,7 @@ impl App {
         if column {return Some(centered_top(panel.center().x,panel.bottom(),size));}
         let preferred=panel.right()+self.notice_width.pos;
         let x=if self.side() && preferred+size.x>bounds.right() {panel.left()-size.x} else {preferred};
-        let y=if self.notice.is_some() && !self.compact_notices() {panel.center().y-BAR_H/2.} else {panel.top()};
+        let y=if !self.open || self.notice.is_some() && !self.compact_notices() {panel.center().y-BAR_H/2.} else {panel.top()};
         Some(Rect::from_min_size(Pos2::new(x,y),size))
     }
 
@@ -131,7 +143,7 @@ impl App {
         let y_scroll=c.scroll_position("unread-health",self.messenger_scroll).clamp(0.,limit);
         let card=c.faded(self.messenger_appear());
         let inner=card.clipped(0.,2.,UNREAD_W,h-4.);
-        let x=UNREAD_W*0.5;
+        let x=UNREAD_W*0.5-1.;
         for (i,&kind) in health.iter().enumerate() {
             let y=2.+(i as f32+0.5)*cell-y_scroll;
             if !(-cell..=h+cell).contains(&y){continue;}
@@ -150,7 +162,7 @@ impl App {
         let end=self.unread_stack_len(horizontal);
         for (index,&kind) in health.iter().enumerate() {
             let delta=index as f32*STACK_STEP;
-            let (x,y)=if horizontal {(16.+delta,14.)}else{(16.,14.+delta)};
+            let (x,y)=if horizontal {(16.+delta,15.5)}else{(15.,18.+delta)};
             let middle=if horizontal{x}else{y};
             let a=if index==0{0.}else{middle-STACK_STEP/2.};
             let b=if index+1==health.len(){end}else{middle+STACK_STEP/2.};
@@ -200,7 +212,7 @@ impl App {
 }
 
 fn health_button(c:&Card,kind:HealthReminder,x:f32,y:f32,full:bool,region:Rect)->bool {
-    let (k,dx,dy)=if full{(0.8,10.,-9.)}else{(0.7,8.,-7.)};
+    let (k,dx,dy)=if full{(0.8,9.,-8.)}else{(0.7,7.5,-6.5)};
     kind.icon(c,x,y,k);
     c.circle(x+dx,y+dy,2.6,DOT);
     let action=c.hit(region.left(),region.top(),region.width(),region.height(),kind.id().to_owned());

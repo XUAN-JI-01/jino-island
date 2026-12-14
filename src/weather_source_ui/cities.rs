@@ -377,29 +377,44 @@ impl App {
             }
         }
     }
-    fn account_usage(&self, ui: &mut egui::Ui) {
-        settings_label(ui, crate::tr!("额度", "Quota"));
+    fn account_usage(&mut self, ui: &mut egui::Ui) {
+        settings_label(ui, crate::tr!("和风用量", "QWeather usage"));
         settings_card(ui, |ui| {
-            let used = qweather::usage();
-            ui.horizontal(|ui| {
-                ui.label(crate::tr!(
-                    "本机本月已请求",
-                    "Requests on this device this month"
-                ));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.strong(crate::tr!("{used} 次","{used} requests";))
-                });
-            });
-            ui.add(
-                egui::ProgressBar::new((used as f32 / qweather::LIMIT as f32).clamp(0., 1.))
-                    .fill(Color32::from_rgb(48, 184, 92))
-                    .desired_height(6.),
-            );
-            settings_hint(ui,crate::tr!("和风账号每月免费额度 50,000 次，多设备与所有 Key 共享；超额继续按量计费，不会自动停止。","The QWeather account includes 50,000 free monthly requests shared across devices and keys. Excess requests are billed as you go."));
-            settings_hint(ui,crate::tr!("仅更新当前城市；搜索、测试、刷新和失败尝试都计入本机用量。","Only the active city updates. Searches, tests, refreshes, and failed attempts all count toward this device's usage."));
+            let sample = &mut self.weather_source.usage_sample;
+            if sample.is_none_or(|(t,_)| t.elapsed().as_secs() >= 2) {
+                *sample = Some((std::time::Instant::now(), qweather::totals()));
+            }
+            if let Some((_,Ok((today,month)))) = *sample {
+                for (title,n,cap,label) in [
+                    (crate::tr!("本机今日已请求","Local today"),today,qweather::DAY_LIMIT,"1,000"),
+                    (crate::tr!("本机本月已请求","Local this month"),month,qweather::LIMIT,"5,000")
+                ] {
+                    ui.horizontal(|ui| {
+                        ui.label(title);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.strong(format!("{n} / {label}"))
+                        });
+                    });
+                    let f = (n as f32 / cap as f32).min(1.);
+                    let ink = if f >= 0.9 {Color32::from_rgb(241,151,55)} else {Color32::from_rgb(48,184,108)};
+                    ui.add(egui::ProgressBar::new(f).fill(ink).desired_height(5.));
+                    ui.add_space(5.);
+                }
+            } else {ui.label(Error::Storage.text());}
+            settings_hint(ui,crate::tr!("达到任一上限即暂停和风请求。按本机日期统计，含测试、搜索和失败尝试。","Either limit pauses QWeather requests. Local dates apply. Tests, searches and failed attempts count."));
+            super::guide::policy(ui);
         });
         settings_label(ui, crate::tr!("更新与数据", "Updates and data"));
         settings_card(ui, |ui| {
+            if self.weather_source.hybrid_location().is_some() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.hyperlink_to("Open-Meteo",Provider::OpenMeteo.url());
+                    ui.label(crate::tr!("实况与预报约每 15 分钟更新 · CC BY 4.0","Conditions and forecasts every 15 min · CC BY 4.0"));
+                });
+                ui.hyperlink_to(crate::tr!("城市和预警来自和风天气","Cities and alerts by QWeather"), Provider::Qweather.url());
+                if let Some(error) = &self.weather.error {settings_hint(ui, error);}
+                return;
+            }
             ui.hyperlink_to(
                 crate::tr!("天气数据来自 QWeather", "Weather data by QWeather"),
                 Provider::Qweather.url(),
