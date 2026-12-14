@@ -38,6 +38,8 @@ pub struct LyricsLine {
 pub struct Lyrics {
     pub lines: Vec<LyricsLine>,
     pub synced: bool,
+    // Only a display hint, never the playback position or a seek bound.
+    pub(crate) recording_seconds: Option<f64>,
 }
 impl Lyrics {
     pub fn index_at(&self, secs: f32) -> Option<usize> {

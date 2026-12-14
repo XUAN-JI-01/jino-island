@@ -519,9 +519,13 @@ mod tests {
             std::process::id(),
             std::thread::current().id()
         ));
-        let expected = parse_lrc("[00:01.234]first\n[00:12.567]second\n[01:03.891]third");
+        let mut expected = parse_lrc("[00:01.234]first\n[00:12.567]second\n[01:03.891]third");
+        write_cache(&path, &expected);
+        assert!(read_cache(&path).unwrap().recording_seconds.is_none());
+        expected.recording_seconds = Some(190.125);
         write_cache(&path, &expected);
         let cached = read_cache(&path).unwrap();
+        assert_eq!(cached.recording_seconds, expected.recording_seconds);
         assert_eq!(cached.lines.len(), expected.lines.len());
         for (a, b) in cached.lines.iter().zip(&expected.lines) {
             assert_eq!(a.text, b.text);

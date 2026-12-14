@@ -217,6 +217,8 @@ fn qweather_forecast_credit_opens_the_provider_site(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let mut h=H::new();h.app.settings.pet=false;qweather_data_fixture(&mut h);
     h.app.show_page(8);h.hover(H::local(300.0,60.0),1.0);
+    h.click_card_control("weather-details");
+    h.hover(H::local(300.,60.),0.3);
     assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text()=="QWeather")));
     assert!(h.app.weather.snapshot.as_ref().is_some_and(|s|s.days.len()==7),"检查署名时必须实际显示和风数据");
     assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text().starts_with("预报 "))),"预报需标明自己的更新时间");
@@ -396,18 +398,19 @@ fn home_preview_124(){
  h.app.settings_tab=crate::extras::SETTINGS_TAB_HOME;
  let size=egui::vec2(740.,1100.);
  for _ in 0..4{draw(&mut h,vec![],size,1.);}
- click(&mut h,"自由排列");assert!(!h.app.overview_mode());
+ h.app.settings.dabai.atmosphere.overview=Some(false);
+ h.app.settings.dabai.home_tile_positions.insert(8,[0,120,0]);
+ for _ in 0..4{draw(&mut h,vec![],size,1.);}
+ assert!(!h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="自由排列")));
+ click(&mut h,"天气组合");
  for _ in 0..3{draw(&mut h,vec![],size,1.);}
- let at=h.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t)if t.galley.text()=="天气" && t.visual_bounding_rect().left()>210.=>Some(t.visual_bounding_rect().center()),_=>None}).unwrap();
- let send=|h:&mut H,pos:Pos2,pressed:Option<bool>|{
-    let mut events=vec![egui::Event::PointerMoved(pos)];
-    if let Some(pressed)=pressed{events.push(egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()});}
-    draw(h,events,size,1.);
- };
- send(&mut h,at,Some(true));send(&mut h,at+egui::vec2(40.,20.),None);send(&mut h,at+egui::vec2(125.,45.),None);send(&mut h,at+egui::vec2(125.,45.),Some(false));
- assert!(h.app.settings.dabai.home_tile_positions.contains_key(&8),"no weather move at {at:?} tab {}",h.app.settings_tab);
- assert_eq!(crate::model::Settings::load().dabai.home_tile_positions,h.app.settings.dabai.home_tile_positions);
- click(&mut h,"信息概览");assert!(h.app.overview_mode());
+ assert!(!h.app.overview_mode());
+ click(&mut h,"保存");
+ assert!(h.app.overview_mode());
+ assert_eq!(h.app.settings.dabai.home_tile_positions[&8],[0,120,0]);
+ let saved=crate::model::Settings::load().dabai;
+ assert!(saved.atmosphere.board.unwrap().iter().any(|t|t[0]==10));
+ assert_eq!(saved.atmosphere.overview,Some(true));
  let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS")else{return};
  for (name,w,scale) in [("clipboard-settings",845.,1.),("shelf-settings",845.,1.),("home-fixed",805.,1.),("home-library",805.,1.),("home-adjust",805.,1.),("home-small",705.,1.25),("tools",840.,1.),("tools-guide",740.,1.),("tools-small",705.,1.25),("jimeng-list",842.,1.),("jimeng-add",842.,1.)]{
   let size=egui::vec2(w,980.);

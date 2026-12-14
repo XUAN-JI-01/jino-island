@@ -28,23 +28,97 @@ pub(super) struct Timeline {
     pub(super) duration: f64,
 }
 pub(super) fn timeline(session: &Session, playing: bool, rate: f64) -> Option<Timeline> {
-    let fields = session.GetTimelineProperties().ok()?;
-    let start = fields.StartTime().ok()?.Duration;
-    let (position, duration) = public_players::clock(
-        fields.Position().ok()?.Duration,
-        start,
-        fields.EndTime().ok()?.Duration,
-        fields.LastUpdatedTime().ok()?.UniversalTime,
-        filetime(),
-        playing,
-        rate,
-    )?;
-    Some(Timeline {
-        start,
-        position,
-        duration,
-    })
+    read_time(session, playing, rate, false).0
 }
+
+// A CloudMusic session may publish useful fields independently. Keep partial
+// data outside Timeline so a missing timestamp can never enable seeking.
+fn read_time(
+    session: &Session,
+    playing: bool,
+    rate: f64,
+    cloud: bool,
+) -> (Option<Timeline>, f64, f64) {
+    let Ok(fields) = session.GetTimelineProperties() else {
+        return Default::default();
+    };
+    let (Ok(start), Ok(end)) = (fields.StartTime(), fields.EndTime()) else {
+        return Default::default();
+    };
+    let position = fields.Position().ok().map(|t| t.Duration);
+    let updated = fields
+        .LastUpdatedTime()
+        .ok()
+        .map(|t| t.UniversalTime)
+        .unwrap_or_default();
+    let now = filetime();
+    let start = start.Duration;
+    let end = end.Duration;
+    let time = position
+        .and_then(|pos| public_players::clock(pos, start, end, updated, now, playing, rate))
+        .map(|(position, duration)| Timeline {
+            start,
+            position,
+            duration,
+        });
+    if time.is_none() && cloud {
+        let (raw, span) = cloud_parts(start, end, position, updated);
+        (None, raw, span)
+    } else {
+        (time, 0., 0.)
+    }
+}
+
+fn cloud_parts(start: i64, end: i64, pos: Option<i64>, updated: i64) -> (f64, f64) {
+    const SECOND: i64 = 10_000_000;
+    let Some(span) = end
+        .checked_sub(start)
+        .filter(|v| (SECOND..=86400 * SECOND).contains(v))
+    else {
+        return (0., 0.);
+    };
+    let raw = pos
+        .and_then(|v| v.checked_sub(start))
+        .filter(|v| updated == 0 && (1..span).contains(v))
+        .unwrap_or(0);
+    (raw as f64 / SECOND as f64, span as f64 / SECOND as f64)
+}
+
+fn prefer(track: &NowPlaying, old: &NowPlaying) -> bool {
+    media_rank(track) < media_rank(old)
+        || (media_rank(track) == media_rank(old)
+            && track.has_timeline()
+            && !old.has_timeline()
+            && public_players::netease(&track.source)
+            && public_players::netease(&old.source)
+            && track.title == old.title
+            && track.artist == old.artist
+            && track.album == old.album)
+}
+
+#[cfg(test)]
+#[test]
+fn netease_partial_session_is_bounded_and_matching_timeline_wins() {
+    const S: i64 = 10_000_000;
+    assert_eq!(cloud_parts(2 * S, 202 * S, Some(15 * S), 0), (13., 200.));
+    assert_eq!(cloud_parts(0, 200 * S, Some(15 * S), 1), (0., 200.));
+    assert_eq!(cloud_parts(0, 200 * S, Some(500 * S), 0), (0., 200.));
+    assert_eq!(cloud_parts(i64::MIN, i64::MAX, None, 0), (0., 0.));
+    let old = NowPlaying {
+        source: "cloudmusic.exe".into(),
+        title: "A".into(),
+        playing: true,
+        ..Default::default()
+    };
+    let mut next = NowPlaying {
+        duration: 200.,
+        ..old.clone()
+    };
+    assert!(prefer(&next, &old));
+    next.title = "B".into();
+    assert!(!prefer(&next, &old));
+}
+
 pub(super) fn media_text(input: windows::core::Result<HSTRING>) -> Option<String> {
     let text = input.unwrap_or_default();
     if text.len() <= 4096 {
@@ -95,9 +169,11 @@ fn read_session(session: &Session, cache: &mut ArtworkCache) -> Option<NowPlayin
     }
     let info = session.GetPlaybackInfo().ok();
     let state = info.as_ref().and_then(|i| i.PlaybackStatus().ok());
+    let cloud = public_players::netease(&source);
     let speed = info
         .as_ref()
         .and_then(|i| i.PlaybackRate().ok()?.Value().ok())
+        .filter(|v| !cloud || (v.is_finite() && *v > 0.))
         .unwrap_or(1.);
     let controls = info.as_ref().and_then(|i| i.Controls().ok());
     let flag = |get: fn(
@@ -107,8 +183,7 @@ fn read_session(session: &Session, cache: &mut ArtworkCache) -> Option<NowPlayin
     };
     use windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackControls as Buttons;
     let playing = state == Some(Status::Playing);
-    let clock = timeline(session, playing, speed);
-    let cloud = public_players::netease(&source);
+    let (clock, raw, span) = read_time(session, playing, speed, cloud);
     let toggle = flag(Buttons::IsPlayPauseToggleEnabled)
         || (cloud && match state {
             Some(Status::Playing) => flag(Buttons::IsPauseEnabled),
@@ -164,7 +239,7 @@ fn read_session(session: &Session, cache: &mut ArtworkCache) -> Option<NowPlayin
     }
     let (position, duration, sampled_at) = clock
         .map(|t| (t.position, t.duration, Some(Instant::now())))
-        .unwrap_or_default();
+        .unwrap_or((raw, span, None));
     Some(NowPlaying {
         source,
         title,
@@ -212,7 +287,7 @@ fn scan(cache: &mut ArtworkCache) -> Result<Option<NowPlaying>, ()> {
         if let Some(track) = read_session(&candidate, cache) {
             if best
                 .as_ref()
-                .is_none_or(|(_, old)| media_rank(&track) < media_rank(old))
+                .is_none_or(|(_, old)| prefer(&track, old))
             {
                 best = Some((candidate, track));
             }
@@ -287,11 +362,13 @@ pub(crate) fn diagnostic_sessions() -> Result<Vec<serde_json::Value>, MediaQuery
                 Kind::Image => "Image",
                 _ => "Unknown",
             });
-        let duration = session
-            .GetTimelineProperties()
-            .ok()
-            .and_then(|t| t.EndTime().ok())
-            .is_some_and(|t| t.Duration > 0);
+        let fields = session.GetTimelineProperties().ok();
+        let start = fields.as_ref().and_then(|t| t.StartTime().ok()).map(|t| t.Duration);
+        let end = fields.as_ref().and_then(|t| t.EndTime().ok()).map(|t| t.Duration);
+        let pos = fields.as_ref().and_then(|t| t.Position().ok()).map(|t| t.Duration);
+        let stamp = fields.as_ref().and_then(|t| t.LastUpdatedTime().ok()).map(|t| t.UniversalTime);
+        let duration = start.zip(end).is_some_and(|(a,b)| b>a);
+        let valid_pos = start.zip(end).zip(pos).is_some_and(|((a,b),p)| b>a && (a..=b).contains(&p));
         let meta = media_result_in(&crate::resources::ASYNC, || {
             session.TryGetMediaPropertiesAsync()
         });
@@ -302,6 +379,8 @@ pub(crate) fn diagnostic_sessions() -> Result<Vec<serde_json::Value>, MediaQuery
                 .is_some_and(|s| !s.is_empty())
         };
         let mut row = serde_json::json!({"Source":source,"Status":state,"Type":kind,"HasDuration":duration,"HasTitle":has(Props::Title),"HasArtist":has(Props::Artist),"HasAlbum":has(Props::AlbumTitle),"HasThumbnail":meta.as_ref().is_ok_and(|p|p.Thumbnail().is_ok())});
+        row["PositionInRange"] = valid_pos.into();
+        row["HasUpdateTime"] = stamp.is_some_and(|t| t>116444736000000000).into();
         if let Err(error) = meta {
             row["PropertiesQueryError"] = error.in_operation("TryGetMediaPropertiesAsync").json();
         }

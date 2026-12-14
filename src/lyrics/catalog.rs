@@ -179,6 +179,55 @@ where
     fallback.ok_or(failure)
 }
 
+// Reuse the search response already needed by the lyric request. Artwork,
+// approximate matches and the final lyric timestamp cannot identify a runtime.
+fn recording_seconds(rows: &[Value], title: &str, artist: &str, id: u64) -> Option<f64> {
+    if artist.trim().is_empty() {
+        return None;
+    }
+    let mut matched = None;
+    let mut span: Option<f64> = None;
+    for row in rows {
+        let Some(name) = row["name"]
+            .as_str()
+            .filter(|n| normalized(n) == normalized(title))
+        else {
+            continue;
+        };
+        let Some(artists) = row["artists"].as_array().or_else(|| row["ar"].as_array()) else {
+            continue;
+        };
+        let singers = artists
+            .iter()
+            .filter_map(|a| a["name"].as_str())
+            .collect::<Vec<_>>()
+            .join("/");
+        if singers.is_empty() || !identity::same_song(title, artist, name, &singers) {
+            continue;
+        }
+        let secs = row["duration"].as_f64().or_else(|| row["dt"].as_f64())? / 1000.;
+        if !(1.0..=86400.).contains(&secs) || span.is_some_and(|s| (s - secs).abs() > 1.) {
+            return None;
+        }
+        span = Some(secs);
+        if row["id"].as_u64() == Some(id) {
+            matched = Some(secs);
+        }
+    }
+    matched
+}
+
+#[cfg(test)]
+#[test]
+fn netease_duration_requires_an_unambiguous_recording() {
+    let mut rows = vec![serde_json::json!({"id":7,"name":"Song","ar":[{"name":"A"}],"dt":184500})];
+    assert_eq!(recording_seconds(&rows, "Song", "A", 7), Some(184.5));
+    assert_eq!(recording_seconds(&rows, "Song", "B", 7), None);
+    assert_eq!(recording_seconds(&rows, "Song", "A", 8), None);
+    rows.push(serde_json::json!({"id":8,"name":"Song","artists":[{"name":"A"}],"duration":174000}));
+    assert_eq!(recording_seconds(&rows, "Song", "A", 7), None);
+}
+
 pub(super) fn fetch_netease(base: &str, title: &str, artist: &str, duration: f64) -> Reply {
     let (song, performer) = identity::terms(title, artist);
     for (i, keywords) in [format!("{song} {performer}"), song]
@@ -200,7 +249,16 @@ pub(super) fn fetch_netease(base: &str, title: &str, artist: &str, duration: f64
         };
         let ids = netease_candidates(rows, title, artist, duration);
         if !ids.is_empty() {
-            return load_recordings(ids, |id| fetch_netease_song(base, id));
+            return load_recordings(ids, |id| {
+                let mut lyrics = fetch_netease_song(base, id)?;
+                if lyrics.synced && duration <= 0. {
+                    lyrics.recording_seconds =
+                        recording_seconds(rows, title, artist, id).filter(|secs| {
+                            lyrics.lines.last().is_some_and(|l| f64::from(l.t) <= *secs)
+                        });
+                }
+                Ok(lyrics)
+            });
         }
     }
     Err(FetchError::NotFound)

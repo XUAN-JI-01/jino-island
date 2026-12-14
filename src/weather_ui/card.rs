@@ -174,23 +174,35 @@ impl App {
         let has_hours = self.weather.snapshot.as_ref().is_some_and(|r| r.hours.iter().any(|h|h.at>now));
         let five=self.weather.snapshot.as_ref().is_some_and(|s|s.days.len()>1);
         if five {
-            let detail=self.weather_source.forecast_detail;
-            let title=if detail {crate::tr!("五日概览","5 days")}else{crate::tr!("预报详情","Details")};
-            c.centered_text(243.,WEATHER_H-10.,title,10.,W::Semibold,theme::CYAN,H::Center);
-            if !self.weather.picker_open && c.hit(215.,WEATHER_H-18.,56.,16.,"weather-details").on_hover_cursor(CursorIcon::PointingHand).clicked(){
-                self.weather_source.forecast_detail=!detail;
-            }
+            let air = self.weather_air(c, env);
             if !self.weather_source.forecast_detail {
-                let air=self.weather_air(c,env);
-                if let Some(s)=self.weather.snapshot.as_ref(){
-                    let panel=c.shifted(48.,28.).scaled(0.,0.,1.21);
-                    super::outlook::outlook(&panel,s,air,time,false);
-                    if let Some(n)=air{
-                       c.centered_text(100.,WEATHER_H-10.,"CAMS · Open-Meteo",8.5,W::Regular,theme::GRAY,H::Center);
-                       c.hit(47.,WEATHER_H-17.,106.,14.,"air-source").on_hover_text(format!("US AQI {n} · CAMS / Open-Meteo"));
+                if let Some(report) = self.weather.snapshot.as_ref() {
+                    let panel = c.shifted(48., 32.).scaled(0., 0., 1.21);
+                    super::outlook::outlook(&panel, report, air, time, false);
+                }
+                if !self.weather.picker_open {
+                    if let Some(n) = air {
+                        c.hit(207., 62., 159., 21., "air-source")
+                            .on_hover_text(format!("US AQI {n} · CAMS / Open-Meteo"));
+                    }
+                    let days = c.hit(50., 102., 317., 63., "weather-details")
+                        .on_hover_cursor(CursorIcon::PointingHand)
+                        .on_hover_text(crate::tr!("查看逐小时与七日预报", "Hourly and seven-day forecast"));
+                    if days.clicked() {
+                        self.weather_source.forecast_detail = true;
                     }
                 }
                 return;
+            }
+            if air.is_some() {
+                c.centered_text(100., WEATHER_H - 10., "CAMS · Open-Meteo", 8.5,
+                    W::Regular, theme::GRAY, H::Center);
+            }
+            c.centered_text(243., WEATHER_H - 10., crate::tr!("五日概览", "5 days"),
+                10., W::Semibold, theme::CYAN, H::Center);
+            if !self.weather.picker_open && c.hit(215., WEATHER_H - 18., 56., 16., "weather-back")
+                .on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                self.weather_source.forecast_detail = false;
             }
         }
         if has_hours && !self.weather.picker_open {
@@ -204,12 +216,16 @@ impl App {
     pub(crate) fn page_weather(&mut self, c: &Card, header: &Card, env: &Env, cmds: &mut Vec<Cmd>) {
         self.weather_scene(c,env);
         self.forecast_refresh_control(header);
+        let overview = !self.weather_source.forecast_detail
+            && self.weather.snapshot.as_ref().is_some_and(|s| s.days.len() > 1);
         if self.weather.snapshot.is_some() {
             self.forecast_layers(c, env);
         } else {
             self.weather_empty(c);
         }
-        self.forecast_credit(c, cmds);
+        if !overview {
+            self.forecast_credit(c, cmds);
+        }
         self.place_menu(c);
     }
 }

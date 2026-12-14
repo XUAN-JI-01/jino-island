@@ -72,7 +72,20 @@ fn store(path: &Path, data: &str) {
 }
 
 pub(super) fn read_cache(path: &Path) -> Option<Lyrics> {
-    let lyrics = parse_lrc(&read_limited(path, None)?);
+    let raw = read_limited(path, None)?;
+    let mut lyrics = parse_lrc(&raw);
+    lyrics.recording_seconds = raw
+        .lines()
+        .next()
+        .and_then(|s| {
+            s.strip_prefix("[jino-duration:")?
+                .strip_suffix(']')?
+                .parse::<f64>()
+                .ok()
+        })
+        .filter(|v| {
+            (1.0..=86400.).contains(v) && lyrics.lines.last().is_some_and(|l| f64::from(l.t) <= *v)
+        });
     lyrics
         .lines
         .iter()
@@ -82,6 +95,9 @@ pub(super) fn read_cache(path: &Path) -> Option<Lyrics> {
 
 pub(super) fn write_cache(path: &Path, lyrics: &Lyrics) {
     let mut raw = String::new();
+    if let Some(span) = lyrics.recording_seconds {
+        let _ = writeln!(raw, "[jino-duration:{span}]");
+    }
     for line in &lyrics.lines {
         let milliseconds = (f64::from(line.t) * 1000.0).round() as u64;
         let _ = writeln!(

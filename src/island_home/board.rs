@@ -472,7 +472,7 @@ pub(super) fn forecast_board() -> Board {
 impl App {
     pub(super) fn board_settings(&mut self, ui: &mut egui::Ui) {
         let current = self.overview_tiles();
-        let editing = self.dabai.home.board.pending.is_some();
+        let migrating = !self.overview_mode();
         let selected = self.dabai.home.board.selected;
         let open = self.dabai.home.board.library;
         ui.add_space(4.);
@@ -512,7 +512,7 @@ impl App {
             }
             if ui
                 .add_enabled(
-                    editing,
+                    migrating || editor.pending.is_some(),
                     egui::Button::new(
                         egui::RichText::new(crate::tr!("保存", "Save")).color(Color32::BLACK),
                     )
@@ -520,13 +520,19 @@ impl App {
                 )
                 .clicked()
             {
-                if let Some(tiles) = editor.pending.take() {
-                    self.settings.dabai.atmosphere.board = Some(tiles);
-                    self.settings.save();
-                }
+                self.settings.dabai.atmosphere.board = Some(editor.pending.take().unwrap_or_else(|| current.clone()));
+                self.settings.dabai.atmosphere.overview = Some(true);
+                ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+                self.settings.save();
                 *editor = Editor::default();
             }
         });
+        if migrating {
+            crate::extras::settings_hint(ui, crate::tr!(
+                "保存后启用新版首页，原布局数据会保留。",
+                "Save to switch to this layout. Your previous layout data will be kept."
+            ));
+        }
         if self.dabai.home.board.error {
             ui.colored_label(
                 theme::RED_TOP,

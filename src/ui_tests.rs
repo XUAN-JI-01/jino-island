@@ -3039,14 +3039,16 @@ fn music_lyrics_keep_syncing_when_only_the_collapsed_lyrics_are_enabled() {
 fn music_lyrics_respect_the_switch_and_do_not_show_stale_or_unsynced_lines() {
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let mut h=H::new();
-    h.app.settings.minimal=true;h.app.settings.island_lyrics=true;
+    h.app.settings.system_hud=false;h.app.settings.minimal=true;h.app.settings.island_lyrics=true;
     h.media=crate::smtc::NowPlaying{title:"Track".into(),artist:"Artist".into(),position:7.0,duration:120.0,playing:true,..Default::default()};
     h.app.set_lyrics("Track","Artist",120.0,crate::lyrics::parse_lrc("[00:05]当前歌词"));
     for _ in 0..90 {h.frame(vec![]);}
     assert!(h.region.height()>30.0,"主动开启岛上歌词后应可在收起状态阅读");
     h.app.settings.island_lyrics=false;
     for _ in 0..90 {h.frame(vec![]);}
-    assert!(h.app.island_lyric().is_none() && h.region.height()<20.0);
+    assert!(h.app.island_lyric().is_none());
+    // The painted region includes the shadow outside the strip.
+    assert!((h.app.h.pos-crate::app::BAR_H_MIN).abs()<0.5, "{}",h.app.h.pos);
     h.app.settings.island_lyrics=true;
     h.media.title="Another track".into();h.frame(vec![]);
     assert!(h.app.island_lyric().is_none(),"换歌后不能显示上一首的歌词");
@@ -3281,10 +3283,10 @@ fn music_header_shortcut_returns_from_every_page_without_controlling_playback() 
     for playing in [true,false] {
         let mut h=H::new();h.app.settings.page_order=[5,2,0,1,3,4,6,7,8,9,10,11];
         h.media=crate::smtc::NowPlaying{source:"cloudmusic.exe".into(),title:"Track".into(),artist:"Artist".into(),playing,duration:120.0,..Default::default()};
-        h.app.set_page_visible(crate::app::PERFORMANCE_PAGE,true);
+        h.app.settings.visible_pages.fill(true);
         for page in 1..crate::app::PAGE_NAMES.len() {
             h.app.show_page(page);h.hover(H::local(300.0,60.0),0.8);h.cmds.clear();
-            h.click(H::local(if page==3 {339.0}else{367.0},18.0));
+            h.click_card_control("header-music");
             assert_eq!(h.app.page,0,"播放状态 {playing} 时应从页面 {page} 直达音乐页");
             assert!(h.app.open);assert!(!h.app.settings_open);assert_eq!(h.app.media.playing,playing);
             assert!(h.cmds.iter().all(|cmd|!matches!(cmd,crate::app::Cmd::Media(_)|crate::app::Cmd::MusicVolume(..))),"返回音乐页不能改变播放或音量");
@@ -3303,10 +3305,9 @@ fn music_header_shortcut_disappears_when_module_is_disabled() {
     h.app.set_page_visible(MUSIC_PAGE,false);h.hover(H::local(300.0,60.0),0.8);
     assert!(h.ctx.read_response(shortcut).is_none(),"关闭后应隐藏音乐快捷入口");
     assert!(!h.app.side_items().contains(&crate::side_dock::SideItem::Music));
-    h.click(H::local(367.0,18.0));
     assert_eq!(h.app.page,4);assert!(!h.app.settings_open);
     h.app.set_page_visible(MUSIC_PAGE,true);h.hover(H::local(300.0,60.0),0.8);
-    h.click(H::local(367.0,18.0));
+    h.click_card_control("header-music");
     assert_eq!(h.app.page,MUSIC_PAGE);
 }
 
@@ -3315,8 +3316,8 @@ fn music_header_shortcut_is_absent_without_music_and_keeps_settings_clickable() 
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     for media in [crate::smtc::NowPlaying::default(),crate::smtc::NowPlaying{title:"Video".into(),artist:"Channel".into(),playing:true,playback_type:crate::smtc::MediaKind::Video,..Default::default()}] {
         let mut h=H::new();h.media=media;h.app.show_page(4);h.hover(H::local(300.0,60.0),0.8);
-        h.click(H::local(367.0,18.0));assert_eq!(h.app.page,4);assert!(!h.app.settings_open);
-        h.click(H::local(394.0,18.0));assert!(h.app.settings_open);assert_eq!(h.app.settings_tab,4);
+        assert!(h.ctx.read_response(egui::Id::new(("card",true,"header-music"))).is_none());assert_eq!(h.app.page,4);assert!(!h.app.settings_open);
+        h.click_card_control("page-settings");assert!(h.app.settings_open);assert_eq!(h.app.settings_tab,crate::app::PAGE_SETTINGS_TABS[4]);
     }
 }
 
@@ -5580,12 +5581,14 @@ fn music_seek_drag_previews_and_commits_on_release(){
     for (source,lyrics) in [("",false),("",true),("cloudmusic.exe",false),("cloudmusic.exe",true),("bodian_pc.exe",false),("bodian_pc.exe",true),("kwmusic.exe",false),("kwmusic.exe",true)] {
         let mut h=H::new();h.app.show_lyrics=lyrics;
         h.media=crate::smtc::NowPlaying{source:source.into(),title:"Track".into(),artist:"Artist".into(),position:12.0,duration:120.0,..Default::default()};
-        h.hover(Pos2::new(WIN_W/2.0,12.0),1.0);
-        let (x,w,y)=if lyrics{(44.0,176.0,82.0)}else{(96.0,221.0,92.6)};
-        let press=H::local(x+w*0.1,y);h.cursor=Some(press);
+        h.app.show_page(crate::app::MUSIC_PAGE);
+        h.hover(H::local(210.,60.),1.);
+        let rect=h.ctx.read_response(egui::Id::new(("card-drag",true,"m-seek"))).unwrap().rect;
+        let (x,w,y)=(rect.left()+4.,rect.width()-8.,rect.center().y);
+        let press=egui::pos2(x+w*0.1,y);h.cursor=Some(press);
         h.frame(vec![egui::Event::PointerMoved(press)]);
         h.frame(vec![egui::Event::PointerButton{pos:press,button:egui::PointerButton::Primary,pressed:true,modifiers:Default::default()}]);
-        let to=H::local(x+w*0.75,y);h.cursor=Some(to);
+        let to=egui::pos2(x+w*0.75,y);h.cursor=Some(to);
         h.frame(vec![egui::Event::PointerMoved(to)]);
         assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="01:30")),"{source} 拖动中应显示目标时间");
         assert!(!h.cmds.iter().any(|c|matches!(c,crate::app::Cmd::Media(crate::smtc::Transport::Seek(_)))),"拖动中不应反复发送跳转");
@@ -5600,12 +5603,14 @@ fn old_and_new_qqmusic_seek_and_hold_the_target_after_release(){
     for source in ["QQMusic.exe","Tencent.QQMusic"] {
         let mut h=H::new();h.app.show_lyrics=false;
         h.media=crate::smtc::NowPlaying{source:source.into(),title:"Track".into(),artist:"Artist".into(),position:12.0,duration:120.0,playback_type:crate::smtc::MediaKind::Music,..Default::default()};
-        h.hover(Pos2::new(WIN_W/2.0,12.0),1.0);
-        let (x,w,y)=(96.0,221.0,92.6);
-        let press=H::local(x+w*0.1,y);h.cursor=Some(press);
+        h.app.show_page(crate::app::MUSIC_PAGE);
+        h.hover(H::local(210.,60.),1.);
+        let rect=h.ctx.read_response(egui::Id::new(("card-drag",true,"m-seek"))).unwrap().rect;
+        let (x,w,y)=(rect.left()+4.,rect.width()-8.,rect.center().y);
+        let press=egui::pos2(x+w*0.1,y);h.cursor=Some(press);
         h.frame(vec![egui::Event::PointerMoved(press)]);
         h.frame(vec![egui::Event::PointerButton{pos:press,button:egui::PointerButton::Primary,pressed:true,modifiers:Default::default()}]);
-        let to=H::local(x+w*0.75,y);h.cursor=Some(to);
+        let to=egui::pos2(x+w*0.75,y);h.cursor=Some(to);
         h.frame(vec![egui::Event::PointerMoved(to)]);
         assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="01:30")),"{source} 拖动中显示目标时间");
         h.frame(vec![egui::Event::PointerButton{pos:to,button:egui::PointerButton::Primary,pressed:false,modifiers:Default::default()}]);

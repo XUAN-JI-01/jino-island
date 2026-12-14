@@ -141,21 +141,10 @@ impl State {
 
 impl App {
     pub(crate) fn overview_mode(&self) -> bool {
-        if let Some(d) = &self.dabai.home.edit {
-            return d.overview;
-        }
-        self.settings
-            .dabai
-            .atmosphere
-            .overview
+        // Old layouts stay visible until the first explicit save. Editing always
+        // uses the same board as Settings, and Cancel leaves old data intact.
+        self.editing_home() || self.settings.dabai.atmosphere.overview
             .unwrap_or(self.settings.dabai.home_widgets == [8, 4, 1, 0])
-    }
-    pub(super) fn switch_home_layout(&mut self, overview: bool) {
-        self.finish_layout(false);
-        self.dabai.home.scroll = 0.;
-        self.dabai.home.leave_face(self.t);
-        self.settings.dabai.atmosphere.overview = Some(overview);
-        self.settings.save();
     }
     pub(super) fn overview(&mut self, c: &Card, env: &Env, cmds: &mut Vec<Cmd>) {
         let edit = self.editing_home();

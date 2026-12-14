@@ -32,8 +32,6 @@ pub(crate) struct State{
     disk_pending:Option<std::sync::mpsc::Receiver<(u64,u64)>>,
     resizing:Option<tile_layout::Resize>,
     moving:Option<placement::Move>,
-    preview_move:Option<placement::Move>,
-    preview_size:Option<tile_layout::Resize>,
     renaming:Option<PathBuf>,
     focus_after_reorder: Option<egui::Id>,
     draft:String,

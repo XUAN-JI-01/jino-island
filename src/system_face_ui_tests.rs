@@ -661,7 +661,11 @@ fn netease_compatibility_card_keeps_transport_and_does_not_offer_seeking() {
         h.media.position = if timing == Estimated { 6. } else { 0. };
         h.app.set_lyrics("沿着月光航行", "Jino", 0., crate::lyrics::parse_lrc(
             "[00:00]风吹过蓝色的海面\n[00:04]沿着月光航行\n[00:10]远处有一座小岛"));
+        if timing == Estimated {
+            h.app.ly.lyrics.as_mut().unwrap().recording_seconds = Some(184.);
+        }
         h.hover(H::local(250., 60.), 0.5);
+        assert_eq!(h.ctx.read_response(egui::Id::new(("m-time",true))).is_some(), timing==Estimated);
         if let Some(dir) = std::env::var_os("JINO_STATUS_SHOTS") {
             shoot_feature(&mut h, &mut raster, std::path::Path::new(&dir), shot,
                 48, Some(H::local(250., 60.)), "2026-12-14");
@@ -750,6 +754,14 @@ fn live_weather_only_127(){
         }
     };
     shoot(&mut h,&mut raster,"weather-live");
+    assert!(h.ctx.read_response(egui::Id::new(("card",true,"weather-source"))).is_none());
+    h.click_card_control("weather-details");
+    h.hover(H::local(251.,60.),0.3);
+    assert!(h.ctx.read_response(egui::Id::new(("card",true,"weather-source"))).is_some());
+    shoot(&mut h,&mut raster,"weather-expanded");
+    h.click_card_control("weather-back");
+    h.hover(H::local(251.,60.),0.3);
+    assert!(h.ctx.read_response(egui::Id::new(("card",true,"weather-details"))).is_some());
     assert!(h.ctx.read_response(egui::Id::new(("weather-tour",true))).is_none());
     assert_eq!(h.app.weather.snapshot,Some(report));
 }
@@ -899,15 +911,7 @@ fn island_122_overview_and_free_canvas(){
     assert!(h.cmds.iter().any(|cmd|matches!(cmd,crate::app::Cmd::SetVolume(48..=52))));
     h.click_card_control("home-layout");h.hover(H::local(200.,143.),0.8);
     assert!(h.app.overview_mode());
-    h.click_card_control("home-mode");h.hover(H::local(200.,143.),0.4);
-    assert!(!h.app.overview_mode());
-    let (layout,width)=h.app.home_canvas(h.app.expanded_width());
-    assert_eq!(layout.pages,1);
-    assert!(width>=h.app.expanded_width());
-    assert!(h.ctx.read_response(egui::Id::new(("card",true,"home-widget-next"))).is_none());
-    if let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS"){
-        shoot_feature(&mut h,&mut raster,std::path::Path::new(&dir),"custom122",42,None,"2026-12-14");
-    }
+    assert!(h.ctx.read_response(egui::Id::new(("card",true,"home-mode"))).is_none());
     h.click_card_control("home-layout");h.hover(H::local(200.,39.),0.6);
     assert!(h.app.overview_mode());
     assert_eq!(h.app.settings.dabai.home_tile_positions[&100],[0,130,0]);
@@ -984,42 +988,20 @@ fn market_123_edit_home_saves_only_on_command(){
     h.click_card_control(("pick-board",7usize));settle(&mut h);
     h.click_card_control("home-picker");settle(&mut h);
     assert!(h.app.settings.dabai.atmosphere.board.is_none());
-    h.click_card_control("home-mode");settle(&mut h);
-    assert!(h.app.editing_home()&&!h.app.overview_mode());
+    assert!(h.ctx.read_response(egui::Id::new(("card",true,"home-mode"))).is_none());
     shoot(&mut h,&mut raster,"editor123");
-    let grip=egui::Id::new(("card-drag",true,("home-resize",100usize)));
-    let start=h.ctx.read_response(grip).unwrap().rect.center();
-    let end=start+egui::vec2(-12.,-10.);
-    let mouse=|pos,pressed|egui::Event::PointerButton {pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()};
-    h.hover(start,0.2);h.frame(vec![mouse(start,true)]);h.hover(end,0.2);h.frame(vec![mouse(end,false)]);settle(&mut h);
-    assert!(h.app.settings.dabai.home_tile_sizes.is_empty());
-    h.click_card_control(("home-remove",8usize));settle(&mut h);
-    h.click_card_control("home-picker");settle(&mut h);
-    shoot(&mut h,&mut raster,"picker123");
-    h.click_card_control(("pick-home",crate::app::PERFORMANCE_PAGE));settle(&mut h);
     h.app.settings.save();
-    assert_eq!(crate::model::Settings::load().dabai.home_widgets,vec![8,4,1,0]);
-    h.click_card_control("home-picker");settle(&mut h);
+    assert!(crate::model::Settings::load().dabai.atmosphere.board.is_none());
     h.click_card_control("home-save");settle(&mut h);
-    assert!(!h.app.editing_home()&&!h.app.overview_mode());
-    if let Some(pending)=&mut h.preview_textures {
-        raster.update_textures(&std::mem::take(pending));
-    }
-    shoot(&mut h,&mut raster,"saved123");
     let saved=crate::model::Settings::load().dabai;
-    assert_eq!(saved.home_widgets,vec![4,1,0,crate::app::PERFORMANCE_PAGE]);
-    assert_eq!(saved.home_tile_sizes[&100],[110,85]);
-    assert_eq!(saved.atmosphere.overview,Some(false));
+    assert_eq!(saved.atmosphere.board.unwrap().len(),9);
+    assert_eq!(saved.home_widgets,vec![8,4,1,0]);
+    h.app.settings.dabai.atmosphere.overview=Some(false);
+    settle(&mut h);
     h.click_card_control("home-layout");settle(&mut h);
-    h.click_card_control(("home-remove",4usize));settle(&mut h);
-    h.click_card_control("home-align");settle(&mut h);
+    assert!(h.app.overview_mode());
     h.click_card_control("home-layout");settle(&mut h);
-    assert!(!h.app.editing_home());
-    assert_eq!(h.app.settings.dabai.home_widgets,saved.home_widgets);
-    h.click_card_control("home-layout");settle(&mut h);
-    h.click_card_control("home-mode");settle(&mut h);
-    h.click_card_control("home-save");settle(&mut h);
-    assert_eq!(crate::model::Settings::load().dabai.atmosphere.overview,Some(true));
+    assert!(!h.app.overview_mode());
 }
 
 #[test]

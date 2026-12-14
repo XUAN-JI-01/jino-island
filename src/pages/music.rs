@@ -28,7 +28,9 @@ impl App {
             self.lyric_column(c);
         }
         if !track || self.media.has_timeline() {
-            self.timeline(c, track, commands);
+            self.timeline(c, track, None, commands);
+        } else if let Some(estimate) = self.estimated_time() {
+            self.timeline(c, true, Some(estimate), commands);
         } else {
             self.transport_readout(&c.shifted(0.,12.), commands);
         }
@@ -112,11 +114,23 @@ impl App {
             );
         }
     }
-    fn timeline(&mut self, c: &Card, has: bool, commands: &mut Vec<Cmd>) {
+    fn estimated_time(&self) -> Option<(f64, f64)> {
+        self.lyric_fallback()?;
+        if self.waiting_for_lyric_line() {return None;}
+        let elapsed = self.ly.line_anchor.map_or(self.media.position, |(t, _)| t);
+        let total = if self.media.duration > 0. {
+            self.media.duration
+        } else {
+            self.ly.lyrics.as_ref()?.recording_seconds?
+        };
+        (total.is_finite() && (0.0..total).contains(&elapsed)).then_some((elapsed, total))
+    }
+
+    fn timeline(&mut self, c: &Card, has: bool, estimate: Option<(f64,f64)>, commands: &mut Vec<Cmd>) {
         let (start, _, y) = TIMELINE;
         let width = self.music_content_right(c) - start;
-        let seek = has && self.media.can_seek();
-        let length = self.media.duration;
+        let seek = has && estimate.is_none() && self.media.can_seek();
+        let length = estimate.map_or(self.media.duration, |(_, duration)| duration);
         let hit = if seek {
             c.hit_drag(start - 4., y - 7., width + 8., 14., "m-seek")
         } else {
@@ -135,7 +149,7 @@ impl App {
             } else {
                 None
             };
-        let playhead = user_value
+        let playhead = estimate.map(|(elapsed, _)| elapsed).or(user_value)
             .or_else(|| {
                 self.music_seek_ui
                     .as_ref()
@@ -167,10 +181,22 @@ impl App {
             format!("-{}", mmss(length - playhead))
         };
         c.text(right, base, &rest, font, W::Regular, color, H::Right);
+        if estimate.is_some() {
+            let label = if self.ly.line_anchor.is_some() {
+                crate::tr!("手动对齐 · 估算", "Aligned · Estimated")
+            } else {
+                crate::tr!("估算", "Estimated")
+            };
+            c.text(start + width * 0.5, base, label, 10., W::Regular, theme::GRAY, H::Center);
+            hit.clone().on_hover_text(crate::tr!(
+                "未收到完整播放时间。进度仅供参考，可点击当前歌词校准。",
+                "No live timeline. Click the current lyric to align this estimate."
+            ));
+        }
         let glass = self.glassy();
         let gpu = c.live && self.glass_controls_ready();
         #[cfg(all(windows, feature = "sdk-material"))]
-        if has && length > 0. {
+        if has && length > 0. && estimate.is_none() {
             if gpu {
                 c.material_control(
                     &hit,
@@ -250,21 +276,21 @@ impl App {
         let np = &self.media;
         let compatibility = self.lyric_fallback().is_some() || np.published.is_some_and(|p| p.window_controls);
         if compatibility {
-            let hint = if self.show_lyrics && self.ly.lyrics.as_ref().is_some_and(|l| l.synced) {
-                if self.waiting_for_lyric_line() {
-                    crate::tr!("滚动歌词，点当前句对齐", "Scroll and click the current line")
-                } else if self.ly.line_anchor.is_some() {
-                    crate::tr!("已手动对齐 · 点歌词可重新对齐", "Aligned · Click a line to adjust")
-                } else {
-                    crate::tr!("进度估算中 · 点歌词可对齐", "Estimated · Click a line to align")
-                }
+            let synced = self.show_lyrics && self.ly.lyrics.as_ref().is_some_and(|l| l.synced);
+            let hint = if self.waiting_for_lyric_line() && synced {
+                crate::tr!("未收到播放位置 · 点当前歌词对齐", "Position unavailable · Click a lyric to align")
+            } else if !self.waiting_for_lyric_line() && synced {
+                crate::tr!("未收到总时长 · 点歌词可校准", "Duration unavailable · Click a lyric to align")
             } else {
-                crate::tr!("在网易云系统设置中开启 SMTC", "Enable SMTC in CloudMusic settings")
+                crate::tr!("未收到完整播放时间", "Waiting for playback time")
             };
-            let width=332.;
-            c.text(44., 95., &c.fit(hint, 10.5, W::Regular, width), 10.5, W::Regular, theme::GRAY, H::Left);
-            if c.hit(44., 80., width, 22., "current-music-player")
-                .on_hover_text(crate::tr!("打开网易云音乐", "Open CloudMusic"))
+            let start = TIMELINE.0;
+            let width = self.music_content_right(c) - start;
+            c.fill(start, TIMELINE.2 - 12. - 1.75, width, 3.5, 1.75, theme::TRACK);
+            c.text(start + width * 0.5, 103., &c.fit(hint, 10.5, W::Regular, width), 10.5, W::Regular, theme::GRAY, H::Center);
+            if c.hit(start, 78., width, 29., "current-music-player")
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(crate::tr!("打开网易云音乐，查看播放器进度", "Open CloudMusic to check playback"))
                 .clicked()
             {
                 commands.push(Cmd::OpenMusicPlayer(np.source.clone()));

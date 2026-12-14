@@ -14,6 +14,7 @@ struct Anchor {
     id: Option<u64>,
     at: Instant,
     position: Option<f64>,
+    unverified: Option<f64>,
     duration: f64,
     playing: bool,
     rate: f64,
@@ -36,6 +37,8 @@ impl Continuity {
         }
         let mut position = None;
         let mut duration = media.duration;
+        let unverified = (!media.has_timeline() && media.sampled_at.is_none()
+            && media.position > 0. && media.position < duration).then_some(media.position);
         if media.has_timeline() {
             let elapsed = if media.playing {
                 now.saturating_duration_since(media.sampled_at.unwrap())
@@ -58,7 +61,9 @@ impl Continuity {
                     media.artist.clone_from(&old.artist);
                 }
                 media.song_id = media.song_id.or(old.id);
-                duration = old.duration;
+                if duration <= 0. {
+                    duration = old.duration;
+                }
                 if media.playback_rate() <= 0. {
                     rate = old.rate;
                 }
@@ -67,10 +72,14 @@ impl Continuity {
                 } else {
                     0.
                 };
-                position = old
-                    .position
-                    .map(|p| p + elapsed)
-                    .filter(|p| duration <= 0. || *p < duration);
+                // Two changing samples from the same recording can anchor the
+                // read-only estimate even when Windows gives no update time.
+                if old.duration <= 0. || (duration - old.duration).abs() <= 1. {
+                    position = unverified.filter(|&new| {
+                        old.unverified.is_some_and(|last| last != new)
+                    }).or_else(|| old.position.map(|p| p + elapsed))
+                        .filter(|p| duration <= 0. || *p < duration);
+                }
             } else if old.playing
                 && media.playing
                 && old.title != media.title
@@ -91,6 +100,8 @@ impl Continuity {
             }
         }
         if position.is_none() && !media.has_timeline() {
+            media.position = 0.;
+            media.duration = duration;
             if let Some(flags) = &mut media.published {
                 flags.lyric_fallback = Some(LyricFallback::AwaitingLine);
             }
@@ -102,6 +113,7 @@ impl Continuity {
             playing: media.playing,
             at: now,
             position,
+            unverified,
             duration,
             rate,
         });
@@ -244,6 +256,26 @@ mod tests {
         state.update(&mut m, later);
         assert!(m.can_seek() && m.published.unwrap().lyric_fallback.is_none());
         assert_eq!(m.position, 9.);
+    }
+    #[test]
+    fn netease_partial_clock_requires_movement_and_does_not_enable_seeking() {
+        let mut state = Continuity::default();
+        let now = Instant::now();
+        for (sec, raw, span, expected) in [
+            (0, 42., 190., 0.),
+            (1, 42., 190., 0.),
+            (2, 43., 190., 43.),
+            (3, 0., 0., 44.),
+            (4, 0., 240., 0.),
+        ] {
+            let mut m = song("Song", true);
+            m.position = raw;
+            m.duration = span;
+            state.update(&mut m, now + Duration::from_secs(sec));
+            assert_eq!(m.position, expected);
+            assert_eq!(m.duration, if sec == 4 { 240. } else { 190. });
+            assert!(!m.has_timeline() && !m.can_seek());
+        }
     }
     #[test]
     fn only_observed_transitions_start_a_new_lyric_clock() {

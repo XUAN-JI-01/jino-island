@@ -1,14 +1,14 @@
 # Jino的小岛
 
-**Windows 10 / 11 x64 · V1.2.3 各有其位 · XUAN-JI**
+**Windows 10 / 11 x64 · V1.2.4 跟上这一句 · XUAN-JI**
 
 Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。专注时，把它收成一条进度条。想调音量、看日历或打开常用应用，把鼠标移到那双点阵眼睛上就好。
 
-[下载安装包](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.3/Jino-Island-v1.2.3-windows-x64-Setup.exe)　[便携版 ZIP](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.3/Jino-Island-v1.2.3-windows-x64.zip)　[让 AI 帮我安装](docs/AI-INSTALL.md)　[本版更新](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.2.3)
+[下载安装包](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.4/Jino-Island-v1.2.4-windows-x64-Setup.exe)　[便携版 ZIP](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.4/Jino-Island-v1.2.4-windows-x64.zip)　[让 AI 帮我安装](docs/AI-INSTALL.md)　[本版更新](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.2.4)
 
 <p align="center"><img src="docs/images/v1.2.3/home.png" width="670" alt="黑色经典胶囊展开后的首页，包含音量、亮度、日历、设备与性能"></p>
 
-新安装默认使用黑色经典胶囊，展开即见「信息概览」。已升级的用户可在「设置 → 主页」切换布局，保留原来的组件位置与大小。
+新安装默认使用黑色经典胶囊，展开即见「信息概览」。在「设置 → 主页」里可以添加、移动和缩放组件，保存后应用。
 
 ## 文件放进中转站，文字留在剪贴板
 
@@ -30,7 +30,7 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 
 ## 把首页排成自己喜欢的样子
 
-在「设置 → 主页 → 信息概览」点「添加组件」，从[组件库](docs/images/v1.2.3/layout.png)里挑选天气、音乐、日历等内容，拖动排列，选中后调整大小。点「保存」应用布局，或点「取消」保留原样。也可以切到「自由排列」，继续使用已有的位置和尺寸。
+在「设置 → 主页」点「添加组件」，从[组件库](docs/images/v1.2.4/layout.png)里挑选天气、音乐、日历等内容，拖动排列，选中后调整大小。点「保存」应用布局，或点「取消」保留原样。旧版自定义布局会保留到首次保存新版布局。
 
 <p align="center"><img src="docs/images/v1.2.3/focus.png" width="48%" alt="专注计时与胶囊进度圈"> <img src="docs/images/v1.2.3/festival.png" width="48%" alt="瑞羊迎春皮肤下的专注卡片"></p>
 
@@ -48,11 +48,11 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 
 ## 听一首歌，看看窗外
 
-<p align="center"><img src="docs/images/v1.2.3/music.png" width="48%" alt="音乐封面、同步歌词和播放控制"> <img src="docs/images/v1.2.3/weather.png" width="48%" alt="小雨实况和五日预报示例"></p>
+<p align="center"><img src="docs/images/v1.2.4/music.png" width="48%" alt="音乐封面、同步歌词和播放控制"> <img src="docs/images/v1.2.4/weather.png" width="48%" alt="小雨实况和五日预报示例"></p>
 
-**音乐**　歌词长句在固定宽度内滚动，点歌词或律动条进入音乐卡片。网易云音乐缺少系统媒体会话时会尝试备用识别，进度不准可点当前句校准。内置字体补充彝、藏、泰、日、韩等文字的缺字。
+**音乐**　歌词长句在固定宽度内滚动，点歌词或律动条进入音乐卡片。网易云音乐的时间信息不完整时，小岛会尝试读取播放控件。[标有「估算」的进度条](docs/images/v1.2.4/estimate.png)仅供参考，点当前歌词可校准。内置字体补充彝、藏、泰、日、韩等文字的缺字。
 
-**天气**　展开先看实况和未来五天，点「预报详情」查看分时和七日预报。天气图标来自 [Meteocons](https://github.com/basmilius/weather-icons)。和风天气支持预警提醒。可在天气设置里点「配置教程」查看十步图解。测试连接并选好城市后即可开启。组合模式用 Open-Meteo 获取常规天气，和风提供城市查询和预警。用量以和风控制台为准。
+**天气**　展开先看实况和未来五天，点击五日预报区域查看[分时和七日预报](docs/images/v1.2.4/forecast.png)。天气图标来自 [Meteocons](https://github.com/basmilius/weather-icons)。和风天气支持预警提醒。可在天气设置里点「配置教程」查看十步图解。测试连接并选好城市后即可开启。组合模式用 Open-Meteo 获取常规天气，和风提供城市查询和预警。用量以和风控制台为准。
 
 <p align="center"><img src="docs/images/v1.2.0/alert.png" width="360" alt="高温橙色预警示例"></p>
 

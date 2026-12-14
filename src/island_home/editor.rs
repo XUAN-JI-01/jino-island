@@ -1,6 +1,5 @@
 //! Editing uses a layout-only draft. Saving unrelated settings cannot commit it.
 use super::*;
-use dashboard::{widget_tab, WIDGETS};
 use std::collections::BTreeMap;
 type Sizes = BTreeMap<usize, [u16; 2]>;
 type Positions = BTreeMap<usize, [u16; 3]>;
@@ -8,7 +7,6 @@ pub(super) struct Draft {
     pub(super) widgets: Vec<usize>,
     pub(super) sizes: Sizes,
     pub(super) positions: Positions,
-    pub(super) overview: bool,
     pub(super) picker: bool,
     scroll: f32,
 }
@@ -39,7 +37,6 @@ impl App {
             .map_or(&self.settings.dabai.home_tile_positions, |d| &d.positions)
     }
     pub(super) fn start_layout(&mut self) {
-        let overview = self.overview_mode();
         let prefs = &self.settings.dabai;
         let h = &mut self.dabai.home;
         h.moving = None;
@@ -48,7 +45,6 @@ impl App {
             widgets: prefs.home_widgets.clone(),
             sizes: prefs.home_tile_sizes.clone(),
             positions: prefs.home_tile_positions.clone(),
-            overview,
             picker: false,
             scroll: h.scroll,
         });
@@ -65,11 +61,8 @@ impl App {
         h.leave_face(self.t);
         if save {
             let prefs = &mut self.settings.dabai;
-            prefs.home_widgets = d.widgets;
-            prefs.home_tile_sizes = d.sizes;
-            prefs.home_tile_positions = d.positions;
-            prefs.atmosphere.overview = Some(d.overview);
-            if d.overview && board.pending.is_some() {
+            prefs.atmosphere.overview = Some(true);
+            if board.pending.is_some() {
                 prefs.atmosphere.board = board.pending;
             }
             h.scroll = 0.;
@@ -110,87 +103,17 @@ impl App {
     }
     pub(super) fn edit_panel(&mut self, c: &Card) {
         let d = self.dabai.home.edit.as_ref().unwrap();
-        let overview = d.overview;
         let picker = d.picker;
-        let mut toggle = None;
-        if picker && overview {
+        if picker {
             self.board_picker(c);
-        } else if picker {
-            let w = (self.expanded_width() - 40.).min(430.);
-            let l = 209.5 - w * 0.5;
-            let width = (w - 15.) / 4.;
-            for (i, &id) in WIDGETS.iter().enumerate() {
-                let tab = widget_tab(id);
-                let active = d.widgets.contains(&id);
-                let available = self.widget_enabled(id);
-                let title = self.tab_name(&tab);
-                let x = l + (i % 4) as f32 * (width + 5.);
-                let y = 35. + (i / 4) as f32 * 29.;
-                let ink = if available {
-                    self.tab_color(&tab)
-                } else {
-                    theme::GRAY
-                };
-                let r = c.hit(x, y, width, 25., ("pick-home", id));
-                let hover = r.hovered();
-                let alpha = if active {
-                    0.20
-                } else if hover {
-                    0.16
-                } else {
-                    0.065
-                };
-                c.fill(x, y, width, 25., 8., crate::paint::alpha(ink, alpha));
-                crate::desk_ui::icon(c, self.tab_icon(&tab), x + 6., y + 6., 13., ink);
-                c.centered_text(
-                    x + 23.,
-                    y + 12.5,
-                    &c.fit(title, 11., W::Semibold, (width - 42.).max(12.)),
-                    11.,
-                    W::Semibold,
-                    if available { theme::WHITE } else { theme::GRAY },
-                    H::Left,
-                );
-                let (a, b) = (x + width - 11., y + 12.5);
-                if active {
-                    c.seg((a - 3.5, b), (a - 1., b + 2.5), 1.7, ink);
-                    c.seg((a - 1., b + 2.5), (a + 4., b - 3.), 1.7, ink);
-                } else if available {
-                    c.seg((a - 3., b), (a + 3., b), 1.3, theme::GRAY);
-                    c.seg((a, b - 3.), (a, b + 3.), 1.3, theme::GRAY);
-                }
-                if available || active {
-                    if r.on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text(title)
-                        .clicked()
-                    {
-                        toggle = Some(id);
-                    }
-                } else {
-                    r.on_hover_text(crate::tr!(
-                        "请先在设置中开启此功能",
-                        "Enable this module in Settings first"
-                    ));
-                }
-            }
         }
-        if let Some(id) = toggle {
-            self.toggle_widget(id);
-        }
-        let y = if overview { 185. } else { 173. };
+        let y = 185.;
         let mut commands = vec![("home-layout", crate::tr!("取消", "Cancel"), 55.)];
         if picker {
             commands.push(("home-picker", crate::tr!("返回布局", "Layout"), 94.));
-        } else if overview {
+        } else {
             commands.push(("home-picker", crate::tr!("＋ 组件", "＋ Add"), 69.));
             commands.push(("board-undo", crate::tr!("撤销", "Undo"), 54.));
-            commands.push(("home-mode", crate::tr!("自由排列", "Widgets"), 84.));
-        } else {
-            commands.extend([
-                ("home-picker", crate::tr!("＋ 组件", "＋ Add"), 70.),
-                ("home-align", crate::tr!("对齐", "Align"), 55.),
-                ("home-mode", crate::tr!("概览", "Overview"), 68.),
-            ]);
         }
         commands.push(("home-save", crate::tr!("保存", "Save"), 62.));
         let total = commands.iter().map(|t| t.2).sum::<f32>() + (commands.len() - 1) as f32 * 7.;
@@ -242,7 +165,6 @@ impl App {
                     "home-layout" => self.finish_layout(false),
                     "home-save" => self.finish_layout(true),
                     "home-picker" => self.dabai.home.edit.as_mut().unwrap().picker = !picker,
-                    "home-mode" => self.dabai.home.edit.as_mut().unwrap().overview = !overview,
                     "board-undo" => {
                         let e = &mut self.dabai.home.board;
                         if let Some(last) = e.undo.pop() {
@@ -251,10 +173,7 @@ impl App {
                             e.error = false;
                         }
                     }
-                    _ => {
-                        self.dabai.home.edit.as_mut().unwrap().positions.clear();
-                        self.dabai.home.scroll = 0.;
-                    }
+                    _ => {}
                 }
                 break;
             }

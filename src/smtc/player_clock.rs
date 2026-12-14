@@ -81,7 +81,15 @@ impl Reader {
                     Err(TryRecvError::Empty) => {}
                     _ => {
                         self.pending = None;
-                        self.next = Some(now + Duration::from_secs(4));
+                        let retry = if self
+                            .last
+                            .is_some_and(|v| now.saturating_duration_since(v.at) < FRESH)
+                        {
+                            Duration::from_millis(950)
+                        } else {
+                            Duration::from_secs(4)
+                        };
+                        self.next = Some(now + retry);
                     }
                 }
             }
@@ -175,6 +183,120 @@ fn pair(a: &str, b: &str) -> Option<(f64, f64)> {
     (total > 0. && total <= 86400. && elapsed <= total).then_some((elapsed, total))
 }
 
+fn progress_label(text: &str) -> Option<(f64, f64)> {
+    if text.len() > 160 || text.contains('%') {
+        return None;
+    }
+    let normalized = text.trim().replace('：', ":").replace('／', "/");
+    let (left, right) = normalized.split_once('/')?;
+    let left = [
+        "播放进度",
+        "播放时间",
+        "已播放",
+        "进度",
+        "Playback progress",
+        "Elapsed",
+        "Progress",
+    ]
+    .into_iter()
+    .find_map(|prefix| left.trim().strip_prefix(prefix))
+    .map_or(left, |v| v.trim().trim_start_matches(':'))
+    .trim();
+    let right = right
+        .trim()
+        .strip_prefix("总时长")
+        .unwrap_or(right.trim())
+        .trim()
+        .trim_start_matches(':')
+        .trim();
+    pair(left, right)
+}
+
+// Win32, Chromium and accessible skins expose the play clock on different
+// properties. Only query the matched player's progress controls and siblings.
+unsafe fn cloud_time(bar: &IUIAutomationElement) -> Option<(f64, f64)> {
+    if let Ok(help) = bar.CurrentHelpText() {
+        if let Some(pair) = progress_label(&help.to_string()) {
+            return Some(pair);
+        }
+    }
+    let value = bar
+        .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+        .ok()?;
+    progress_label(&value.CurrentValue().ok()?.to_string())
+}
+
+// Some skins draw the scrubber themselves and expose only a text clock.
+// Stay inside the verified previous/play/next group (or its immediate panel).
+// Never interpret a pair of durations from arbitrary playlist rows as a clock.
+unsafe fn transport_text(
+    ui: &IUIAutomation,
+    root: &IUIAutomationElement,
+    walker: &IUIAutomationTreeWalker,
+    start: Instant,
+) -> Option<(f64, f64)> {
+    let name = |v: &str| {
+        ui.CreatePropertyCondition(UIA_NamePropertyId, &VARIANT::from(v))
+            .ok()
+    };
+    let prev_name = ui
+        .CreateOrCondition(&name("上一首")?, &name("上一曲")?)
+        .ok()?;
+    let items = root.FindAll(TreeScope_Descendants, &prev_name).ok()?;
+    if items.Length().ok()? != 1 {
+        return None;
+    }
+    let prev = items.GetElement(0).ok()?;
+    let play = walker.GetNextSiblingElement(&prev).ok()?;
+    let next = walker.GetNextSiblingElement(&play).ok()?;
+    if !matches!(
+        play.CurrentName().ok()?.to_string().trim(),
+        "播放" | "暂停" | "Play" | "Pause"
+    ) || !matches!(
+        next.CurrentName().ok()?.to_string().trim(),
+        "下一首" | "下一曲" | "Next track"
+    ) {
+        return None;
+    }
+    let filter = ui
+        .CreatePropertyCondition(
+            UIA_ControlTypePropertyId,
+            &VARIANT::from(UIA_TextControlTypeId.0),
+        )
+        .ok()?;
+    let mut panel = walker.GetParentElement(&prev).ok()?;
+    for _ in 0..2 {
+        if start.elapsed() > Duration::from_millis(750)
+            || ui.CompareElements(&panel, root).ok()?.as_bool()
+        {
+            return None;
+        }
+        let labels = panel.FindAll(TreeScope_Descendants, &filter).ok()?;
+        let count = labels.Length().ok()?;
+        if count > 16 {
+            return None;
+        }
+        let mut found = None;
+        for i in 0..count {
+            if start.elapsed() > Duration::from_millis(850) {
+                return None;
+            }
+            let text = labels.GetElement(i).ok()?.CurrentName().ok()?.to_string();
+            if let Some(v) = progress_label(&text) {
+                if found.is_some_and(|old| old != v) {
+                    return None;
+                }
+                found = Some(v);
+            }
+        }
+        if found.is_some() {
+            return found;
+        }
+        panel = walker.GetParentElement(&panel).ok()?;
+    }
+    None
+}
+
 fn window_time(source: &str, title: &str, artist: &str) -> Option<Reading> {
     let hwnd = public_players::player_window(source)?;
     let matches = || {
@@ -184,14 +306,15 @@ fn window_time(source: &str, title: &str, artist: &str) -> Option<Reading> {
             return false;
         }
         let name = String::from_utf16_lossy(&text[..len as usize]);
-        public_players::song_caption(public_players::canonical(source).unwrap_or(source), &name).is_some_and(|caption| {
-            caption == title
-                || crate::lyrics::split_title_artist(&caption).is_some_and(|(track, credit)| {
-                    track == title
-                        && (artist.is_empty()
-                            || crate::lyrics::same_song(title, artist, &track, &credit))
-                })
-        })
+        public_players::song_caption(public_players::canonical(source).unwrap_or(source), &name)
+            .is_some_and(|caption| {
+                caption == title
+                    || crate::lyrics::split_title_artist(&caption).is_some_and(|(track, credit)| {
+                        track == title
+                            && (artist.is_empty()
+                                || crate::lyrics::same_song(title, artist, &track, &credit))
+                    })
+            })
     };
     if !matches() {
         return None;
@@ -225,23 +348,34 @@ fn window_time(source: &str, title: &str, artist: &str) -> Option<Reading> {
                 continue;
             };
             let label = bar.CurrentName().unwrap_or_default().to_string();
-            let found = label
-                .split_once('/')
-                .and_then(|(a, b)| pair(a, b))
+            let cloud = public_players::netease(source);
+            if cloud && (label.contains("音量") || label.to_ascii_lowercase().contains("volume"))
+            {
+                continue;
+            }
+            let found = progress_label(&label)
                 .or_else(|| {
-                    let left = walker
-                        .GetPreviousSiblingElement(&bar)
-                        .ok()?
-                        .CurrentName()
-                        .ok()?
-                        .to_string();
-                    let right = walker
-                        .GetNextSiblingElement(&bar)
-                        .ok()?
-                        .CurrentName()
-                        .ok()?
-                        .to_string();
-                    pair(&left, &right)
+                    let label = |e: windows::core::Result<IUIAutomationElement>| {
+                        e.ok()?.CurrentName().ok().map(|v| v.to_string())
+                    };
+                    let left = label(walker.GetPreviousSiblingElement(&bar)).unwrap_or_default();
+                    let right = label(walker.GetNextSiblingElement(&bar)).unwrap_or_default();
+                    pair(&left, &right).or_else(|| {
+                        if !cloud {
+                            return None;
+                        }
+                        match (progress_label(&left), progress_label(&right)) {
+                            (Some(a), Some(b)) if a != b => None,
+                            (a, b) => a.or(b),
+                        }
+                    })
+                })
+                .or_else(|| {
+                    if cloud && start.elapsed() < Duration::from_millis(650) {
+                        cloud_time(&bar)
+                    } else {
+                        None
+                    }
                 });
             if let Some(value) = found {
                 if result.is_some_and(|old| old != value) {
@@ -250,7 +384,13 @@ fn window_time(source: &str, title: &str, artist: &str) -> Option<Reading> {
                 result = Some(value);
             }
         }
-        result?
+        result.or_else(|| {
+            if public_players::netease(source) && start.elapsed() < Duration::from_millis(450) {
+                transport_text(&ui, &root, &walker, start)
+            } else {
+                None
+            }
+        })?
     };
     if !matches() || start.elapsed() > Duration::from_secs(1) {
         return None;
@@ -266,6 +406,28 @@ fn window_time(source: &str, title: &str, artist: &str) -> Option<Reading> {
 mod tests {
     use super::*;
     use crate::smtc::Published;
+
+    #[test]
+    fn netease_accessible_time_fields() {
+        for label in [
+            "01:18 / 3:12",
+            "播放进度：01：18／03：12",
+            "已播放 1:18 / 总时长 3:12",
+            "Progress: 0:01:18 / 0:03:12",
+        ] {
+            assert_eq!(progress_label(label), Some((78., 192.)), "{label}");
+        }
+        for label in [
+            "音量 01:18/03:12",
+            "45% / 100%",
+            "01:18 / 00:35",
+            "07:19",
+            "0:12 / 0:34 / 01:20",
+            "曲目 01:18 / 03:12",
+        ] {
+            assert_eq!(progress_label(label), None, "{label}");
+        }
+    }
 
     #[test]
     fn real_clock_and_audio_are_independent_and_pause_has_priority() {

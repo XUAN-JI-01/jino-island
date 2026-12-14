@@ -200,7 +200,7 @@ impl Shell {
                             "The player did not accept the seek request. Try it in the player."
                         )
                     } else {
-                        daozai::tr!("请在网易云音乐的系统设置中开启 SMTC", "Enable SMTC in CloudMusic system settings")
+                        daozai::tr!("网易云音乐未响应，请打开播放器后重试", "CloudMusic did not respond. Open the player and try again.")
                     },
                     wait,
                 ))
