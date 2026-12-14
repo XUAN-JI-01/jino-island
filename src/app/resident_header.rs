@@ -38,10 +38,13 @@ impl App {
             center+offset-width*0.5
         });
         let x=lerp(origin,lane.clock,m);
+        let focus_title=matches!(self.page,FOCUS_PAGE|SHELF_PAGE) && self.subpage.is_none() && self.desk.view==crate::capsule_desk::View::Original;
+        let title_t=card.ui.ctx().animate_bool_with_time(egui::Id::new("focus-heading"),focus_title,0.10);
+        let clock_card=card.faded(1.-m*title_t);
         if power{
             let old=center+layout.x[bar::BATTERY].unwrap_or_default();
             let dest=lane.start+8.5*lane.size;
-            paint::battery(&card.faded(lerp(layout.clearance(bar::BATTERY),1.,m)), lerp(old,dest,m),lerp(15.,18.6,m),
+            paint::battery(&clock_card.faded(lerp(layout.clearance(bar::BATTERY),1.,m)), lerp(old,dest,m),lerp(15.,18.6,m),
                 env.battery,env.charging,lerp(1.,0.8*lane.size,m));
         }
         let resident_alpha=clearance*(1.-smoothstep(0.25,0.6,m));
@@ -49,9 +52,9 @@ impl App {
         if self.settings.show_clock&&resident_alpha>0. {
             paint::resident_clock(&card.faded(resident_alpha),x,lerp(paint::RESIDENT_CENTER_Y,17.,m),&clock);
         }
-        if head_alpha>0.{paint::clock(&card.faded(head_alpha),x,lerp(20.5,22.5,m),&clock,size::CLOCK*lane.size);}
+        if head_alpha>0.{paint::clock(&clock_card.faded(head_alpha),x,lerp(20.5,22.5,m),&clock,size::CLOCK*lane.size);}
         if reveal>0. {
-            card.faded(reveal).text(lane.date+10.*(1.-reveal),22.5,&env.date,size::DATE*lane.size,W::Regular,Color32::from_rgb(210,210,214),H::Left);
+            clock_card.faded(reveal).text(lane.date+10.*(1.-reveal),22.5,&env.date,size::DATE*lane.size,W::Regular,Color32::from_rgb(210,210,214),H::Left);
         }
         if self.open && p>0.98 && reveal>0.95 && !self.is_editing() && !self.drag_hot {
             if let Some(screen)=env.screen {self.draw_position_handle(&card,center,&lane,screen);}

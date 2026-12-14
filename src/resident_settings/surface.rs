@@ -10,9 +10,18 @@ impl Surface {
         let (stage, _) = ui.allocate_exact_size(egui::vec2(strip, 100.), egui::Sense::hover());
         let view = stage.intersect(ui.clip_rect());
         let painter = ui.painter_at(stage);
-        painter.rect_filled(stage, 10., Color32::from_rgb(19, 25, 36));
+        let festive = app.new_year();
+        let dark = ui.visuals().dark_mode;
+        let back = if festive {
+            Color32::from_rgb(59, 10, 23)
+        } else if dark {
+            Color32::from_rgb(19, 25, 36)
+        } else {
+            Color32::from_rgb(224, 231, 240)
+        };
+        painter.rect_filled(stage, 10., back);
         let glass = app.effective_skin();
-        if glass == crate::model::Skin::Liquid {
+        if !festive && glass == crate::model::Skin::Liquid {
             let mut mesh = egui::Mesh::default();
             let canvas = stage.shrink2(egui::vec2(12., 2.));
             let colors = [
@@ -35,7 +44,8 @@ impl Surface {
             painter.add(egui::Shape::mesh(mesh));
         }
         let pill = app.settings.island_shape == crate::model::IslandShape::Pill;
-        let scale = ((strip - 28.) / width).min(1.);
+        let room = if festive { 72. } else { 0. };
+        let scale = ((strip - 28.) / (width + room)).min(1.);
         let body = Rect::from_min_size(
             egui::pos2(
                 stage.center().x - width * scale / 2.,
@@ -43,7 +53,9 @@ impl Surface {
             ),
             egui::vec2(width, 30.) * scale,
         );
-        if pill {
+        if festive {
+            app.preview_festival(&painter, body.expand2(egui::vec2(room * scale * 0.5, 0.)));
+        } else if pill {
             painter.rect_filled(body, 15. * scale, app.preview_fill());
         } else {
             crate::shape::fill(
@@ -56,7 +68,7 @@ impl Surface {
                 1. / ui.ctx().pixels_per_point(),
             );
         }
-        if glass == crate::model::Skin::Liquid || glass.is_glass() {
+        if !festive && (glass == crate::model::Skin::Liquid || glass.is_glass()) {
             let outline = egui::Stroke::new(1., Color32::from_white_alpha(60));
             match pill {
                 true => {

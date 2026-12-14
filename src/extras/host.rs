@@ -207,11 +207,7 @@ impl App {
         });
     }
     fn settings_body(&mut self, ui: &mut Ui, autostart: bool) {
-        let tab = if self.settings_tab == 5 {
-            4
-        } else {
-            self.settings_tab
-        };
+        let tab = self.settings_tab;
         let scroll = egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .id_salt(("settings-scroll", tab));
@@ -223,6 +219,8 @@ impl App {
                 2 => self.focus_preferences(ui),
                 3 => self.health_preferences(ui),
                 4 => self.task_preferences(ui),
+                5 => self.shelf_preferences(ui),
+                super::SETTINGS_TAB_CLIPBOARD => self.clipboard_preferences(ui),
                 6 | 7 => self.messaging_preferences(ui),
                 8 => self.calendar_preferences(ui),
                 11 => {
@@ -283,8 +281,7 @@ impl App {
                 SETTINGS_TAB_PRIVACY => self.privacy_indicator_settings(ui),
                 _ => self.about_settings(ui),
             }
-            let associated = if tab == 4 { 5 } else { tab };
-            if let Some(module) = settings_tab_module(associated).filter(|&p| p != MAIL_PAGE) {
+            if let Some(module) = settings_tab_module(tab).filter(|&p| p != MAIL_PAGE) {
                 self.settings_sidebar_preference(ui, module);
             }
         });

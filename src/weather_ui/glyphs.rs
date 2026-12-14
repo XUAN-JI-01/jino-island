@@ -226,6 +226,7 @@ pub(crate) fn icon(c: &Card, x: f32, y: f32, size: f32, kind: Kind) {
     icon_at(c, x, y, size, kind, None)
 }
 pub(crate) fn icon_at(c: &Card, x: f32, y: f32, size: f32, kind: Kind, clock: Option<f32>) {
+    if size>=11. && meteo(c,x,y,size,kind,clock){return;}
     let r = size * 0.5;
     let t = clock.unwrap_or(0.);
     let detail = size >= 22.;
@@ -319,4 +320,35 @@ pub(super) fn location_glyph(c: &Card, x: f32, y: f32, ink: Color32, hole: Color
     c.poly(&[(x, y + 4.3), (x - 3., y - 0.45), (x + 3., y - 0.45)], ink);
     c.circle(x, y - 1.6, 3.4, ink);
     c.circle(x, y - 1.6, 1.3, hole);
+}
+
+// Meteocons by Bas Milius, MIT. Keep the original vector painter as the
+// fallback and for the very smallest resident symbols.
+fn meteo(c:&Card,x:f32,y:f32,size:f32,kind:Kind,clock:Option<f32>)->bool{
+    let (name,b):(&str,&[u8])=match kind {
+        Kind::Sun=>("clear-day",include_bytes!("../../assets/weather/meteocons/clear-day.png")),
+        Kind::Moon=>("clear-night",include_bytes!("../../assets/weather/meteocons/clear-night.png")),
+        Kind::Partly=>("partly-cloudy-day",include_bytes!("../../assets/weather/meteocons/partly-cloudy-day.png")),
+        Kind::PartlyNight=>("partly-cloudy-night",include_bytes!("../../assets/weather/meteocons/partly-cloudy-night.png")),
+        Kind::Cloud=>("overcast",include_bytes!("../../assets/weather/meteocons/overcast.png")),
+        Kind::Fog=>("fog",include_bytes!("../../assets/weather/meteocons/fog.png")),
+        Kind::Drizzle=>("drizzle",include_bytes!("../../assets/weather/meteocons/drizzle.png")),
+        Kind::Rain=>("rain",include_bytes!("../../assets/weather/meteocons/rain.png")),
+        Kind::Shower=>("rain",include_bytes!("../../assets/weather/meteocons/rain.png")),
+        Kind::Snow=>("snow",include_bytes!("../../assets/weather/meteocons/snow.png")),
+        Kind::Thunder=>("thunderstorms-rain",include_bytes!("../../assets/weather/meteocons/thunderstorms-rain.png")),
+    };
+    let key=egui::Id::new(("meteocons",name));
+    let ctx=c.ui.ctx();
+    let tex=ctx.data(|d|d.get_temp::<egui::TextureHandle>(key)).or_else(||{
+        let im=image::load_from_memory(b).ok()?.to_rgba8();
+        let image=egui::ColorImage::from_rgba_unmultiplied([im.width()as usize,im.height()as usize],im.as_raw());
+        let tex=ctx.load_texture(name,image,egui::TextureOptions::LINEAR);
+        ctx.data_mut(|d|d.insert_temp(key,tex.clone()));
+        Some(tex)
+    });
+    let Some(tex)=tex else{return false};
+    let y=y+clock.unwrap_or(0.).sin()*size*0.018;
+    c.painter.image(tex.id(),c.rect(x-size*0.5,y-size*0.5,size,size),egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.,1.)),Color32::WHITE);
+    true
 }

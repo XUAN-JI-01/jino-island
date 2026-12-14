@@ -2,7 +2,7 @@ use super::*;
 
 impl App {
     pub(crate) fn shows_hold_open(&self)->bool {
-        self.hold_open || (self.page==SHELF_PAGE && self.task_dialog.is_none() && self.calendar.draft.is_none())
+        self.hold_open || self.desk.view==crate::capsule_desk::View::Clipboard || (self.page==SHELF_PAGE && self.task_dialog.is_none() && self.calendar.draft.is_none())
     }
     pub(crate) fn header_music_shift(&self)->f32 {
         self.media.is_music().then(||smoothstep(0.,0.65,self.hold_slot)*28.).unwrap_or_default()
@@ -10,7 +10,7 @@ impl App {
     pub(super) fn draw_hold_open(&mut self,c:&Card) {
         // The shelf and clipboard share the same action row. Other pinned pages keep
         // their global unpin control beside Settings.
-        let positioned = if self.page == SHELF_PAGE && self.subpage != Some(SHELF_PAGE) {
+        let positioned = if self.desk.view==crate::capsule_desk::View::Clipboard || self.page == SHELF_PAGE && self.subpage != Some(SHELF_PAGE) {
             c.shifted(16., crate::desk_ui::HEADER + 1.)
         } else { c.clone() };
         let c = &positioned;
@@ -52,6 +52,11 @@ impl App {
             View::Messages=>self.draw_messages(root,commands),
             View::Home=>self.draw_home(root,env,commands),
             View::Controls=>self.draw_controls(root,env,commands),
+            View::Clipboard=>{
+                let page=root.shifted(0.,crate::desk_ui::HEADER);
+                self.page_clipboard(&page,commands);
+                self.nav(&page);
+            }
             View::Original=>{
                 self.settings_gear(root);
                 let page=root.shifted(0.,crate::desk_ui::HEADER);

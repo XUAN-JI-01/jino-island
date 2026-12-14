@@ -39,8 +39,8 @@ impl App {
                 ui,
                 crate::tr!("天气动效", "Weather motion"),
                 crate::tr!(
-                    "只在天气卡片可见时播放。在卡片中点「漫游」预览所有场景。",
-                    "Only on the visible weather card. Choose Tour to explore."
+                    "跟随昼夜与实况变化，仅在展开天气卡片时播放。",
+                    "Follows the time of day and forecast while the weather card is visible."
                 ),
                 &mut v.forecast,
             );

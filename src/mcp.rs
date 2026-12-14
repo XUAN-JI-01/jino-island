@@ -162,6 +162,7 @@ impl App {
                 "可添加待办和提醒、查询日程标题与时间、控制专注。关闭总开关会暂停所有调用。",
                 enabled,
             );
+            clients::setup_guide(ui);
             s.clients.show(ui, enabled);
             settings_hint(ui,"打开对应开关会写入客户端配置，关闭会移除该项。保持小岛运行，在客户端刷新 MCP 或重启客户端。");
             ui.collapsing("手动接入与其他客户端",|ui|{

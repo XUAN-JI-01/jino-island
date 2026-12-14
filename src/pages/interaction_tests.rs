@@ -85,6 +85,9 @@ impl Panel {
                         }
                         1 => app.page_focus(&c, &c, &self.env),
                         2 => app.page_water(&c, &c, &self.env),
+                        3 if app.desk.view == crate::capsule_desk::View::Clipboard => {
+                            app.page_clipboard(&c, &mut self.commands)
+                        }
                         3 => app.page_shelf(&c, &c, &self.env, &mut self.commands),
                         4 => app.page_todo(&c, &self.env, &mut self.commands),
                         5 => app.page_mail(&c, &self.env, &mut self.commands),
@@ -111,6 +114,7 @@ impl Panel {
         assert!(r.is_positive(), "{id:?} must be inside the visible card");
         let pos = egui::pos2(r.left() + r.width() * ratio, r.center().y);
         self.frame(vec![Event::PointerMoved(pos)]);
+        self.frame(vec![]);
         for pressed in [true, false] {
             self.frame(vec![Event::PointerButton {
                 pos,
@@ -157,26 +161,35 @@ fn shelf_and_clipboard_actions_preserve_files_and_pinned_entries() {
     let _guard = crate::ui_tests::ENV_LOCK
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    let data = Storage::new();
-    let mut p = Panel::new(1.25);
-    p.page = 3;
-    let path = data.1.join("keep.txt");
-    std::fs::write(&path, "original").unwrap();
-    p.app.shelf.items.push(path.clone());
-    p.click(("shelf-remove", &path));
-    assert!(p.app.shelf.items.is_empty());
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), "original");
-    p.app.clipboard.lock().push("visible pinned", "08:00");
-    p.app.clipboard.lock().push("remove this", "09:00");
-    p.click(("shelf-tab", 1usize));
-    p.click(("clip-pin", 1usize));
-    assert!(p.app.clipboard.lock().items[1].pinned);
-    p.click("clip-clear");
-    assert_eq!(p.app.clipboard.lock().items.len(), 2);
-    p.click("clip-clear");
-    let history = p.app.clipboard.lock();
-    assert_eq!(history.items.len(), 1);
-    assert_eq!(history.items[0].text, "visible pinned");
+    for scale in [1., 1.25, 1.5] {
+        let data = Storage::new();
+        let mut p = Panel::new(scale);
+        p.page = 3;
+        let path = data.1.join("keep.txt");
+        std::fs::write(&path, "original").unwrap();
+        p.app.shelf.add(&path).unwrap();
+        assert_eq!(p.app.shelf.items.len(), 1);
+        p.click(("shelf-remove", &path));
+        assert!(
+            p.app.shelf.items.is_empty(),
+            "shelf={:?} events={:?}",
+            p.app.shelf.items,
+            p.commands
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "original");
+        p.app.clipboard.lock().push("visible pinned", "08:00");
+        p.app.clipboard.lock().push("remove this", "09:00");
+        p.app.show_clipboard();
+        p.settle();
+        p.click(("clip-pin", 1usize));
+        assert!(p.app.clipboard.lock().items[1].pinned);
+        p.click("clip-clear");
+        assert_eq!(p.app.clipboard.lock().items.len(), 2);
+        p.click("clip-clear");
+        let history = p.app.clipboard.lock();
+        assert_eq!(history.items.len(), 1);
+        assert_eq!(history.items[0].text, "visible pinned");
+    }
 }
 #[test]
 fn active_music_controls_emit_requested_media_commands() {

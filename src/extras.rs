@@ -71,6 +71,7 @@ fn settings_fluent_icon(tab: usize) -> egui::ImageSource<'static> {
         SETTINGS_TAB_HOME => fluent!("home"),
         SETTINGS_TAB_PRIVACY => fluent!("privacy"),
         SETTINGS_TAB_MARKET => fluent!("boutique"),
+        SETTINGS_TAB_CLIPBOARD => fluent!("clipboard"),
         _ => fluent!("system"),
     }
 }
@@ -93,8 +94,9 @@ pub(crate) const SETTINGS_TAB_WIRELESS: usize = 16;
 pub(crate) const SETTINGS_TAB_HOME: usize = 21;
 pub(crate) const SETTINGS_TAB_PRIVACY: usize = 22;
 pub(crate) const SETTINGS_TAB_MARKET: usize = 23;
+pub(crate) const SETTINGS_TAB_CLIPBOARD: usize = 24;
 /// Each sidebar entry owns an inclusive range of stable route IDs.
-fn settings_groups()->[(&'static str,usize,usize,&'static str);20] {
+fn settings_groups()->[(&'static str,usize,usize,&'static str);22] {
     [
         (crate::tr!("通用", "General"),0,0,crate::tr!("外观与行为", "Appearance & behavior")),
         (crate::tr!("外观", "Appearance"),SETTINGS_TAB_APPEARANCE,SETTINGS_TAB_APPEARANCE,""),
@@ -107,7 +109,9 @@ fn settings_groups()->[(&'static str,usize,usize,&'static str);20] {
         (crate::tr!("音乐", "Music"),1,1,crate::tr!("工具", "Tools")),
         (crate::tr!("专注", "Focus"),2,2,""),
         (crate::tr!("健康", "Health"),3,3,""),
-        (crate::tr!("待办与中转站", "Tasks & Shelf"),4,5,""),
+        (crate::tr!("待办", "Tasks"),4,4,""),
+        (crate::tr!("中转站", "File shelf"),5,5,""),
+        (crate::tr!("剪贴板", "Clipboard"),SETTINGS_TAB_CLIPBOARD,SETTINGS_TAB_CLIPBOARD,""),
         
         (crate::tr!("日程", "Calendar"),8,8,""),
         (crate::tr!("AI 额度", "AI Usage"),11,11,""),
@@ -170,7 +174,7 @@ impl App {
         if open {
             self.settings_open=false;
             if page==crate::app::CALENDAR_PAGE {self.open_calendar(None);}
-            else {if page==crate::app::SHELF_PAGE {self.shelf_tab=0;} self.show_page(page);}
+            else {self.show_page(page);}
         }
         self.module_on(page)
     }

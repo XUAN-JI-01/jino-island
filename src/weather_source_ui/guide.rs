@@ -62,14 +62,18 @@ impl State {
             Color32::from_rgb(0, 90, 153)
         };
         let pages = [
-            crate::tr!("01  选方式", "01  Mode"),
-            crate::tr!("02  建凭据", "02  Credentials"),
+            crate::tr!("01  注册与项目", "01  Mode"),
+            crate::tr!("02  创建凭据", "02  Credentials"),
             crate::tr!("03  接入小岛", "03  Connect"),
             crate::tr!("04  查用量", "04  Usage"),
         ];
         let mut z = self.tutorial_zoom.max(1.).min(1.5);
         ui.spacing_mut().item_spacing.y = 7.;
-        ui.visuals_mut().override_text_color=Some(if ui.visuals().dark_mode{Color32::from_gray(213)}else{Color32::from_gray(50)});
+        ui.visuals_mut().override_text_color = Some(if ui.visuals().dark_mode {
+            Color32::from_gray(213)
+        } else {
+            Color32::from_gray(50)
+        });
         ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new(crate::tr!("和风天气配置指南", "QWeather setup"))
@@ -86,13 +90,29 @@ impl State {
         self.tutorial_zoom = z;
         ui.horizontal_wrapped(|ui| {
             for (i, label) in pages.iter().enumerate() {
-                ui.selectable_value(&mut self.tutorial_page, i, RichText::new(*label).size(14.));
+                if ui
+                    .selectable_value(&mut self.tutorial_page, i, RichText::new(*label).size(14.))
+                    .clicked()
+                {
+                    self.guide_step = [0, 5, 9, 9][i];
+                }
             }
         });
         ui.separator();
         let page = self.tutorial_page;
-        egui::ScrollArea::vertical().id_salt(("weather-guide",page)).auto_shrink([false;2]).show(ui,|ui|{
+        if page<3 {
+           let tip=[crate::tr!("按模式选择权限","Choose permissions"),crate::tr!("复制分配给你的域名","Copy your assigned host"),crate::tr!("核对测试结果","Check the test result")][page];
+           ui.horizontal_wrapped(|ui|{
+             ui.label(RichText::new(tip).size(13.).color(ink));
+             ui.label(["组合模式选 GeoAPI 和天气预警，独立模式另选天气预报。","从控制台的设置中复制 API Host，凭据页复制 API Key。","测试通过后要选中城市，再点保存并启用。"][page]);
+           });
+        }
+        if page == 3 {
+            self.guide_image = None;
+        }
+        egui::ScrollArea::vertical().id_salt(("weather-guide",page,self.guide_step)).auto_shrink([false;2]).show(ui,|ui|{
             ui.add_space(6.);
+            self.illustrated_steps(ui,z,ink);
             let mut g=Guide{ui,z,accent:ink};
             match page {
                 0=>{
@@ -142,6 +162,7 @@ impl App {
     pub(crate) fn weather_tutorial_ui(&mut self, ctx: &egui::Context) {
         let guide = &mut self.weather_source;
         if !guide.tutorial_open {
+            guide.guide_image = None;
             return;
         }
         let builder = egui::ViewportBuilder::default()
@@ -162,6 +183,7 @@ impl App {
             |ctx, _| {
                 if ctx.input(|i| i.viewport().close_requested()) {
                     guide.tutorial_open = false;
+                    guide.guide_image = None;
                     return;
                 }
                 let previous = ctx.style();
@@ -178,5 +200,111 @@ impl App {
                 ctx.set_style(previous);
             },
         );
+    }
+}
+
+// These are the supplied walkthrough screenshots. Credentials and contact
+// details are masked in the source illustrations and never come from settings.
+const PICTURES: [(&[u8], &str, &str); 10] = [
+(include_bytes!("../../assets/weather/setup-1.png"),"打开配置网站","在「设置 → 天气」选择和风天气。只想增加预警可选组合模式。点「配置网站」进入和风控制台。"),
+(include_bytes!("../../assets/weather/setup-2.png"),"注册或登录","已有账号直接登录。第一次使用点「免费注册」，按网页提示创建开发者账号。"),
+(include_bytes!("../../assets/weather/setup-3.jpeg"),"完成账号验证","填写邮箱和密码，点「下一步」完成验证。只在和风官方网站输入账号密码。"),
+(include_bytes!("../../assets/weather/setup-4.png"),"创建项目","进入左侧「项目管理」，点右上角「创建项目」。已有专用项目可直接进入第 6 步。"),
+(include_bytes!("../../assets/weather/setup-5.png"),"保存项目","填写一个便于辨认的名称，例如「Jino 天气」，然后点「保存」。"),
+(include_bytes!("../../assets/weather/setup-6.png"),"添加凭据","打开刚保存的项目，在「凭据」区域点「创建凭据」。"),
+(include_bytes!("../../assets/weather/setup-7.png"),"选择接口权限","凭据类型选 API KEY。组合模式只勾选 GeoAPI 和天气预警。和风独立模式勾选 GeoAPI 和天气预报，按需加天气预警。图中多选的空气质量可不选。点「确认」再保存。"),
+(include_bytes!("../../assets/weather/setup-8.png"),"复制 API Key","点击 API KEY 右侧的复制图标，粘贴到小岛的「API Key」。注意区分凭据 ID。请妥善保管密钥。"),
+(include_bytes!("../../assets/weather/setup-9.png"),"复制 API Host","在和风控制台左侧点「设置」。复制 API Host 到小岛，仅填写以 .qweatherapi.com 结尾的专属域名。"),
+(include_bytes!("../../assets/weather/setup-10.png"),"测试连接并启用","回到小岛，点「测试连接」。通过后搜索城市，在下拉列表中选中区县，点「保存并启用」。检查「当前生效」，再按需开启天气预警播报。"),
+];
+impl State {
+    fn illustrated_steps(&mut self, ui: &mut egui::Ui, z: f32, accent: Color32) {
+        let (start, end) = match self.tutorial_page {
+            0 => (0, 4),
+            1 => (5, 8),
+            2 => (9, 9),
+            _ => return,
+        };
+        let mut step = self.guide_step.clamp(start, end);
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(step > 0, egui::Button::new("‹ 上一张"))
+                .clicked()
+            {
+                step = step.saturating_sub(1)
+            }
+            for i in start..=end {
+                if ui
+                    .selectable_label(i == step, format!("{:02}", i + 1))
+                    .on_hover_text(PICTURES[i].1)
+                    .clicked()
+                {
+                    step = i;
+                }
+            }
+            if ui
+                .add_enabled(step + 1 < PICTURES.len(), egui::Button::new("下一张 ›"))
+                .clicked()
+            {
+                step += 1
+            }
+            ui.label(RichText::new(format!("第 {} / 10 步", step + 1)).color(accent));
+        });
+        self.guide_step = step;
+        self.tutorial_page = match step {
+            0..=4 => 0,
+            5..=8 => 1,
+            _ => 2,
+        };
+        let (bytes, title, text) = PICTURES[step];
+        ui.add_space(5.);
+        ui.label(RichText::new(title).size(16. * z).strong());
+        ui.add(egui::Label::new(RichText::new(text).size(14. * z)).wrap());
+        if self.guide_image.as_ref().map(|p| p.0) != Some(step) {
+            self.guide_image = image::load_from_memory(bytes).ok().map(|src| {
+                let src = src.to_rgba8();
+                let image = egui::ColorImage::from_rgba_unmultiplied(
+                    [src.width() as usize, src.height() as usize],
+                    src.as_raw(),
+                );
+                (
+                    step,
+                    ui.ctx().load_texture(
+                        format!("qweather-instructions-{step}"),
+                        image,
+                        egui::TextureOptions::LINEAR,
+                    ),
+                )
+            });
+        }
+        if let Some((_, pic)) = &self.guide_image {
+            let size = pic.size_vec2();
+            let width = ui.available_width().min(size.x);
+            let scale = (width / size.x).min(if size.y > size.x * 0.7 {
+                410. / size.y
+            } else {
+                1.
+            });
+            let display = size * scale * z;
+            egui::ScrollArea::horizontal()
+                .id_salt(("guide-pic", step))
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    let (image_rect, resp) = ui.allocate_exact_size(
+                        egui::vec2(display.x.max(ui.available_width()), display.y),
+                        egui::Sense::click(),
+                    );
+                    let rect = egui::Rect::from_center_size(image_rect.center(), display);
+                    egui::Image::new(pic).corner_radius(9).paint_at(ui, rect);
+                    if resp
+                        .on_hover_text("点击放大或还原，放大后可横向滚动")
+                        .clicked()
+                    {
+                        self.tutorial_zoom = if z > 1. { 1. } else { 1.5 };
+                    }
+                });
+        }
+        ui.add_space(8.);
+        ui.separator();
     }
 }

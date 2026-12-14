@@ -43,7 +43,7 @@ impl App {
                 let origin = rect.min - vec2(0., if overview { 26. } else { 25. }) * scale;
                 let c = Card::new(ui, origin, rect.intersect(ui.clip_rect())).scaled(0., 0., scale);
                 if overview {
-                    self.overview(&c.ghost(), &env, &mut Vec::new());
+                    self.overview_board(&c, &env, &mut Vec::new(),true);
                     return;
                 }
                 for id in
@@ -141,13 +141,7 @@ impl App {
             ui.add_space(6.);
             self.preview_board(ui, overview);
             if overview {
-                settings_hint(
-                    ui,
-                    crate::tr!(
-                        "固定显示控制、时钟、日历和设备。切换到自由排列可编辑组件。",
-                        "Fixed controls, clock, calendar and devices. Choose Custom to edit tiles."
-                    ),
-                );
+                self.board_settings(ui);
             } else {
                 settings_hint(
                     ui,

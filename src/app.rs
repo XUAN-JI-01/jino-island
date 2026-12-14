@@ -807,8 +807,7 @@ pub struct App {
     pub(crate) icons: crate::icons::Cache,
     pub(crate) avoidance: crate::avoidance::Picker,
     pub(crate) confirm_clear: Option<f64>,
-    /// 中转站页的两个分栏：0 = 文件，1 = 剪贴板。
-    pub(crate) shelf_tab: usize,
+    /// 独立剪贴板卡片的记录与滚动位置。
     pub clipboard: crate::clipboard::Shared,
     pub(crate) clip_first: usize,
     pub(crate) clip_confirm_clear: Option<f64>,
@@ -1046,7 +1045,6 @@ impl App {
             confirm_clear: None,
             desk:crate::capsule_desk::Desk::load(),
             dabai:Default::default(),
-            shelf_tab: 0,
             clipboard: crate::clipboard::Shared::new(clipboard_on),
             clip_first: 0,
             clip_confirm_clear: None,
@@ -1912,7 +1910,7 @@ impl App {
             } else if self.desk.view==crate::capsule_desk::View::Original && self.calendar.draft.is_some(){self.draw_calendar_editor(&c);}
             else if self.desk.view==crate::capsule_desk::View::Original && self.task_dialog.is_some(){self.draw_task_editor(&c);}
             else{page_transition=self.panel_body(&c, env, &mut cmds);}
-            if self.desk.view==crate::capsule_desk::View::Original {self.draw_hold_open(&c);}
+            if matches!(self.desk.view,crate::capsule_desk::View::Original|crate::capsule_desk::View::Clipboard){self.draw_hold_open(&c);}
             if !self.toast_below {self.toast_layer(&c,106.0);}
         }
         // 岛下的确认提示使用独立裁剪区域，收起时跟随岛体下沿。
@@ -2002,7 +2000,7 @@ impl App {
             let remaining = since + intent - env.t;
             if remaining > 0.0 { ctx.request_repaint_after(std::time::Duration::from_secs_f64(remaining)); }
         }
-        let shelf_scrolling=self.open && self.page==3 && self.shelf_tab==0 && !self.shelf.items.is_empty()
+        let shelf_scrolling=self.open && self.page==3 && self.desk.view==crate::capsule_desk::View::Original && !self.shelf.items.is_empty()
             && (self.shelf_scroll.target!=self.shelf_first as f32 || !self.shelf_scroll.settled(1.0)
                 || self.shelf_x.values().any(|s|!s.settled(68.0)));
         let pet_fading=self.pet_a>0.001 && self.pet_a<0.999;
@@ -2417,10 +2415,10 @@ impl App {
         let (a, b, col) = match page {
             0 | CALENDAR_PAGE => return,
             PAYROLL_PAGE => (crate::tr!("实时","Live "),crate::tr!("工资","Pay"), crate::payroll::ACCENT),
-            1 => (crate::tr!("番茄", "Pomodoro"), crate::tr!("专注", ""), theme::RED_TOP),
+            FOCUS_PAGE => return,
             // 健康页的标题由页面自己画（「健康提醒」+ 喝水/久坐分段切换）。
             2 => return,
-            // 中转站的标题就是「中转站 | 剪贴板」分栏，由页面自己画。
+            // The transfer card owns its centered heading.
             3 => return,
             4 => (crate::tr!("待办", "Tasks"), crate::tr!("清单", ""), theme::GREEN),
             5 => (crate::tr!("邮箱", "Mail"), "", theme::CYAN),

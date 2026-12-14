@@ -2,8 +2,8 @@
 use super::*;
 use crate::model::Skin;
 
-const LYRIC_LAYOUT: (f32, f32, f32) = (44., 176., 82.);
-const FULL_LAYOUT: (f32, f32, f32) = (96., 221., 92.6);
+const TIMELINE:(f32,f32,f32)=(40.,339.,96.);
+const CONTROLS:f32=141.;
 fn cover_colors(title: &str) -> (Color32, Color32) {
     const COVERS: [[u32; 2]; 5] = [
         [0xff5e62, 0xff9966],
@@ -28,17 +28,25 @@ impl App {
             self.lyric_column(c);
         }
         if !track || self.media.has_timeline() {
-            self.timeline(c, lyrics, track, commands);
+            self.timeline(c, track, commands);
         } else {
-            self.transport_readout(c, commands);
+            self.transport_readout(&c.shifted(0.,12.), commands);
         }
         self.playback_controls(c, track, commands);
         if track && !self.side() {
             self.resident_lyric_button(c);
         }
     }
+    // Keep the lyric column and the seek target out of the volume flyout.
+    fn music_content_right(&self, c: &Card) -> f32 {
+        let open = c.ui.ctx().animate_bool_with_time(
+            egui::Id::new("music-volume-open"), self.music_volume_open, 0.12,
+        );
+        let right = TIMELINE.0 + TIMELINE.1;
+        right + (self.music_volume_bounds().left() - 8. - right) * open.clamp(0.,1.)
+    }
     fn track_header(&self, c: &Card, has: bool, lyrics: bool) {
-        let (y, side) = if lyrics { (36., 39.) } else { (36., 40.) };
+        let (y, side) = (36., 43.);
         if let Some((art, texture)) = &self.music_artwork {
             let [w, h] = art.size;
             let square = w.min(h) as f32;
@@ -47,18 +55,18 @@ impl App {
                 egui::vec2(square / w.max(1) as f32, square / h.max(1) as f32),
             );
             let rect = egui::epaint::RectShape::filled(
-                c.rect(44., y, side, side),
+                c.rect(40., y, side, side),
                 10. * c.s,
                 Color32::WHITE,
             );
             c.painter.add(rect.with_texture(texture.id(), uv));
         } else if has {
             let (a, b) = cover_colors(&self.media.title);
-            let cover = c.clipped(44., y, side, side);
-            cover.vgrad(44., y, side, side, 10., a, b);
+            let cover = c.clipped(40., y, side, side);
+            cover.vgrad(40., y, side, side, 10., a, b);
             paint::note(
                 &cover,
-                44. + side / 2.,
+                40. + side / 2.,
                 y + side / 2.,
                 side * 0.39,
                 Color32::from_white_alpha(235),
@@ -79,27 +87,10 @@ impl App {
             c.text(96., 73., crate::tr!("在音乐播放器中播放一首歌", "Play a song in your music app"), size::SMALL, W::Regular, theme::GRAY, H::Left);
             return;
         }
-        if !lyrics {
-            let tint = Color32::from_rgb(228, 129, 164);
-            c.circle(98., 40., 1.7, tint);
-            let state = if self.media.published.is_some_and(|p| p.window_controls) {
-                crate::tr!("网易云音乐 · 兼容模式", "CloudMusic · Compatibility")
-            } else if self.media.playing { crate::tr!("正在播放", "Playing") } else { crate::tr!("已暂停", "Paused") };
-            c.text(104., 43., state, size::TINY, W::Semibold, tint, H::Left);
-            if self.media.duration > 0. && self.media.has_timeline() {
-                let percent = (self.media.position / self.media.duration).clamp(0., 1.) * 100.;
-                c.text(374., 57., &format!("{percent:.0}%"), 19., W::Semibold, tint, H::Right);
-                c.text(374., 73., crate::tr!("已播放", "Played"), size::TINY, W::Regular, theme::GRAY, H::Right);
-            }
-        }
         if self.glassy() {
-            c.stroke(44., y, side, side, 10., 1.2, Color32::from_white_alpha(70));
+            c.stroke(40., y, side, side, 10., 1.2, Color32::from_white_alpha(70));
         }
-        let (x, room, title, artist, font) = if lyrics {
-            (93., 128., 53., 69., 12.)
-        } else {
-            (96., if self.media.has_timeline() { 215. } else { 269. }, 61., 76., 15.)
-        };
+        let (x,room,title,artist,font) = (94.,if lyrics{119.}else{self.music_content_right(c)-102.},54.,72.,13.);
         for (s, baseline, sz, weight, ink) in [
             (&self.media.title, title, font, W::Bold, theme::WHITE),
             (
@@ -121,8 +112,9 @@ impl App {
             );
         }
     }
-    fn timeline(&mut self, c: &Card, lyrics: bool, has: bool, commands: &mut Vec<Cmd>) {
-        let (start, width, y) = if lyrics { LYRIC_LAYOUT } else { FULL_LAYOUT };
+    fn timeline(&mut self, c: &Card, has: bool, commands: &mut Vec<Cmd>) {
+        let (start, _, y) = TIMELINE;
+        let width = self.music_content_right(c) - start;
         let seek = has && self.media.can_seek();
         let length = self.media.duration;
         let hit = if seek {
@@ -162,17 +154,13 @@ impl App {
             0.
         };
         let x = start + width * fraction;
-        let (base, font, right) = if lyrics {
-            (100., 10., 220.)
-        } else {
-            (97., 15., 375.)
-        };
+        let (base,font,right)=(115.,11.,start+width);
         let color = if has {
             theme::WHITE
         } else {
             Color32::from_rgb(78, 78, 82)
         };
-        c.text(44., base, &mmss(playhead), font, W::Regular, color, H::Left);
+        c.text(start, base, &mmss(playhead), font, W::Regular, color, H::Left);
         let rest = if has && length <= 0. {
             "--:--".into()
         } else {
@@ -273,7 +261,7 @@ impl App {
             } else {
                 crate::tr!("在网易云系统设置中开启 SMTC", "Enable SMTC in CloudMusic settings")
             };
-            let width = if self.show_lyrics && !self.music_lyrics_limited() { 184. } else { 332. };
+            let width=332.;
             c.text(44., 95., &c.fit(hint, 10.5, W::Regular, width), 10.5, W::Regular, theme::GRAY, H::Left);
             if c.hit(44., 80., width, 22., "current-music-player")
                 .on_hover_text(crate::tr!("打开网易云音乐", "Open CloudMusic"))
@@ -322,6 +310,19 @@ impl App {
         }
     }
     fn playback_controls(&mut self, c: &Card, has: bool, commands: &mut Vec<Cmd>) {
+        // Keep the card and the collapsed lyric switch independent.
+        let cover=c.hit(40.,36.,43.,43.,"m-lyr").on_hover_cursor(egui::CursorIcon::PointingHand);
+        let mut toggle=cover.on_hover_text(if self.show_lyrics{crate::tr!("隐藏卡片歌词","Hide card lyrics")}else{crate::tr!("显示卡片歌词","Show card lyrics")}).clicked();
+        if has && !self.show_lyrics && !self.music_lyrics_limited(){
+           let (action,chip)=capsule(c,38.,9.,68.,18.,"m-lyric-on",theme::BTN,theme::BTN_HOVER);
+           chip.centered_text(72.,18.,crate::tr!("显示歌词","Show lyrics"),10.,W::Regular,theme::WHITE,H::Center);
+           toggle|=action.clicked();
+        }
+        if has && toggle {
+           self.show_lyrics=!self.show_lyrics;
+           self.settings.lyrics_enabled=self.show_lyrics;
+           self.settings.save();
+        }
         let glass = self.glassy();
         let gpu = c.live && self.glass_controls_ready();
         let capabilities = self.media.published;
@@ -332,7 +333,7 @@ impl App {
         );
         let quiet = Color32::from_rgb(118, 118, 122);
         for (control, x, width, id, enabled) in [
-            (0, 74., 26., "m-lyr", has),
+
             (
                 1,
                 162.,
@@ -342,7 +343,7 @@ impl App {
             ),
             (
                 2,
-                210.5,
+                209.5,
                 30.,
                 "m-play",
                 has && capabilities.is_none_or(|p| p.toggle || p.window_controls),
@@ -362,7 +363,7 @@ impl App {
                 has && self.music_volume_ui.is_some(),
             ),
         ] {
-            let hit = c.hit(x - width / 2., 106., width, 24., id);
+            let hit = c.hit(x - width / 2., CONTROLS-14., width, 28., id);
             let (hover, press) = c.hover_t(&hit);
             let radius = if glass { 11.5 } else { 12.5 };
             let lens = enabled || (glass && has);
@@ -375,11 +376,11 @@ impl App {
                     ControlRole::Next,
                     ControlRole::Volume,
                 ][control];
-                c.material_circle_with_role(&hit, x, 118., radius, role);
+                c.material_circle_with_role(&hit, x, CONTROLS, radius, role);
             }
             let button = c.scaled(
                 x,
-                118.,
+                CONTROLS,
                 if glass {
                     self.glass_control_scale(&hit, press)
                 } else {
@@ -387,12 +388,12 @@ impl App {
                 },
             );
             if lens && glass && !gpu {
-                paint::glass_disc(&button, x, 118., radius, 0.16 + 0.74 * hover);
+                paint::glass_disc(&button, x, CONTROLS, radius, 0.16 + 0.74 * hover);
             } else if has && hover > 0.01 {
                 let marker = gpu.then(|| paint::chrome_mark(c));
                 c.faded(hover).circle(
                     x,
-                    118.,
+                    CONTROLS,
                     radius,
                     Color32::from_white_alpha(if gpu { 14 } else { 20 }),
                 );
@@ -402,41 +403,8 @@ impl App {
             }
             let ink = if enabled { theme::WHITE } else { quiet };
             match control {
-                0 => {
-                    button.text(
-                        x,
-                        123.,
-                        crate::tr!("词", "Lyrics"),
-                        14.,
-                        W::Semibold,
-                        if !has {
-                            quiet
-                        } else if self.show_lyrics {
-                            theme::WHITE
-                        } else {
-                            theme::GRAY
-                        },
-                        H::Center,
-                    );
-                    if hit
-                        .on_hover_text(if self.show_lyrics {
-                            crate::tr!("隐藏歌词", "Hide lyrics")
-                        } else {
-                            crate::tr!("显示歌词", "Show lyrics")
-                        })
-                        .clicked()
-                    {
-                        if has {
-                            self.show_lyrics = !self.show_lyrics;
-                            self.settings.lyrics_enabled = self.show_lyrics;
-                            self.settings.save();
-                        } else {
-                            self.say(crate::tr!("先放一首歌吧", "Play a song first"));
-                        }
-                    }
-                }
                 1 | 3 => {
-                    paint::skip(&button, x, 118., if control == 1 { -1. } else { 1. }, ink);
+                    paint::skip(&button, x, CONTROLS, if control == 1 { -1. } else { 1. }, ink);
                     if enabled && hit.clicked() {
                         self.music_restart_at = Some(self.t);
                         self.music_seek_ui = None;
@@ -450,8 +418,8 @@ impl App {
                 2 => {
                     paint::play_pause(
                         &button,
-                        211.,
-                        118.,
+                        209.5,
+                        CONTROLS,
                         if glass { 12.5 } else { 15. },
                         playing,
                         ink,
@@ -466,7 +434,7 @@ impl App {
                     paint::speaker(
                         &button,
                         x,
-                        118.,
+                        CONTROLS,
                         muted,
                         if supplied.is_none() {
                             theme::GRAY
@@ -505,10 +473,10 @@ impl App {
         let surface = if on { 39 } else { 22 };
         let (button, chip) = paint::material_capsule(
             c,
-            279.,
-            108.,
-            68.,
-            20.,
+            40.,
+            130.,
+            75.,
+            22.,
             "m-island-lyrics",
             Color32::from_gray(surface),
             Color32::from_gray(47),
@@ -522,13 +490,13 @@ impl App {
         );
         if gpu && on {
             let first = paint::chrome_mark(c);
-            chip.fill(279., 108., 68., 20., 10., Color32::from_white_alpha(24));
+            chip.fill(40., 130., 75., 22., 10., Color32::from_white_alpha(24));
             paint::chrome_since(c, first);
         }
-        chip.text(
-            313.,
-            122.,
-            crate::tr!("灵动胶囊歌词", "Capsule lyrics"),
+        chip.centered_text(
+            77.5,
+            141.,
+            crate::tr!("灵动岛歌词", "Island lyrics"),
             10.,
             W::Semibold,
             if on { theme::WHITE } else { theme::GRAY },
@@ -547,7 +515,9 @@ impl App {
         }
     }
     fn lyric_column(&mut self, c: &Card) {
-        let face = c.clipped(243., 28., 136., 74.);
+        let right = self.music_content_right(c);
+        let width = right - 222.;
+        let face = c.clipped(222., 30., width, 54.);
         let Some(lyrics) = self.ly.lyrics.as_ref() else {
             let status = if self.ly.loading {
                 crate::tr!("正在查找歌词…", "Finding lyrics…")
@@ -561,22 +531,22 @@ impl App {
                 status.into(),
                 face.font(10., W::Regular),
                 theme::GRAY,
-                130. * c.s,
+                (width - 6.) * c.s,
             );
-            let top = 61. - galley.size().y / (2. * c.s);
+            let top = 53. - galley.size().y / (2. * c.s);
             face.painter
-                .galley(face.pos(246., top), galley, theme::GRAY);
+                .galley(face.pos(225., top), galley, theme::GRAY);
             if self.ly.error.is_some() {
                 face.text(
-                    246.,
-                    87.,
+                    225.,
+                    75.,
                     crate::tr!("点击重试", "Click to retry"),
                     9.,
                     W::Regular,
                     theme::GRAY,
                     H::Left,
                 );
-                if c.hit(243., 28., 136., 74., "lyrics-retry")
+                if c.hit(222., 30., width, 54., "lyrics-retry")
                     .on_hover_text(crate::tr!("重新查询当前歌曲的歌词", "Look up lyrics again"))
                     .clicked()
                 {
@@ -601,37 +571,33 @@ impl App {
         }
         let position = ctx.animate_value_with_time(animator, target, 0.3);
         let first = (position.floor() as usize).saturating_sub(2);
-        let colors = (None, None);
+
         for (i, line) in lyrics.lines.iter().enumerate().skip(first).take(6) {
             let distance = i as f32 - position;
-            if distance.abs() > 2.2 {
+            if distance.abs() >= 1.5 {
                 continue;
             }
             let selected = Some(i) == active && !(align && self.waiting_for_lyric_line());
-            let (size, weight, ink, lines) = if selected {
-                (12., W::Semibold, colors.0.unwrap_or(theme::WHITE), 3)
+            let (size, weight, ink) = if selected {
+                (11.5, W::Semibold, theme::WHITE)
             } else {
-                (10., W::Regular, colors.1.unwrap_or(theme::GRAY), 1)
+                (10.5, W::Regular, theme::GRAY)
             };
-            let row = face.faded((1. - 0.35 * distance.abs()).clamp(0., 1.));
-            let width = 132. * c.s;
-            let display = crate::rtl_text::display_wrapped(&line.text, width, |s| {
-                row.painter
-                    .layout_job(crate::paint::island_text(s,size*c.s,ink,weight))
-                    .size()
-                    .x
-            });
-            let mut layout = crate::paint::island_text(&display,size*c.s,ink,weight);
-            layout.wrap.max_width=width;
-            layout.wrap.break_anywhere = true;
-            layout.wrap.max_rows = lines;
-            let galley = crate::paint::align_ink(row.painter.layout_job(layout));
-            let y = 64. + 29. * distance - galley.size().y / (2. * c.s);
-            row.painter.galley(row.pos(246., y), galley, ink);
+            let row = face.faded((1. - 0.45 * distance.abs()).clamp(0., 1.));
+            let y=57.+18.*distance;
+            if selected {
+                let elapsed=self.lyric_position()-line.t;
+                let duration=lyrics.lines.get(i+1).map(|next|next.t-line.t).filter(|d|*d>0.);
+                let current=crate::resident_lyric::Line::layout(c.ui.ctx(),&line.text,ink,elapsed,duration);
+                current.paint(&row.shifted(0.,y-9.),222.,right,18.,crate::bar_layout::animations_enabled());
+            } else {
+                let fitted=row.fit(&line.text,size,weight,width-3.);
+                row.centered_text(222.+width/2.,y,&fitted,size,weight,ink,H::Center);
+            }
             if align && !line.text.trim().is_empty() {
-                let top = (50. + 29. * distance).max(28.);
-                let bottom = (78. + 29. * distance).min(102.);
-                if bottom > top && c.hit(243., top, 136., bottom-top, ("lyrics-align", i))
+                let top = (48. + 18. * distance).max(30.);
+                let bottom = (66. + 18. * distance).min(84.);
+                if bottom > top && c.hit(222., top, width, bottom-top, ("lyrics-align", i))
                     .on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
                 {
                     self.ly.line_anchor = Some((line.t as f64 + self.settings.lyric_delay_ms as f64 / 1000., self.t));
@@ -641,8 +607,8 @@ impl App {
         }
         if !lyrics.synced {
             face.text(
-                246.,
-                39.,
+                225.,
+                25.,
                 crate::tr!("文本歌词", "Unsynced lyrics"),
                 8.,
                 W::Regular,
@@ -667,12 +633,12 @@ impl App {
         }
     }
     pub(crate) fn music_volume_bounds(&self) -> Rect {
-        MUSIC_VOLUME_RECT.translate(egui::vec2(-43. * self.hold_slot, 27. * self.hold_slot))
+        MUSIC_VOLUME_RECT.translate(egui::vec2(-16. * self.hold_slot, 18.))
     }
     pub(crate) fn draw_music_volume(&mut self, c: &Card, commands: &mut Vec<Cmd>) {
         let bounds = self.music_volume_bounds();
         let panel = c.rect(bounds.left(), bounds.top(), bounds.width(), bounds.height());
-        let trigger = c.rect(354., 106., 26., 24.);
+        let trigger = c.rect(354., CONTROLS-14., 26., 28.);
         let ctx = c.ui.ctx();
         if self.music_volume_open
             && ctx.input(|i| {

@@ -15,6 +15,7 @@ pub(super) fn glyph_for_tab(tab: usize) -> char {
         2 => '\u{f272}',         // Bullseye
         3 => '\u{eb42}',         // Drop
         4 => '\u{e9d5}',         // CheckList
+        super::SETTINGS_TAB_CLIPBOARD => '\u{e77f}',
         5 => '\u{e8b7}',         // FolderOpen
         6 => '\u{e91c}',         // ActionCenter
         7 => '\u{e715}',         // Mail
@@ -79,7 +80,8 @@ fn keywords(tab: usize) -> &'static str {
         2 => "专注 focus 番茄 休息 pomodoro timer",
         3 => "健康 health 喝水 久坐 午休 提醒 hydration water sedentary",
         4 => "待办 tasks todo 提醒",
-        5 => "中转站 shelf clipboard 剪贴板 剪切板 文件 file",
+        5 => "中转站 shelf 文件 file",
+        super::SETTINGS_TAB_CLIPBOARD => "剪贴板 剪切板 复制 粘贴 历史 clipboard paste copy history",
         6 => "消息提醒 通知 微信 企业微信 qq 钉钉 飞书 wechat dingtalk lark notification 托盘",
         7 => "邮箱 邮件 mail email outlook imap",
         8 => "日程 日历 calendar 订阅 ics",
@@ -102,13 +104,12 @@ fn keywords(tab: usize) -> &'static str {
 
 fn result_title(tab: usize) -> &'static str {
     match tab {
-        5 => crate::tr!("文件中转站与剪贴板", "File shelf and clipboard"),
         7 => crate::tr!("邮箱账户", "Mail accounts"),
         _ => super::settings_tab_title(tab),
     }
 }
 
-const SEARCH_TABS: [usize; 22] = [0, 13, 14, super::SETTINGS_TAB_PRIVACY, 10, super::SETTINGS_TAB_HOME, 19, 6, 7, 1, 2, 3, 4, 5, 8, 11, 20, 12, 15, 16, super::SETTINGS_TAB_MARKET, 9];
+const SEARCH_TABS: [usize; 23] = [0, 13, 14, super::SETTINGS_TAB_PRIVACY, 10, super::SETTINGS_TAB_HOME, 19, 6, 7, 1, 2, 3, 4, 5, super::SETTINGS_TAB_CLIPBOARD, 8, 11, 20, 12, 15, 16, super::SETTINGS_TAB_MARKET, 9];
 
 fn matches(query: &str, visible: impl Fn(usize) -> bool) -> Vec<usize> {
     let query = query.trim().to_lowercase();

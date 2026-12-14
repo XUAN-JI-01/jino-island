@@ -279,19 +279,21 @@ impl App {
             TODO_PAGE,
             crate::tr!("任务清单与到期提醒", "Task lists and due alerts"),
         );
-        self.settings_sidebar_preference(ui, TODO_PAGE);
-        ui.add_space(12.);
-        let shelf = self.settings_feature_header(
-            ui,
-            SHELF_PAGE,
-            crate::tr!("临时收纳文件与剪贴板", "Temporary file shelf and clipboard"),
-        );
+    }
+    pub(super) fn shelf_preferences(&mut self, ui: &mut Ui) {
+        let shelf=self.settings_feature_header(ui,SHELF_PAGE,crate::tr!("拖放文件，只记录位置","Drop files here to keep their paths"));
         ui.add_enabled_ui(shelf,|ui|settings_card(ui,|ui|{
             settings_hint(ui,&crate::tr!("当前 {} 项 · 移除条目不会删除原文件","Items: {} · Removing an item keeps the original file";self.shelf.items.len()));
-            ui.separator();setting_row(ui,crate::tr!("记录剪贴板","Clipboard History"),crate::tr!("在中转站的「剪贴板」里查看最近复制的文字，点一下再次复制","View and re-copy recent text in the Shelf's Clipboard tab"),&mut self.settings.clipboard_history);
-            settings_hint(ui,&crate::tr!("本机保存最近 {} 条；密码管理器标记为敏感的内容不会记录。","Keep the last {} entries on this PC. Items marked as sensitive by password managers are skipped.";crate::clipboard::MAX_RECENT));
-            if ui.button(crate::tr!("打开剪贴板","Open Clipboard")).clicked(){self.settings_open=false;self.shelf_tab=1;self.show_page(SHELF_PAGE);}
         }));
+    }
+    pub(super) fn clipboard_preferences(&mut self, ui: &mut Ui) {
+        settings_card(ui,|ui|{
+            let old=self.settings.clipboard_history;
+            setting_row(ui,crate::tr!("记录剪贴板","Clipboard History"),crate::tr!("在剪贴板卡片里查看最近复制的文字，点一下再次复制","View and re-copy recent text in the Clipboard card"),&mut self.settings.clipboard_history);
+            if old!=self.settings.clipboard_history {self.clipboard.set_enabled(self.clipboard_active());}
+            settings_hint(ui,&crate::tr!("本机保存最近 {} 条，跳过标记为敏感的内容。","Keep the last {} entries on this PC. Items marked as sensitive are skipped.";crate::clipboard::MAX_RECENT));
+            if ui.button(crate::tr!("打开剪贴板","Open Clipboard")).clicked(){self.settings_open=false;self.choose_tab(&crate::dabai::Tab::Clipboard);}
+        });
     }
 }
 fn wireless_summary() -> &'static str {

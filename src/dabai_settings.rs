@@ -293,9 +293,7 @@ impl App {
                     Tab::Agent=>{crate::extras::setting_switch(ui,&mut self.settings.dabai.agent,&title);}
                     Tab::Messages=>{crate::extras::setting_switch(ui,&mut self.settings.notifications,&title);}
                     Tab::Clipboard=>{
-                        if crate::extras::setting_switch(ui,&mut self.settings.clipboard_history,&title) && self.settings.clipboard_history && !self.module_on(crate::app::SHELF_PAGE){
-                            self.set_page_visible(crate::app::SHELF_PAGE,true);
-                        }
+                        if crate::extras::setting_switch(ui,&mut self.settings.clipboard_history,&title){self.clipboard.set_enabled(self.clipboard_active());}
                     }
                     Tab::Page(i) if *i<self.settings.page_order.len()=>self.module_setting_switch(ui,*i,&title),
                     Tab::Page(_)=>unreachable!("toolbar contains only built-in pages"),
@@ -317,7 +315,7 @@ impl App {
                 if let Some(from)=tabs.iter().position(|tab|self.tab_key(tab)==key){self.move_toolbar(tabs,from,to);}
             }
         }
-        if let Some(tab)=jump{match tab{Tab::Home=>self.open_home_shortcut_settings(),Tab::Controls=>{self.settings_open=false;self.choose_tab(&tab);self.open=true;self.forced_open_until=self.t+6.0;},Tab::Agent=>self.settings_tab=19,Tab::Messages=>self.settings_tab=6,Tab::Clipboard=>self.settings_tab=4,Tab::Page(i)=>self.open_feature_settings(i)}}
+        if let Some(tab)=jump{match tab{Tab::Home=>self.open_home_shortcut_settings(),Tab::Controls=>{self.settings_open=false;self.choose_tab(&tab);self.open=true;self.forced_open_until=self.t+6.0;},Tab::Agent=>self.settings_tab=19,Tab::Messages=>self.settings_tab=6,Tab::Clipboard=>self.settings_tab=crate::extras::SETTINGS_TAB_CLIPBOARD,Tab::Page(i)=>self.open_feature_settings(i)}}
     }
     pub(crate) fn move_toolbar(&mut self,mut tabs:Vec<Tab>,from:usize,to:usize){
         if from==to||from>=tabs.len()||to>=tabs.len(){return;}

@@ -54,6 +54,7 @@ impl Document {
 
 pub(super) fn encode(s: &Settings) -> io::Result<String> {
     let mut doc = Document(Vec::with_capacity(4096));
+    doc.value("clipboard_independent",1);
     macro_rules! flags {
         ($($flag:ident),+ $(,)?) => { $( doc.value(stringify!($flag), u8::from(s.$flag)); )+ };
     }

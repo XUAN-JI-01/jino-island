@@ -226,9 +226,10 @@ impl App {
                     self.atmosphere.message_at=Some(env.t);
                     self.atmosphere.brand=self.desk.inbox.iter().find(|m|m.id==id)
                         .and_then(message_source).and_then(Source::sweep);
-                    self.dabai.peek=Some((id,env.t+if self.settings.dabai.atmosphere.message_light {15.5}else{5.5}));
+                    let duration=crate::atmosphere::message_duration(self.settings.dabai.atmosphere.message_light);
+                    self.dabai.peek=Some((id,env.t+duration));
                     self.dabai.reaction=Some((25,env.t+7.0));
-                    ctx.request_repaint_after(std::time::Duration::from_millis(if self.settings.dabai.atmosphere.message_light {15500}else{5500}));
+                    ctx.request_repaint_after(std::time::Duration::from_secs_f64(duration));
                 }
             }else{ctx.request_repaint_after(when.saturating_duration_since(Instant::now()));}
         }
@@ -303,8 +304,8 @@ impl App {
         for (i,tab) in tabs.iter().take(slots).enumerate(){
             let x=left+i as f32*pitch;
             let active=match tab{Tab::Home=>self.desk.view==View::Home, Tab::Controls=>self.desk.view==View::Controls,Tab::Agent=>self.desk.view==View::Agent,Tab::Messages=>self.desk.view==View::Messages || self.desk.view==View::Original && self.page()==5,
-                Tab::Clipboard=>self.desk.view==View::Original&&self.page()==3&&self.shelf_tab==1,
-                Tab::Page(p)=>self.desk.view==View::Original&&self.page()==*p&&(*p!=3||self.shelf_tab==0)};
+                Tab::Clipboard=>self.desk.view==View::Clipboard,
+                Tab::Page(p)=>self.desk.view==View::Original&&self.page()==*p};
             if icon_button(c,self.tab_icon(tab),self.tab_name(tab),("desk-tab",tab),x,active,self.tab_color(tab)){self.choose_tab(tab);}
             if matches!(tab,Tab::Messages)&&self.settings.dabai.unread_light&&self.desk.inbox.iter().any(|m|m.unread){
                 c.circle(x+19.0,8.0,2.2,self.settings.dabai.indicator_colors.color(crate::dabai::IndicatorKind::Unread));
@@ -315,6 +316,7 @@ impl App {
         if self.desk.view!=View::Original && icon_button(c,"settings","设置","desk-settings",settings_x,false,theme::GRAY){
             match self.desk.view {
                 View::Home=>self.open_home_shortcut_settings(),
+                View::Clipboard=>{self.settings_tab=crate::extras::SETTINGS_TAB_CLIPBOARD;self.open_settings();},
                 View::Controls=>self.pending.push(Cmd::Open("ms-settings:".into())),
                 _=>{self.settings_tab=if self.desk.view==View::Messages{6}else{19};self.open_settings();}
             }

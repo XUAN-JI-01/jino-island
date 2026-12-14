@@ -401,3 +401,39 @@ fn managed_mcp_124() {
         assert!(merge(&next, 0, exe, false).unwrap().0)
     }
 }
+
+pub(super) fn setup_guide(ui: &mut egui::Ui) {
+    let id = ui.make_persistent_id("jino-mcp-setup");
+    let mut selected = ui
+        .data(|d| d.get_temp::<usize>(id))
+        .unwrap_or_default()
+        .min(3);
+    egui::CollapsingHeader::new(egui::RichText::new("连接教程").strong()).id_salt("jino-mcp-help").show(ui, |ui| {
+   ui.horizontal_wrapped(|ui|{
+      for (i,name) in NAMES.iter().enumerate(){ui.selectable_value(&mut selected,i,*name);}
+   });
+   ui.data_mut(|d|d.insert_temp(id,selected));
+   let how=[
+      "在 WorkBuddy 桌面端打开「连接器」，查看本地 MCP 服务 jino 是否启用。尝试刷新服务。若没有刷新入口，从托盘退出 WorkBuddy 后再打开，新建会话。",
+      "在 Codex 设置中查看 MCP 服务器，确认 jino 已启用。重启客户端并新建会话。使用命令行时也可用 /mcp 查看工具列表。",
+      "在 Qoder 的「连接器」或 MCP 设置中找到 jino，检查服务开关。重新加载或重启 Qoder，再新建会话。",
+      "退出旧的 Qwen Code 会话，在新终端重新启动。输入 /mcp 查看服务和工具，按客户端提示确认信任。",
+   ][selected];
+   let hint=if selected==0{"打开上方总开关，再开启 WorkBuddy。小岛会写入本机配置，无需将 JSON 发到聊天框。"}else{"开启上方总开关和所选客户端。保持小岛运行，确保桌面已解锁。"};
+   for (n,title,text) in [("01","在小岛中授权",hint),("02","让客户端加载工具",how),("03","在新会话中验证","发送「请用 jino 查询当前专注状态，不要启动计时」。能返回小岛当前的计时状态，就说明可以调用。")]{
+      ui.add_space(4.);
+      ui.horizontal_wrapped(|ui|{
+        ui.colored_label(ui.visuals().hyperlink_color,n);ui.strong(title);
+      });
+      ui.add(egui::Label::new(text).wrap());
+   }
+   if ui.button("复制验证语句").clicked(){ui.ctx().copy_text("请用 jino 查询当前专注状态，不要启动计时。".into());}
+   ui.add_space(5.);
+   ui.strong("一直显示「等待连接」？");
+   ui.add(egui::Label::new("「检测」只核对配置。客户端请求工具列表后，小岛才显示绿色「连接成功」。先检查客户端是否允许本地工具，再确认使用的是同一 Windows 用户和同一安装目录。会话提醒与工具调用分别连接。").wrap());
+   if let Ok(p)=target(selected){
+     ui.add(egui::Label::new(egui::RichText::new(format!("配置位置  {}",p.display())).weak()).wrap().selectable(true));
+   }
+   settings_hint(ui,"连接失败时，先查看「检测」下方的原因。使用自定义配置目录的客户端可展开「手动接入」，保留其他服务，避免重复添加 jino。只授权信任的客户端。");
+ });
+}

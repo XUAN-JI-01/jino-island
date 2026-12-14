@@ -2,7 +2,7 @@ use crate::{agent_bridge::{Agent,Delivery,Event,Stage},messenger::Unread};
 use std::{collections::{HashMap,HashSet,VecDeque},sync::{atomic::Ordering,mpsc},time::{Duration,Instant}};
 
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
-pub(crate) enum View { #[default] Agent, Messages, Home, Controls, Original }
+pub(crate) enum View { #[default] Agent, Messages, Home, Controls, Clipboard, Original }
 #[derive(Clone,Debug)]
 pub(crate) enum Target {
     Windows { app_id:String, client:Option<crate::messenger::Messenger>, unread:Option<Unread>, chat:String },
@@ -425,7 +425,7 @@ impl Desk {
                 }
             },
             View::Messages=>if self.selected.is_some(){155.0}else{(90.0+48.0*self.inbox.len().max(1) as f32).clamp(145.0,322.0)},
-            View::Home=>206.0,View::Controls=>248.0,View::Original=>0.0,
+            View::Home|View::Clipboard=>206.0,View::Controls=>248.0,View::Original=>0.0,
         }
     }
 }

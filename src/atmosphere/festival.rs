@@ -81,7 +81,7 @@ pub(super) fn silk(p: &egui::Painter, b: Rect, r: f32, glass: bool) {
     );
 }
 pub(super) fn ornaments(p: &egui::Painter, b: Rect) {
-    let s = b.height()-2.;
+    let s = b.height() - 2.;
     art(
         p,
         true,
@@ -94,6 +94,37 @@ pub(super) fn ornaments(p: &egui::Painter, b: Rect) {
             pos2(b.right() - s * 0.68, b.center().y + 1.),
             vec2(s * 1.02, s * 0.56),
         ),
+    );
+}
+pub(super) enum Placement {
+    Timer,
+    Wide,
+    Gutters,
+}
+
+pub(super) fn card_art(p: &egui::Painter, b: Rect, placement: Placement) {
+    let mut ink = p.with_clip_rect(b.shrink(4.));
+    let k = (b.width() / crate::app::PW)
+        .min(b.height() / 206.)
+        .clamp(0.2, 1.6);
+    let fade = ((b.height() - 120.) / 65.).clamp(0., 1.);
+    // Leave the bottom controls clear. Only the controls page has a wide footer.
+    let (x, bottom, size, cloud, opacity) = match placement {
+        Placement::Timer => (134., 30., 31., 46., 0.62),
+        Placement::Wide => (48., 34., 47., 68., 0.38),
+        Placement::Gutters => (19., 38., 22., 25., 0.48),
+    };
+    ink.multiply_opacity(opacity * fade);
+    let y = b.bottom() - bottom * k;
+    art(
+        &ink,
+        true,
+        Rect::from_center_size(pos2(b.left() + x * k, y), vec2(size, size) * k),
+    );
+    art(
+        &ink,
+        false,
+        Rect::from_center_size(pos2(b.right() - x * k, y), vec2(cloud, cloud * 0.545) * k),
     );
 }
 pub(super) fn preview(ui: &mut egui::Ui) {

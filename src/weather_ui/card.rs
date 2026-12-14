@@ -172,6 +172,27 @@ impl App {
         let time = ambient_clock(ctx, Id::new(("weather-ambient", c.live)), ticking, env.t);
         let now = chrono::Utc::now().timestamp();
         let has_hours = self.weather.snapshot.as_ref().is_some_and(|r| r.hours.iter().any(|h|h.at>now));
+        let five=self.weather.snapshot.as_ref().is_some_and(|s|s.days.len()>1);
+        if five {
+            let detail=self.weather_source.forecast_detail;
+            let title=if detail {crate::tr!("五日概览","5 days")}else{crate::tr!("预报详情","Details")};
+            c.centered_text(243.,WEATHER_H-10.,title,10.,W::Semibold,theme::CYAN,H::Center);
+            if !self.weather.picker_open && c.hit(215.,WEATHER_H-18.,56.,16.,"weather-details").on_hover_cursor(CursorIcon::PointingHand).clicked(){
+                self.weather_source.forecast_detail=!detail;
+            }
+            if !self.weather_source.forecast_detail {
+                let air=self.weather_air(c,env);
+                if let Some(s)=self.weather.snapshot.as_ref(){
+                    let panel=c.shifted(48.,28.).scaled(0.,0.,1.21);
+                    super::outlook::outlook(&panel,s,air,time,false);
+                    if let Some(n)=air{
+                       c.centered_text(100.,WEATHER_H-10.,"CAMS · Open-Meteo",8.5,W::Regular,theme::GRAY,H::Center);
+                       c.hit(47.,WEATHER_H-17.,106.,14.,"air-source").on_hover_text(format!("US AQI {n} · CAMS / Open-Meteo"));
+                    }
+                }
+                return;
+            }
+        }
         if has_hours && !self.weather.picker_open {
             let toggle=c.hit(300.,103.,84.,14.,"weather-forecast-period").on_hover_cursor(CursorIcon::PointingHand);
             if toggle.clicked() {self.weather.show_week=!self.weather.show_week;}
@@ -181,7 +202,7 @@ impl App {
         }
     }
     pub(crate) fn page_weather(&mut self, c: &Card, header: &Card, env: &Env, cmds: &mut Vec<Cmd>) {
-        if self.weather_scene(c,env) {return;}
+        self.weather_scene(c,env);
         self.forecast_refresh_control(header);
         if self.weather.snapshot.is_some() {
             self.forecast_layers(c, env);

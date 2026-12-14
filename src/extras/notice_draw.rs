@@ -614,7 +614,7 @@ impl App {
     }
     fn open_reminder_page(&mut self,item:&Alert){
         self.dismiss_banner();
-        if item.title=="天气预警" {self.atmosphere.tour=None;self.show_page(crate::app::WEATHER_PAGE);return;}
+        if item.title=="天气预警" {self.show_page(crate::app::WEATHER_PAGE);return;}
         if item.page >= 6 {
             self.settings_tab = 6;
             self.open_settings();

@@ -7,6 +7,7 @@ use crate::dabai_gestures as gestures;
 mod dashboard;
 mod settings;
 mod overview;
+mod board;
 mod editor;
 mod tile_layout;
 mod placement;
@@ -24,6 +25,7 @@ pub(crate) fn defaults()->Vec<Shortcut>{
 #[derive(Default)]
 pub(crate) struct State{
     edit:Option<editor::Draft>,
+    board:board::Editor,
     page:usize,
     scroll:f32,
     pub(crate) storage:Option<(f64,u64,u64)>,
@@ -139,9 +141,7 @@ impl App {
         let editing=self.editing_home();
         if self.overview_mode() {
             if editing {
-                let mut preview=c.shifted(0.,0.);
-                preview.live=false;
-                self.overview(&preview,env,cmds);
+                if !self.dabai.home.edit.as_ref().is_some_and(|d|d.picker){self.overview(c,env,cmds);}
                 self.edit_panel(c);
             }else{self.overview(c,env,cmds);}
             return;

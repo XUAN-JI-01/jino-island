@@ -554,7 +554,7 @@ fn focus_durations_support_direct_input_and_keep_the_current_timer(){
     h.frame(vec![egui::Event::Key{key:egui::Key::Escape,physical_key:None,pressed:true,repeat:false,modifiers:Default::default()}]);
     h.frame(vec![]);assert_eq!(h.app.settings.focus_minutes,180,"Esc 应取消本次输入");
     h.click_text("180 分钟");h.frame(vec![]);h.frame(vec![egui::Event::Text("50".into())]);
-    h.click(H::local(268.0,62.0));h.frame(vec![]);
+    h.click_card_control("focus-plus-0");h.frame(vec![]);
     assert_eq!(h.app.settings.focus_minutes,51,"点击加号应先保存输入，再增加一分钟");
     assert_eq!(crate::model::Settings::load().focus_minutes,51);
     h.click_text("51 分钟");h.frame(vec![]);h.frame(vec![egui::Event::Text("40".into())]);
@@ -1377,6 +1377,7 @@ struct H {
     receivers: Vec<crate::bt::Device>,
     media: crate::smtc::NowPlaying,
     power: (Option<u8>, bool),
+    system_volume:Option<(u32,bool)>,
     network: Option<bool>,
     system_idle: Option<f64>,
     screen_locked: bool,
@@ -1401,7 +1402,7 @@ impl H {
         std::env::set_var("DAOZAI_DATA_DIR", &dir);
         let ctx = egui::Context::default();
         let app = App::new(&ctx, Options { fetch_lyrics: false, pet_idle: 1e9 });
-        Self { home_display: None, backing_width: WIN_W, ctx, app, t: 0.0, cursor: None,cmds:vec![],region:Rect::NOTHING,hit:Rect::NOTHING,top_bar_notice:None,source_hits:Vec::new(),animating:false,interactive_transition:false,shapes:Vec::new(),preview_textures:None, bt:Vec::new(),receivers:Vec::new(),media:Default::default(),power:(None,false),network:None,system_idle:None,screen_locked:false,fullscreen:false,browser_at_top:None,file_drop_zone:None,hovered_files:vec![],dropped_files:vec![] }
+        Self { home_display: None, backing_width: WIN_W, ctx, app, t: 0.0, cursor: None,cmds:vec![],region:Rect::NOTHING,hit:Rect::NOTHING,top_bar_notice:None,source_hits:Vec::new(),animating:false,interactive_transition:false,shapes:Vec::new(),preview_textures:None, bt:Vec::new(),receivers:Vec::new(),media:Default::default(),power:(None,false),system_volume:None,network:None,system_idle:None,screen_locked:false,fullscreen:false,browser_at_top:None,file_drop_zone:None,hovered_files:vec![],dropped_files:vec![] }
     }
     fn frame(&mut self, events: Vec<egui::Event>) {
         self.t += 1.0 / 60.0;
@@ -1432,7 +1433,7 @@ impl H {
             media:self.media.clone(),
             battery:self.power.0,
             charging:self.power.1,
-            volume:self.media.volume,
+            volume:self.system_volume.or(self.media.volume),
             network:self.network,
             idle_seconds:self.system_idle,
             screen_locked:self.screen_locked,
@@ -2218,7 +2219,8 @@ fn settings_opening_restores_focus_once_without_becoming_topmost() {
         raw.viewports.insert(id,egui::ViewportInfo{focused:Some(focused),..Default::default()});
         let mut output=h.ctx.run(raw,|ctx|h.app.settings_ui(ctx,false));
         let viewport=output.viewport_output.remove(&id).unwrap();
-        assert!(viewport.commands.iter().any(|cmd|matches!(cmd,egui::ViewportCommand::SetTheme(egui::SystemTheme::Dark))),"浅色系统下窗口标题栏和边框也应使用深色");
+        // The host sends SetTheme on opening and changes, never on an unchanged repaint.
+        assert!(!viewport.commands.iter().any(|cmd|matches!(cmd,egui::ViewportCommand::SetTheme(egui::SystemTheme::Light))),"指定深色时不应切回浅色边框");
         (viewport.builder,viewport.commands)
     };
     h.app.open_mail_settings();
@@ -2249,6 +2251,7 @@ fn settings_opening_restores_focus_once_without_becoming_topmost() {
     let _=h.ctx.run(egui::RawInput::default(),|ctx|h.app.settings_ui(ctx,false));
     h.app.open_settings();
     let (builder,commands)=frame(&mut h,false);
+    assert!(commands.iter().any(|cmd|matches!(cmd,egui::ViewportCommand::SetTheme(egui::SystemTheme::Dark))),"再打开时应重新同步深色边框");
     assert_eq!(builder.visible,Some(false),"关闭后重新创建也应隐藏到首帧完成");
     assert!(commands.iter().any(|cmd|matches!(cmd,egui::ViewportCommand::Visible(true))),"重开设置应正常显示");
 }
@@ -2268,16 +2271,16 @@ fn web_video_is_hidden_without_changing_music_preferences(){
     assert!(h.app.ly.key.is_empty(),"视频不应建立歌曲取词任务");
     assert!(h.app.ly.lyrics.is_none() && h.app.ly.error.is_none(),"切到视频应清除上一首歌词和歌词错误");
     assert!(tx.send(Ok((crate::lyrics::parse_lrc("[00:01.00]late song"),false))).is_err(),"视频不能接收旧歌曲迟到的查询结果");
-    h.hover(Pos2::new(WIN_W/2.0,12.0),1.0);
-    h.click(H::local(74.0,118.0));
+    h.app.show_page(0);h.hover(H::local(210.,60.),1.0);
+    h.click_card_control("m-lyr");
     assert!(h.app.show_lyrics,"视频页面的标签不应切换用户的歌曲歌词偏好");
-    h.click(H::local(210.5,118.0));
+    h.click_card_control("m-play");
     assert!(!h.cmds.iter().any(|cmd|matches!(cmd,crate::app::Cmd::Media(_))),"音乐页不应控制被隐藏的视频");
     assert!(!matches!(h.app.pet_state(),crate::extras::PetState::Music),"视频不应触发听歌表情");
     h.app.opts.fetch_lyrics=false;
     h.media=crate::smtc::NowPlaying{title:"Track".into(),artist:"Artist".into(),duration:120.0,..Default::default()};
     h.hover(Pos2::new(WIN_W/2.0,12.0),0.5);
-    h.click(H::local(74.0,118.0));
+    h.click_card_control("m-lyr");
     assert!(!h.app.show_lyrics,"回到歌曲时应恢复原来的词按钮");
 }
 
@@ -2287,7 +2290,7 @@ fn web_video_does_not_override_the_minimal_island(){
     let mut h=H::new();h.app.settings.minimal=true;
     h.media=crate::smtc::NowPlaying{title:"小唐的Token的抖音 - 抖音".into(),playing:true,duration:17.0,..Default::default()};
     for _ in 0..90 {h.frame(vec![]);}
-    assert!(h.region.height()<20.0,"视频不能触发歌曲专用的收起态");
+    assert!(h.app.effective_minimal()&&h.app.media.title.is_empty()&&h.app.h.pos<=crate::app::BAR_H_MIN+0.5,"视频不能触发歌曲专用的收起态");
 }
 
 #[test]
@@ -2378,10 +2381,10 @@ fn focus_fullscreen_follows_phase_completion_and_preserves_previous_preferences(
 fn minimal_mode_keeps_focus_running_and_returns_after_notifications(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());let mut h=H::new();
     h.app.settings.minimal=true;h.app.pomo.running=true;h.app.pomo.remaining=120.0;
-    for _ in 0..90 {h.frame(vec![]);}assert!(h.region.height()<20.0,"专注不能覆盖极简开关");
+    for _ in 0..90 {h.frame(vec![]);}assert!(h.app.effective_minimal() && h.app.h.pos<=crate::app::BAR_H_MIN+0.5,"专注不能覆盖极简开关");
     h.app.alert("系统音量","音量 50%",5,false);
-    for _ in 0..60 {h.frame(vec![]);}assert!(h.region.height()>30.0,"临时提醒仍应可见");
-    for _ in 0..240 {h.frame(vec![]);}assert!(h.region.height()<20.0,"提醒结束后应回到细线");
+    for _ in 0..60 {h.frame(vec![]);}assert!(h.app.h.pos>=crate::app::BAR_H-0.5,"临时提醒仍应可见");
+    for _ in 0..240 {h.frame(vec![]);}assert!(h.app.effective_minimal() && h.app.h.pos<=crate::app::BAR_H_MIN+0.5,"提醒结束后应回到细线");
     assert!(h.app.pomo.running&&h.app.pomo.remaining<115.0,"极简仅改变显示，计时继续运行");
 }
 
@@ -2450,17 +2453,17 @@ fn music_volume_popup_opens_and_mute_restores_the_selected_players_level(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let mut h=H::new();
     h.media=crate::smtc::NowPlaying{source:"QQMusic.exe".into(),title:"Track".into(),artist:"Artist".into(),duration:120.0,volume:Some((60,false)),..Default::default()};
-    h.app.volume_ui=Some((45,false));
-    h.hover(Pos2::new(WIN_W/2.0,12.0),1.0);
-    h.click(H::local(367.0,118.0));
+    h.system_volume=Some((45,false));h.app.volume_ui=h.system_volume;
+    h.app.show_page(0);h.hover(H::local(210.,60.),1.0);
+    h.click_card_control("m-volume");
     assert!(h.app.music_volume_open);
     assert!(h.cmds.is_empty(),"打开浮条不应改变音量或静音");
-    h.hover(H::local(367.0,92.0),0.2);h.click(H::local(367.0,92.0));
+    h.hover(H::local(367.0,110.0+crate::desk_ui::HEADER),0.2);h.click_card_control("m-volume-mute");
     assert!(h.cmds.contains(&crate::app::Cmd::MusicVolume(crate::smtc::Transport::SetMute(true),"QQMusic.exe".into())));
     assert!(!h.cmds.contains(&crate::app::Cmd::ToggleMute));
     assert_eq!(h.app.music_volume_ui,Some((60,true)));
     assert_eq!(h.app.volume_ui,Some((45,false)));
-    h.click(H::local(367.0,92.0));
+    h.click_card_control("m-volume-mute");
     assert_eq!(h.app.music_volume_ui,Some((60,false)),"恢复时沿用静音前的音量");
     assert!(h.cmds.contains(&crate::app::Cmd::MusicVolume(crate::smtc::Transport::SetMute(false),"QQMusic.exe".into())));
 }
@@ -2469,28 +2472,30 @@ fn music_volume_popup_opens_and_mute_restores_the_selected_players_level(){
 fn music_volume_popup_slider_unmutes_and_scrolls_without_changing_pages(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());let mut h=H::new();
     h.media=crate::smtc::NowPlaying{source:"QQMusic.exe".into(),title:"Track".into(),artist:"Artist".into(),volume:Some((60,true)),..Default::default()};
-    h.hover(Pos2::new(WIN_W/2.0,12.0),1.0);h.click(H::local(367.0,118.0));h.hover(H::local(367.0,53.5),0.2);
-    h.click(H::local(367.0,53.5));
+    h.app.show_page(0);h.hover(H::local(210.,60.),1.0);h.click_card_control("m-volume");h.hover(H::local(367.0,71.5+crate::desk_ui::HEADER),0.2);
+    let slider = h.ctx.read_response(egui::Id::new(("card-drag",true,"m-volume-track"))).unwrap().rect;
+    let mid=slider.center()-egui::vec2(0.,0.5);
+    h.click(mid);
     assert_eq!(h.app.music_volume_ui,Some((50,false)));
     assert!(h.cmds.contains(&crate::app::Cmd::MusicVolume(crate::smtc::Transport::SetVolume(50),"QQMusic.exe".into())));
     h.wheel(120.0);assert_eq!(h.app.music_volume_ui,Some((54,false)));assert_eq!(h.app.page,0);
-    h.click(H::local(367.0,32.0));assert_eq!(h.app.music_volume_ui,Some((100,false)));
-    h.click(H::local(367.0,75.0));assert_eq!(h.app.music_volume_ui,Some((0,false)));
+    h.click(mid-egui::vec2(0.,21.5));assert_eq!(h.app.music_volume_ui,Some((100,false)));
+    h.click(mid+egui::vec2(0.,21.5));assert_eq!(h.app.music_volume_ui,Some((0,false)));
     h.click(H::local(387.0,68.0));assert_eq!(h.app.page,0,"浮条遮挡部分不能穿透触发翻页");
-    h.click(H::local(387.0,18.0));assert!(!h.app.settings_open,"浮条遮挡部分不能穿透打开设置");
+    h.click(H::local(387.0,34.0+crate::desk_ui::HEADER));assert!(!h.app.settings_open,"浮条遮挡部分不能穿透打开设置");
 }
 
 #[test]
 fn music_volume_popup_closes_on_escape_outside_click_source_change_and_collapse(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());let mut h=H::new();
     h.media=crate::smtc::NowPlaying{source:"QQMusic.exe".into(),title:"Track".into(),artist:"Artist".into(),volume:Some((60,false)),..Default::default()};
-    h.hover(Pos2::new(WIN_W/2.0,12.0),1.0);h.click(H::local(367.0,118.0));
+    h.app.show_page(0);h.hover(H::local(210.,60.),1.0);h.click_card_control("m-volume");
     h.frame(vec![egui::Event::Key{key:egui::Key::Escape,physical_key:None,pressed:true,repeat:false,modifiers:Default::default()}]);
     assert!(!h.app.music_volume_open);assert!(h.app.open,"Esc 只关闭浮条，保留音乐面板");
-    h.click(H::local(367.0,118.0));h.click(H::local(180.0,45.0));assert!(!h.app.music_volume_open);
-    h.click(H::local(367.0,118.0));h.media.source="cloudmusic.exe".into();h.frame(vec![]);assert!(!h.app.music_volume_open);
-    h.click(H::local(367.0,118.0));h.app.show_page(1);assert!(!h.app.music_volume_open);
-    h.app.show_page(0);h.hover(H::local(180.0,45.0),1.0);h.click(H::local(367.0,118.0));
+    h.click_card_control("m-volume");h.click(H::local(180.0,45.0));assert!(!h.app.music_volume_open);
+    h.click_card_control("m-volume");h.media.source="cloudmusic.exe".into();h.frame(vec![]);assert!(!h.app.music_volume_open);
+    h.click_card_control("m-volume");h.app.show_page(1);assert!(!h.app.music_volume_open);
+    h.app.show_page(0);h.hover(H::local(180.0,45.0),1.0);h.click_card_control("m-volume");
     h.hover(Pos2::new(0.0,250.0),5.0);assert!(!h.app.music_volume_open);
 }
 
@@ -2504,7 +2509,7 @@ fn music_volume_popup_gallery(){
         h.media=crate::smtc::NowPlaying{source:"cloudmusic.exe".into(),title:"晴天".into(),artist:"周杰伦".into(),position:92.0,duration:269.0,volume:Some((62,muted)),..Default::default()};
         h.hover(Pos2::new(WIN_W/2.0,12.0),1.0);
         if lyrics{h.app.set_lyrics("晴天","周杰伦",269.0,crate::lyrics::parse_lrc("[00:00]午后的阳光落在窗边\n[01:30]风把回忆吹向远方\n[01:40]慢慢走过这段时光"));}
-        h.click(H::local(367.0,118.0));h.hover(H::local(330.0,112.0),0.25);
+        h.click_card_control("m-volume");h.hover(H::local(330.0,112.0),0.25);
         let ppp=h.ctx.pixels_per_point();let mut raster=crate::preview_raster::Raster::new((crate::app::CANVAS_W*ppp) as usize,(WIN_H*ppp) as usize);
         raster.update_textures(&egui::TexturesDelta{set:vec![(egui::TextureId::default(),egui::epaint::ImageDelta::full(h.ctx.fonts(|f|f.image()),egui::TextureOptions::LINEAR))],..Default::default()});
         raster.buf.fill([0.10,0.12,0.16,1.0]);raster.draw(&h.ctx.tessellate(h.shapes.clone(),ppp),ppp);
@@ -2518,13 +2523,13 @@ fn music_volume_popup_gallery(){
 fn music_volume_wheel_and_player_switch_keep_system_volume_untouched(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());let mut h=H::new();
     h.media=crate::smtc::NowPlaying{source:"QQMusic.exe".into(),title:"Track".into(),artist:"Artist".into(),volume:Some((60,true)),..Default::default()};
-    h.app.volume_ui=Some((45,false));h.hover(Pos2::new(WIN_W/2.0,12.0),1.0);h.hover(H::local(367.0,118.0),0.2);h.wheel(120.0);
+    h.system_volume=Some((45,false));h.app.volume_ui=h.system_volume;h.app.show_page(0);h.hover(H::local(210.,60.),1.0);h.hover(H::local(367.0,141.0+crate::desk_ui::HEADER),0.2);h.wheel(120.0);
     assert!(h.cmds.contains(&crate::app::Cmd::MusicVolume(crate::smtc::Transport::SetVolume(64),"QQMusic.exe".into())),"音量={:?} 命令={:?} 页={} 指针={:?}",h.app.music_volume_ui,h.cmds,h.app.page,h.cursor);
     assert_eq!(h.app.music_volume_ui,Some((64,false)));
     h.media.source="cloudmusic.exe".into();h.media.volume=Some((22,false));h.frame(vec![]);
     assert_eq!(h.app.music_volume_ui,Some((22,false)),"换播放器立即更新独立音量");
     assert_eq!(h.app.volume_ui,Some((45,false)));
-    h.media.volume=None;h.cmds.clear();h.click(H::local(367.0,118.0));h.wheel(120.0);
+    h.media.volume=None;h.cmds.clear();h.click_card_control("m-volume");h.wheel(120.0);
     assert!(h.cmds.is_empty(),"没有应用会话时不可回退到系统音量");
 }
 
@@ -2595,7 +2600,7 @@ fn music_lyrics_show_in_a_separate_right_column() {
         egui::Shape::Text(text) if text.galley.text()=="Track"=>Some(text.pos),_=>None,
     }).unwrap();
     assert!(title.x<H::local(233.0,0.0).x);
-    h.click_text("词");
+    h.click_card_control("m-lyr");
     assert!(!h.app.show_lyrics);
     h.frame(vec![]);
     assert!(!h.shapes.iter().any(|shape|matches!(&shape.shape,egui::Shape::Text(text) if text.galley.text()=="当前歌词")));
@@ -2674,7 +2679,7 @@ fn music_lyrics_island_toggle_is_independent_and_persistent() {
     h.click(wave.center());
     assert!(h.app.open && h.app.page()==crate::app::MUSIC_PAGE);
     h.hover(H::local(250.,60.),1.);
-    h.click_text("灵动胶囊歌词");
+    h.click_text("灵动岛歌词");
     assert!(h.app.settings.island_lyrics);
     assert!(!h.app.show_lyrics && !h.app.settings.lyrics_enabled);
     let saved=crate::model::Settings::load();
@@ -3194,9 +3199,9 @@ fn hold_open_shelf_tabs_and_all_page_exit() {
         h.app.settings.visible_pages.fill(true);
         h.app.choose_tab(&tab);
         h.hover(H::local(300., 60.), 1.0);
-        assert_eq!(h.app.shelf_tab, expected);
+        assert_eq!(h.app.desk.view==crate::capsule_desk::View::Clipboard, expected==1);
         let pin=h.ctx.read_response(pin_id).expect("中转站和剪贴板都应提供图钉").rect.center();
-        let expected_center = H::local(383., crate::desk_ui::HEADER + 19.);
+        let expected_center = H::local(383., crate::desk_ui::HEADER + 19. + crate::app::PILL_GAP);
         assert!(pin.distance(expected_center) < 1., "pin must align on the transfer action row: {pin:?} {expected_center:?}");
         if expected == 0 {
             let add = h.ctx.read_response(egui::Id::new(("card",true,"shelf-add"))).unwrap();
@@ -3235,11 +3240,10 @@ fn hold_open_header_controls_do_not_overlap_during_page_transitions() {
     h.app.settings.clock_period=2;
     h.power=(Some(100),false);
     h.app.clipboard.lock().push("第一条","09:41");
-    h.app.shelf_tab=1;
     h.app.show_page(1);
     h.hover(H::local(200.0,50.0),0.8);
     let rect=|h:&H,name|h.ctx.read_response(egui::Id::new(("card",true,name))).map(|r|r.rect);
-    for (page,action) in [(3,"clip-clear"),(6,"quota-refresh"),(8,"weather-refresh"),(0,"m-play")] {
+    for (page,action) in [(3,"shelf-add"),(6,"quota-refresh"),(8,"weather-refresh"),(0,"m-play")] {
         h.app.go(page,1.0);
         for _ in 0..40 {
             h.frame(vec![]);
@@ -3254,14 +3258,9 @@ fn hold_open_header_controls_do_not_overlap_during_page_transitions() {
         }
         assert!(rect(&h,action).is_some());
         if page==3 {
-            let tabs=h.ctx.read_response(egui::Id::new(("card",true,("shelf-tab",1usize)))).unwrap().rect;
-            let date=h.shapes.iter().find_map(|s|match &s.shape{
-                egui::Shape::Text(text) if text.galley.text()=="10月28日 周三"=>Some(text.visual_bounding_rect()),
-                _=>None,
-            }).unwrap();
-            assert!(date.left()-24.0>=tabs.right(),"电池和日期不能覆盖分栏：{date:?} {tabs:?}");
+            assert!(h.ctx.read_response(egui::Id::new(("card",true,("shelf-tab",1usize)))).is_none());
             h.click(rect(&h,"hold-open").unwrap().center());
-            h.app.shelf_tab=0;h.frame(vec![]);
+            h.app.show_page(3);h.frame(vec![]);
             assert!(!rect(&h,"shelf-add").unwrap().intersects(rect(&h,"header-music").unwrap()));
         }
     }
@@ -3453,13 +3452,13 @@ fn wheel_overflowing_shelf_stays_at_both_edges(){
         h.app.shelf_first=0;h.app.show_page(3);
         let last=count-5;
         for (delta,first) in [(40.0_f32,0),(-40.0,1),(-400.0,last),(-40.0,last),(40.0,last-1),(400.0,0),(40.0,0)]{
-            h.hover(H::local(300.0,60.0),0.7);
+            h.hover(H::local(300.0,101.0),0.7);
             for _ in 0..(delta.abs() as usize/40){h.wheel(delta.signum()*40.0);}
             assert_eq!(h.app.page,3,"中转站溢出后连续滚动或停顿再滚都应留在本页，条数 {count}");
             assert_eq!(h.app.shelf_first,first);
         }
         for (delta,page) in [(-40.0,4),(40.0,2)]{
-            h.hover(H::local(300.0,60.0),0.7);
+            h.hover(H::local(300.0,101.0),0.7);
             h.click_card_control(if delta < 0.0 { "nav-r" } else { "nav-l" });
             assert_eq!(h.app.page,page,"中转站溢出后仍应允许箭头切页");
             h.app.show_page(3);h.hover(H::local(210.0,18.0),0.3);h.wheel(delta);
@@ -3494,13 +3493,13 @@ fn wheel_clipboard_stays_at_both_edges() {
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let mut h=H::new();
     h.app.show_page(3);
-    h.app.shelf_tab=1;
+    h.app.show_clipboard();
     for count in [crate::pages::CLIP_ROWS+1] {
         h.app.clipboard.lock().items.clear();
         for i in 0..count { h.app.clipboard.lock().push(&i.to_string(), "09:00"); }
         let last=count.saturating_sub(crate::pages::CLIP_ROWS);
         for (delta, first) in [(40.0,0),(-40.0,last),(-40.0,last),(40.0,0),(40.0,0)] {
-            h.hover(H::local(300.0,60.0),0.4);
+            h.hover(H::local(300.0,101.0),0.4);
             h.wheel(delta);
             assert_eq!(h.app.page,3);
             assert_eq!(h.app.clip_first,first);
@@ -4534,7 +4533,7 @@ fn todo_ime_first_backspace_keeps_committed_text(){
 #[test]
 fn todo_ime_focus_change_preserves_empty_draft(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());let mut h=H::new();
-    h.app.show_page(4);h.hover(H::local(300.0,60.0),1.0);h.click(H::local(70.0,109.0));h.cmds.clear();
+    h.app.show_page(4);h.hover(H::local(300.0,60.0),1.0);h.click_card_control("t-add");h.cmds.clear();
     h.frame(vec![egui::Event::Ime(egui::ImeEvent::Enabled),egui::Event::WindowFocused(false)]);
     assert!(h.app.adding,"输入法候选窗口造成的失焦不能取消空白待办");
     assert!(h.app.open);
@@ -4598,7 +4597,7 @@ fn todo_ime_event_variants_preserve_mixed_text_and_resume_plain_input(){
 #[test]
 fn blank_todo_draft_closes_when_window_focus_is_lost(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());let mut h=H::new();
-    h.app.show_page(4);h.hover(H::local(300.0,60.0),1.0);h.click(H::local(70.0,109.0));
+    h.app.show_page(4);h.hover(H::local(300.0,60.0),1.0);h.click_card_control("t-add");
     h.cmds.clear();h.frame(vec![egui::Event::WindowFocused(false)]);
     assert!(!h.app.is_editing(),"点击其他软件后空白草稿应自动退出");
     assert!(h.app.todos.items.is_empty());
@@ -4608,9 +4607,11 @@ fn blank_todo_draft_closes_when_window_focus_is_lost(){
 #[test]
 fn todo_input_requests_window_focus_once_and_preserves_typed_drafts(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());let mut h=H::new();
-    h.app.show_page(4);h.hover(H::local(300.0,60.0),1.0);h.cmds.clear();h.click(H::local(70.0,109.0));
+    h.app.show_page(4);h.hover(H::local(300.0,60.0),1.0);h.cmds.clear();h.click_card_control("t-add");
     assert_eq!(h.cmds.iter().filter(|cmd|matches!(cmd,crate::app::Cmd::Focus)).count(),1,"新建时只应请求一次窗口焦点");
-    h.click(H::local(280.0,46.0));assert!(h.app.adding,"点击输入框不能取消草稿");
+    h.frame(vec![]);
+    let field = h.ctx.read_response(egui::Id::new("todo-input")).expect("待办输入框");
+    h.click(field.interact_rect.center());assert!(h.app.adding,"点击输入框不能取消草稿");
     h.frame(vec![egui::Event::Text("尚未保存的内容".into())]);h.cmds.clear();
     h.click(H::local(65.0,60.0));h.frame(vec![egui::Event::WindowFocused(false)]);
     for _ in 0..20{h.frame(vec![]);}
@@ -5468,20 +5469,20 @@ fn focus_page_selects_stopped_phases_and_starts_only_from_play(){
     h.app.settings.focus_minutes=30;h.app.settings.rest_minutes=7;
     h.hover(Pos2::new(WIN_W/2.0,12.0),1.0);h.app.go(1,1.0);h.hover(H::local(260.0,70.0),1.0);
     assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="休息")));
-    h.click(H::local(336.0,106.5));
+    h.click_card_control("f-rest");
     assert!(h.app.pomo.phase==Phase::Rest && !h.app.pomo.running);
     assert_eq!(h.app.pomo.remaining,420.0,"休息采用设置中的时长");
-    h.click(H::local(264.0,106.5));assert!(h.app.pomo.running);
-    h.click(H::local(264.0,106.5));assert!(!h.app.pomo.running);
+    h.click_card_control("f-start");assert!(h.app.pomo.running);
+    h.click_card_control("f-start");assert!(!h.app.pomo.running);
     let paused=h.app.pomo.remaining;for _ in 0..30 {h.frame(vec![]);}assert_eq!(h.app.pomo.remaining,paused);
-    h.click(H::local(264.0,106.5));assert!(h.app.pomo.running && h.app.pomo.phase==Phase::Rest);
-    h.click(H::local(336.0,106.5));assert!(h.app.pomo.running,"点击当前阶段不重置计时");
-    h.click(H::local(192.0,106.5));assert!(h.app.pomo.phase==Phase::Focus && !h.app.pomo.running);
+    h.click_card_control("f-start");assert!(h.app.pomo.running && h.app.pomo.phase==Phase::Rest);
+    h.click_card_control("f-rest");assert!(h.app.pomo.running,"点击当前阶段不重置计时");
+    h.click_card_control("f-focus");assert!(h.app.pomo.phase==Phase::Focus && !h.app.pomo.running);
     assert_eq!(h.app.pomo.remaining,1800.0);
-    h.click(H::local(264.0,106.5));assert!(h.app.pomo.running);
-    h.click(H::local(336.0,106.5));assert!(h.app.pomo.phase==Phase::Rest && !h.app.pomo.running);
-    h.click(H::local(264.0,106.5));assert!(h.app.pomo.running);
-    h.click(H::local(329.0,50.0));assert!(!h.app.pomo.running && h.app.pomo.phase==Phase::Rest);
+    h.click_card_control("f-start");assert!(h.app.pomo.running);
+    h.click_card_control("f-rest");assert!(h.app.pomo.phase==Phase::Rest && !h.app.pomo.running);
+    h.click_card_control("f-start");assert!(h.app.pomo.running);
+    h.click_card_control("f-reset");assert!(!h.app.pomo.running && h.app.pomo.phase==Phase::Rest);
     assert_eq!(h.app.pomo.remaining,420.0,"重置应保留休息阶段");
 }
 
@@ -5499,9 +5500,9 @@ fn collapsed_focus_uses_tomato_and_rest_uses_a_white_cup(){
         if phase==Phase::Focus {assert!(tomato,"专注时应显示红色番茄水位");}
         else {
             assert!(!tomato,"休息时应替换番茄");
-            assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Rect(r) if r.fill==egui::Color32::from_rgb(245,242,234) && (7.0..13.0).contains(&r.rect.width()) && (5.0..10.0).contains(&r.rect.height()))),"休息时应显示白瓷茶杯");
+            assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Rect(r) if r.fill==egui::Color32::from_rgb(246,241,232) && (7.0..13.0).contains(&r.rect.width()) && (5.0..10.0).contains(&r.rect.height()))),"休息时应显示白瓷茶杯");
         }
-        assert!((h.hit.height()-34.0).abs()<0.1,"图标不能撑高常驻岛");
+        assert!((h.app.h.pos-(crate::app::BAR_H+if h.app.settings.pet {6.}else{0.})).abs()<0.1,"图标不能撑高常驻岛");
     }
 }
 
@@ -9569,18 +9570,18 @@ fn feature_gallery(){
     h.app.open_task_reminder(3);
     shoot_feature(&mut h,&mut r,&dest,"todo-picker",60,Some(H::local(120.0,60.0)),today);
     // 剪贴板
-    let mut h=H::new();let mut r=feature_raster();h.app.show_page(3);h.app.shelf_tab=1;
+    let mut h=H::new();let mut r=feature_raster();h.app.show_page(3);h.app.show_clipboard();
     shoot_feature(&mut h,&mut r,&dest,"clip-empty",60,Some(H::local(120.0,60.0)),today);
     {let mut hist=h.app.clipboard.lock();hist.items.clear();
         for (i,t) in ["https://github.com/Renly1994/xiaotang-daozai/releases","会议纪要：\n1. 周三前确认岛仔竖版方案\n2. 剪贴板记录上线","13800138000","SELECT * FROM todo WHERE repeat > 0 ORDER BY due;","验证码 482913"].iter().enumerate(){hist.push(t,&format!("09:{:02}",30+i));}
         hist.items[3].pinned=true;}
     shoot_feature(&mut h,&mut r,&dest,"clip-list",30,Some(H::local(200.0,66.0)),today);
-    h.app.shelf_tab=0;
+    h.app.show_page(3);
     let file=std::env::temp_dir().join("Jino的小岛周报.docx");std::fs::write(&file,b"x").unwrap();h.app.shelf.items=vec![file];
     shoot_feature(&mut h,&mut r,&dest,"shelf-files",30,Some(H::local(120.0,60.0)),today);
     h.app.confirm_clear=Some(h.app.t);
     shoot_feature(&mut h,&mut r,&dest,"shelf-confirm",5,Some(H::local(120.0,60.0)),today);
-    h.app.settings.clipboard_history=false;h.app.shelf_tab=1;
+    h.app.settings.clipboard_history=false;h.app.show_clipboard();
     shoot_feature(&mut h,&mut r,&dest,"clip-off",30,Some(H::local(120.0,60.0)),today);
 }
 
@@ -9836,7 +9837,7 @@ fn every_home_module_uses_its_own_tile_and_opens_the_matching_view() {
             20=>assert_eq!(h.app.desk.view,View::Agent),
             21=>assert_eq!(h.app.desk.view,View::Messages),
             22=>assert_eq!(h.app.desk.view,View::Controls),
-            23=>{assert_eq!(h.app.page(),3);assert_eq!(h.app.shelf_tab,1);}
+            23=>{assert!(h.app.desk.view==crate::capsule_desk::View::Clipboard);}
             page=>{assert_eq!(h.app.page(),page);assert_eq!(h.app.desk.view,View::Original);}
         }
     }
@@ -10978,7 +10979,7 @@ fn wheel_short_lists_turn_pages(){
         h.app.clipboard.lock().items.clear();
         for i in 0..count{h.app.clipboard.lock().push(&i.to_string(),"09:00");}
         for (delta,page) in [(-40.0,4),(40.0,2)]{
-            h.app.show_page(3);h.app.shelf_tab=1;h.hover(H::local(300.0,60.0),0.5);h.wheel(delta);
+            h.app.show_page(3);h.app.show_clipboard();h.hover(H::local(300.0,101.0),0.5);h.wheel(delta);
             assert_eq!(h.app.page,page,"剪贴板未溢出应翻页，条数 {count}");
         }
     }
@@ -11802,8 +11803,8 @@ fn background_services_follow_the_module_switch(){
     h.app.settings.mail_enabled=true;h.app.settings.clipboard_history=true;h.app.quota.config.enabled=true;
     assert!(h.app.mail_active() && h.app.clipboard_active() && h.app.quota_active());
     for page in [MAIL_PAGE,QUOTA_PAGE,SHELF_PAGE] {h.app.set_page_visible(page,false);}
-    assert!(!h.app.mail_active() && !h.app.clipboard_active() && !h.app.quota_active(),"页面开关就是模块总开关");
-    assert!(!h.app.clipboard.is_enabled(),"中转站关闭后立即停止记录剪贴板");
+    assert!(!h.app.mail_active() && h.app.clipboard_active() && !h.app.quota_active(),"中转站与剪贴板可独立使用");
+    assert!(h.app.clipboard.is_enabled(),"关闭中转站不影响已开启的剪贴板");
     for page in [MAIL_PAGE,QUOTA_PAGE,SHELF_PAGE] {h.app.set_page_visible(page,true);}
     assert!(h.app.clipboard.is_enabled(),"重开时恢复原来的剪贴板记录偏好");
     h.app.settings.mail_enabled=false;h.app.settings.clipboard_history=false;h.app.quota.config.enabled=false;

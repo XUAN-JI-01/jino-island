@@ -13,11 +13,13 @@ mod festival;
 pub(crate) const NEW_YEAR:u8=4;
 mod transfers;
 mod winter;
+pub(crate) fn message_duration(lit:bool)->f64{if lit {7.75}else{2.75}}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Preferences {
     pub access: crate::quick_access::Options,
     pub overview: Option<bool>,
+    pub board: Option<Vec<[u16;5]>>,
     pub active: bool,
     pub ambient: bool,
     pub message_light: bool,
@@ -35,6 +37,7 @@ impl Default for Preferences {
         Self {
             access: Default::default(),
             overview: None,
+            board: None,
             active: false,
             ambient: false,
             message_light: true,
@@ -55,7 +58,6 @@ pub(crate) struct State {
     pub quick:crate::quick_access::State,
     pub trial: Option<(u8, f64)>,
     pub message_at: Option<f64>,
-    pub tour: Option<(usize, f64)>,
     phase: f32,
     load: f32,
     cpu: f32,
@@ -150,6 +152,10 @@ impl App {
         self.settings.dabai.atmosphere.pack == NEW_YEAR ||
             self.atmosphere.trial.is_some_and(|(id,end)|id==NEW_YEAR && self.t<end)
     }
+    pub(crate) fn preview_festival(&self,p:&egui::Painter,b:Rect){
+        festival::silk(p,b,b.height()*0.5,false);
+        festival::ornaments(p,b);
+    }
     pub fn ambient_enabled(&self) -> bool { self.settings.dabai.atmosphere.ambient }
     pub(crate) fn festival_margin(&self) -> f32 {
         if self.new_year() && !self.side() && self.notice.is_none() && self.dabai.peek.is_none() &&
@@ -190,13 +196,6 @@ impl App {
             .downloads
             .update(ctx, prefs.downloads && !env.screen_locked, env.t);
         state.winter.update(ctx, prefs, env, motion && festive, self.dt);
-        if env.screen_locked
-            || env.fullscreen_hidden
-            || self.page != crate::app::WEATHER_PAGE
-            || !self.open
-        {
-            state.tour = None;
-        }
     }
     pub(crate) fn transfer_idle(&self) -> bool {
         self.transfer().is_none()
@@ -345,9 +344,18 @@ impl App {
                 } else {[rgb(6,59,49),rgb(47,209,128),rgb(95,221,213)]}
             } else if progress.is_some() {palette(1,state.light)} else {base};
             let phase=if frozen || !motion {0.} else {state.phase};
-            wash(p,b,r,pal,phase,progress,popup,strip);
+            let fill=if peek && popup { state.message_at.map(|at|((env.t-at)/message_duration(true)).clamp(0.,1.) as f32) } else {None};
+            wash(p,b,r,pal,phase,progress,popup,strip,fill);
         }
         if decorated {festival::ornaments(p,b);}
+        else if festive && self.open && !strip && !popup && b.height()>120. {
+            let placement = match self.desk.view {
+                crate::capsule_desk::View::Controls => festival::Placement::Wide,
+                crate::capsule_desk::View::Original if self.page==crate::app::FOCUS_PAGE && self.subpage.is_none() => festival::Placement::Timer,
+                _ => festival::Placement::Gutters,
+            };
+            festival::card_art(p,b,placement);
+        }
         self.atmosphere
             .winter
             .paint(p, b, env, self.settings.dabai.atmosphere.snow);
@@ -394,6 +402,7 @@ fn wash(
     download: Option<(Option<f32>, bool)>,
     popup: bool,
     strip: bool,
+    message:Option<f32>,
 ) {
     let side = b.height() > b.width();
     let (w, h) = if side {
@@ -425,7 +434,15 @@ fn wash(
             let edge = (v * 2. - 1.).abs();
             let chroma = wave(u * 5. + phase + v * 1.2);
             let hot = color(pal[1], pal[2], chroma);
-            let (rgb, alpha) = if popup {
+            let (rgb, alpha) = if let Some(done)=message {
+                let front=done*1.08 - 0.035 + 0.013*(phase*2.5+v*4.2).sin();
+                let d=u-front;
+                let f=(0.5-d*8.).clamp(0.,1.);
+                let filled=f*f*(3.-2.*f);
+                let glint=(-d*d*360.).exp();
+                (color(pal[0],hot,0.38+0.32*edge+0.16*arc+0.12*glint),
+                 filled*(0.38+0.32*edge+0.06*arc)+glint*0.23)
+            }else if popup {
                 // Counter-moving lobes travel along the rim. Keep the centre dark
                 // and never mix the source colour with a white specular stripe.
                 let bend = (v-0.5) * (u*5. + phase).cos();

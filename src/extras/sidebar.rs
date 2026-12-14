@@ -141,6 +141,7 @@ impl App {
                             for group in features.iter().filter(|(_, first, last, _)| {
                                 (*first..=*last).contains(&mapping)
                                     || (*first == 6 && page == crate::app::MAIL_PAGE)
+                                    || (*first == super::SETTINGS_TAB_CLIPBOARD && page == crate::app::SHELF_PAGE)
                             }) {
                                 let bit = 1u32 << group.1;
                                 if seen & bit == 0 {

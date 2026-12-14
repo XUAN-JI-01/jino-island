@@ -21,7 +21,7 @@ impl App {
             Tab::Agent=>self.settings.dabai.agent,
             Tab::Messages=>self.settings.notifications,
             Tab::Controls=>self.settings.dabai.controls_enabled,
-            Tab::Clipboard=>self.module_on(SHELF_PAGE) && self.settings.clipboard_history,
+            Tab::Clipboard=>self.clipboard_active(),
             Tab::Page(page)=>self.module_on(page),
             Tab::Home=>false,
         }

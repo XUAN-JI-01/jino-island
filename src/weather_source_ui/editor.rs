@@ -64,7 +64,7 @@ impl State {
                 "https://console.qweather.com/",
             );
             if ui.link(crate::tr!("配置教程 ↗", "Setup guide ↗")).clicked() {
-                self.tutorial_page = 0;
+                self.tutorial_page = 0; self.guide_step=0;
                 self.tutorial_open = true;
             }
             // In an unverified expanded draft the city controls may be below the fold.

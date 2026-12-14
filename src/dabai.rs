@@ -115,6 +115,7 @@ impl App {
         } else {
             self.navigation_pages().for_each(add_page);
         }
+        if (all || self.clipboard_active()) && !tabs.contains(&Tab::Clipboard) {tabs.push(Tab::Clipboard);}
         // Move saved entries into their slots. Hidden or unknown keys leave the
         // remaining defaults in order, without allocating a string for each comparison.
         let mut next = 0;
@@ -139,8 +140,8 @@ impl App {
         self.dabai.last_tab=Some(tab.clone());self.desk.reply_selected=None;
         self.desk.overflow=false;self.desk.setup=false;self.desk.selected=None;self.desk.message_focus=None;self.desk.feedback.clear();
         self.dabai.peek=None;
-        match tab {Tab::Home=>self.desk.view=View::Home, Tab::Controls=>self.desk.view=View::Controls,Tab::Agent=>self.desk.view=View::Agent,Tab::Messages=>self.desk.view=View::Messages,Tab::Clipboard=>{self.show_page(3);self.shelf_tab=1;},
-            Tab::Page(i)=>{self.show_page(*i);if *i==3{self.shelf_tab=0;}}}
+        match tab {Tab::Home=>self.desk.view=View::Home, Tab::Controls=>self.desk.view=View::Controls,Tab::Agent=>self.desk.view=View::Agent,Tab::Messages=>self.desk.view=View::Messages,Tab::Clipboard=>self.show_clipboard(),
+            Tab::Page(i)=>self.show_page(*i)}
         if self.open && self.desk.view != previous_view { self.desk.view_entered = Some(self.t); }
     }
     pub(crate) fn foreground_tab(executable:&str,title:&str)->Option<Tab> {

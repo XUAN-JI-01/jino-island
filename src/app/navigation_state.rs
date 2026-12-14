@@ -17,7 +17,22 @@ impl App {
     }
     pub fn module_on(&self,page:usize)->bool { self.settings.visible_pages.get(page)==Some(&true) }
     pub fn mail_active(&self)->bool { self.settings.mail_enabled && self.module_on(MAIL_PAGE) }
-    pub fn clipboard_active(&self)->bool {self.settings.clipboard_history && self.module_on(SHELF_PAGE)}
+    pub fn clipboard_active(&self)->bool {self.settings.clipboard_history}
+    pub(crate) fn show_clipboard(&mut self) {
+        self.cancel_edit();
+        self.subpage=None;
+        self.notice=None;
+        self.confirm_clear=None;
+        self.clip_confirm_clear=None;
+        self.music_volume_open=false;
+        self.desk.overflow=false;
+        self.desk.view=crate::capsule_desk::View::Clipboard;
+        self.open=true;
+        self.forced_open_until=self.t+4.;
+        self.tune_morph(true);
+        self.w.target=PW;
+        self.h.target=self.expanded_height();
+    }
     pub fn quota_active(&self)->bool {self.quota.config.enabled && self.module_on(QUOTA_PAGE)}
 
     pub fn migrate_merged_switches(&mut self) {
@@ -46,8 +61,7 @@ impl App {
                 self.clear_module_reminders(page);
             }
         }
-        if page==SHELF_PAGE {self.clipboard.set_enabled(self.clipboard_active());}
-        if !self.module_on(self.page) {
+        if !self.module_on(self.page) && self.desk.view==crate::capsule_desk::View::Original {
             let next=self.navigation_pages().next();
             if let Some(next)=next {self.go(next,1.);}
         }
@@ -81,7 +95,7 @@ impl App {
             let mut previous=None;
             let mut target=None;
             while let Some(page)=enabled.next() {
-                if page==self.page {
+                if page==if self.desk.view==crate::capsule_desk::View::Clipboard && self.module_on(SHELF_PAGE){SHELF_PAGE}else{self.page} {
                     target=if next {Some(enabled.next().unwrap_or(first))} else {
                         Some(previous.unwrap_or_else(||enabled.last().unwrap_or(first)))
                     };
@@ -97,6 +111,7 @@ impl App {
     pub(crate) fn go(&mut self, page:usize, dir:f32) {
         if !self.module_on(page){return;}
         self.desk.view=crate::capsule_desk::View::Original;
+        self.clip_confirm_clear=None;
         self.desk.message_focus.take();
         self.desk.overflow=false;
         if page==self.page{return;}

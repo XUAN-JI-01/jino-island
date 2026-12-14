@@ -17,6 +17,7 @@ mod menu;
 mod settings;
 pub(crate) use cities::{city_option, city_row};
 mod forecast;
+pub(crate) mod outlook;
 mod resident;
 mod runtime;
 use forecast::paint_forecast;

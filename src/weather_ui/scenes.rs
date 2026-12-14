@@ -1,35 +1,5 @@
 use super::*;
 use std::time::Duration;
-const NAMES: [(&str, &str); 13] = [
-    ("晴空", "Sunlight"),
-    ("星夜", "Starlight"),
-    ("浮云", "Clouds"),
-    ("阴天", "Overcast"),
-    ("薄雾", "Haze"),
-    ("小雨", "Drizzle"),
-    ("骤雨", "Downpour"),
-    ("雷雨", "Thunder"),
-    ("雨夹雪", "Sleet"),
-    ("小雪", "Flurries"),
-    ("大雪", "Snowfall"),
-    ("长风", "Gusts"),
-    ("晚霞", "Sunset"),
-];
-fn symbol(scene: usize, day: bool) -> Kind {
-    match scene {
-        0 | 12 => Kind::Sun,
-        1 => Kind::Moon,
-        2 if day => Kind::Partly,
-        2 => Kind::PartlyNight,
-        3 => Kind::Cloud,
-        4 => Kind::Fog,
-        5 => Kind::Drizzle,
-        6 => Kind::Rain,
-        7 => Kind::Thunder,
-        8..=10 => Kind::Snow,
-        _ => Kind::Cloud,
-    }
-}
 fn classify(code: u8, day: bool, wind: f32) -> usize {
     match code {
         95..=99 => 7,
@@ -228,21 +198,6 @@ fn scene_art(c: &Card, index: usize, day: bool, t: f32, sample: bool, wind: f32,
         }
     }
 }
-fn control(c: &Card, x: f32, y: f32, w: f32, label: &str, id: &'static str) -> bool {
-    let r = c
-        .hit(x - w * 0.5, y - 8., w, 16., id)
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    c.fill(
-        x - w * 0.5,
-        y - 7.5,
-        w,
-        15.,
-        7.5,
-        paint::alpha(theme::CYAN, if r.hovered() { 0.28 } else { 0.13 }),
-    );
-    c.centered_text(x, y, label, 9.5, W::Semibold, theme::CYAN, H::Center);
-    r.clicked()
-}
 impl App {
     pub(super) fn weather_motion(&self, c: &Card, env: &Env) -> bool {
         self.settings.dabai.atmosphere.forecast
@@ -256,83 +211,11 @@ impl App {
             && c.ui.ctx().style().animation_time > 0.
             && c.ui.is_rect_visible(c.rect(24., 34., 370., 120.))
     }
-    pub(super) fn weather_scene(&mut self, c: &Card, env: &Env) -> bool {
+    pub(super) fn weather_scene(&mut self, c: &Card, env: &Env) {
         let motion = self.weather_motion(c, env);
         let t = if motion { (env.t % 3600.) as f32 } else { 0. };
-        if let Some((mut i, start)) = self.atmosphere.tour {
-            if env.t - start >= 5. && motion {
-                i = (i + 1) % NAMES.len();
-                self.atmosphere.tour = Some((i, env.t));
-            }
-            scene_art(c, i, i != 1, t, true, 16., 1.);
-            icon_at(c, 143., 81., 60., symbol(i, i != 1), motion.then_some(t));
-            c.centered_text(
-                202.,
-                65.,
-                &crate::tr!("漫游  ·  {:02} / 13","Tour  ·  {:02} / 13";i+1),
-                10.5,
-                W::Regular,
-                theme::GRAY,
-                H::Left,
-            );
-            c.centered_text(
-                202.,
-                91.,
-                if !crate::locale::is_english() {
-                    NAMES[i].0
-                } else {
-                    NAMES[i].1
-                },
-                22.,
-                W::Bold,
-                theme::WHITE,
-                H::Left,
-            );
-            for j in 0..13 {
-                c.circle(
-                    149.5 + j as f32 * 10.,
-                    123.,
-                    if i == j { 2.6 } else { 1.45 },
-                    if i == j { theme::CYAN } else { theme::GRAY },
-                );
-            }
-            if control(
-                c,
-                123.,
-                147.,
-                61.,
-                crate::tr!("上一幕", "Previous"),
-                "scene-prev",
-            ) {
-                self.atmosphere.tour = Some(((i + 12) % 13, env.t));
-            }
-            if control(
-                c,
-                296.,
-                147.,
-                61.,
-                crate::tr!("下一幕", "Next"),
-                "scene-next",
-            ) {
-                self.atmosphere.tour = Some(((i + 1) % 13, env.t));
-            }
-            if control(
-                c,
-                209.5,
-                147.,
-                83.,
-                crate::tr!("退出漫游", "Exit tour"),
-                "scene-exit",
-            ) {
-                self.atmosphere.tour = None;
-            }
-            if motion {
-                c.ui.ctx().request_repaint_after(Duration::from_millis(40));
-            }
-            return true;
-        }
         if self.weather.picker_open {
-            return false;
+            return;
         }
         if let Some(s) = self.weather.snapshot.as_ref().filter(|_| motion) {
             let now = chrono::Utc::now().timestamp();
@@ -360,26 +243,10 @@ impl App {
             scene_art(c, index, s.day, t, false, wind, factor);
             c.ui.ctx().request_repaint_after(Duration::from_millis(55));
         }
-        if control(
-            c,
-            209.5,
-            if self.weather.snapshot.is_some() {
-                109.
-            } else {
-                64.
-            },
-            44.,
-            crate::tr!("漫游", "Tour"),
-            "weather-tour",
-        ) {
-            self.atmosphere.tour = Some((0, env.t));
-        }
-        false
     }
 }
 #[test]
-fn thirteen_unique_scenes_and_weather_mapping() {
-    assert_eq!(NAMES.len(), 13);
+fn live_weather_mapping() {
     for (code, day, scene) in [
         (0, true, 0),
         (0, false, 1),

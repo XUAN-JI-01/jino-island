@@ -8,12 +8,14 @@ impl State {
         cmds: &mut Vec<Cmd>,
         displays: &[Display],
         target: Option<&str>,
+        slot: usize,
     ) {
         let ctx = c.ui.ctx();
         if c.live && !env.recording {
             self.refresh_home(ctx, displays);
         }
         for (i, title) in ["Wi-Fi", crate::tr!("蓝牙", "BT")].into_iter().enumerate() {
+            if i != slot { continue; }
             let y = 50. + 23. * i as f32;
             let state = self.radios.value[i];
             let ink = if state == RadioState::On {
@@ -81,6 +83,7 @@ impl State {
                 Color32::from_rgb(107, 198, 255),
             ),
         ] {
+            if slot != 3-i { continue; }
             let icon = if level.is_some() {
                 theme::WHITE
             } else {

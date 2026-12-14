@@ -1,5 +1,7 @@
 //! Opt-in download observation. Read the destination preference, temporary file
 //! metadata, active progress and completions since enabling. No URL or file content.
+#[cfg(windows)]
+mod chromium;
 use eframe::egui;
 use std::{
     collections::HashMap,
@@ -110,6 +112,7 @@ fn browser_time() -> i64 {
 }
 #[cfg(windows)]
 struct BrowserSources {
+    journal: chromium::Journal,
     started: i64,
     next: Instant,
     profiles: Vec<PathBuf>,
@@ -123,6 +126,7 @@ struct BrowserSources {
 impl BrowserSources {
     fn new() -> Self {
         Self {
+            journal: Default::default(),
             started: browser_time(),
             next: Instant::now(),
             profiles: Vec::new(),
@@ -164,9 +168,8 @@ impl BrowserSources {
                     }
                 }
                 let db = path.join("History");
-                if db.is_file() {
-                    self.profiles.push(db);
-                }
+                // A newly started browser can create its database after discovery.
+                self.profiles.push(db);
             }
         }
     }
@@ -256,7 +259,11 @@ impl BrowserSources {
         for path in &self.folders {
             files.extend(collect(path));
         }
-        let completed = self.sample(&mut files);
+        let history = self.sample(&mut files);
+        let completed = self
+            .journal
+            .scan(&self.profiles, self.started, &mut files)
+            .or(history);
         let mut view = scanner.observe(files, now);
         if completed.is_some() {
             view.finished = completed;
@@ -307,12 +314,18 @@ impl Scanner {
                     part.dest = prev.dest.clone();
                     part.existing = prev.existing;
                 }
-            } else if part
-                .modified
-                .and_then(|m| m.elapsed().ok())
-                .is_some_and(|d| d < Duration::from_secs(8))
+            } else if part.total.is_some()
+                || part
+                    .modified
+                    .and_then(|m| m.elapsed().ok())
+                    .is_some_and(|d| d < Duration::from_secs(8))
             {
                 self.live.insert(key.clone(), now);
+            }
+            if part.total.is_some()
+                && past.is_some_and(|p| p.bytes > 0 && part.bytes == 0 && p.dest == part.dest)
+            {
+                part.bytes = past.unwrap().bytes;
             }
             if self
                 .live
@@ -396,7 +409,7 @@ fn start(ctx: egui::Context) -> Option<Worker> {
                 }
                 busy = active;
                 if !matches!(
-                    halt.recv_timeout(Duration::from_millis(if busy { 700 } else { 1500 })),
+                    halt.recv_timeout(Duration::from_millis(if busy { 420 } else { 1200 })),
                     Err(mpsc::RecvTimeoutError::Timeout)
                 ) {
                     break;
@@ -435,8 +448,8 @@ impl Monitor {
                     .total
                     .map(|n| (self.bytes as f32 / n as f32).clamp(0., 0.999));
                 if let Some(path) = snapshot.finished {
-                    self.finished = Some((path, t + 7.));
-                    ctx.request_repaint_after(Duration::from_secs(7));
+                    self.finished = Some((path, t + 9.));
+                    ctx.request_repaint_after(Duration::from_secs(9));
                 }
             }
         }

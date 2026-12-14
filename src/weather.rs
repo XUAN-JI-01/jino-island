@@ -393,3 +393,14 @@ include!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/compat_v305/weather.rs"
 ));
+
+/// Optional, hourly, separate from the forecast and from QWeather's key budget.
+pub(crate) fn air_quality((lat,lon):(f64,f64))->Option<(u16,i64)> {
+    let mut url=url::Url::parse("https://air-quality-api.open-meteo.com/v1/air-quality").ok()?;
+    url.query_pairs_mut().append_pair("latitude",&format!("{lat:.3}")).append_pair("longitude",&format!("{lon:.3}"))
+        .append_pair("current","us_aqi").append_pair("timeformat","unixtime");
+    let data=network::get(&network::http_agent(),&url,"空气质量").ok()?;
+    let value=data["current"]["us_aqi"].as_f64()?;
+    let at=data["current"]["time"].as_i64()?;
+    ((0.0..=500.0).contains(&value) && chrono::Utc::now().timestamp().abs_diff(at)<7200).then_some((value.round() as u16,at))
+}

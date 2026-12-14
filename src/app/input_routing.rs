@@ -11,7 +11,8 @@ impl App {
             let picker_was_open = self.calendar.draft.as_mut().and_then(|draft|draft.picker.take()).is_some();
             if !picker_was_open { self.cancel_edit(); }
         }
-        let eligible = self.desk.view == crate::capsule_desk::View::Original && !self.desk.overflow
+        let clips=self.desk.view==crate::capsule_desk::View::Clipboard;
+        let eligible = (clips || self.desk.view == crate::capsule_desk::View::Original) && !self.desk.overflow
             && (self.todo_choosing || !self.is_editing()) && self.open && hovered && self.reveal > 0.95;
         if !eligible { self.wheel_delta = 0.; return; }
         if escape && ctx.input(|i| i.key_pressed(egui::Key::Escape)) { self.hover_lock = true; }
@@ -21,11 +22,11 @@ impl App {
             return;
         }
         let Some(cursor) = env.cursor.filter(|_|dy != 0.).map(|p| p - content.to_vec2()) else { return; };
-        let mail = self.page == MAIL_PAGE && match self.mail.open_uid {
+        let mail = !clips && self.page == MAIL_PAGE && match self.mail.open_uid {
             Some(_) => inside,
             None => !self.mail.accounts.is_empty() && self.mail_list_bounds().contains(cursor),
         };
-        let volume = self.page == MUSIC_PAGE && (hit(cursor, 354.,106.,380.,130.)
+        let volume = !clips && self.page == MUSIC_PAGE && (hit(cursor, 354.,127.,380.,155.)
             || self.music_volume_open && self.music_volume_bounds().contains(cursor));
         if mail || volume { self.wheel_delta = 0.; return; }
         let continuous = self.t - self.wheel_at <= 0.18 && self.wheel_delta * dy >= 0.;
@@ -41,8 +42,14 @@ impl App {
     }
 
     fn advance_scroll(&mut self, p:Pos2, env:&Env, next:bool) -> bool {
+        if self.desk.view==crate::capsule_desk::View::Clipboard {
+            let last=self.clipboard.lock().items.len().saturating_sub(crate::pages::CLIP_ROWS);
+            if last==0 || !hit(p,35.,27.,384.,164.) {return false;}
+            self.clip_first=if next{self.clip_first.saturating_add(1).min(last)}else{self.clip_first.saturating_sub(1)};
+            return true;
+        }
         if self.page == MUSIC_PAGE && self.show_lyrics && self.lyric_fallback().is_some()
-            && hit(p, 243., 28., 379., 102.)
+            && hit(p, 222., 30., 379., 84.)
         {
             if let Some(lyrics) = self.ly.lyrics.as_ref().filter(|l| l.synced && !l.lines.is_empty()) {
                 let line = self.ly.browsing_line.filter(|(_, until)| *until > self.t)
@@ -55,12 +62,7 @@ impl App {
         let limit = match self.page {
             CALENDAR_PAGE => self.calendar_scroll(p, env),
             TODO_PAGE if hit(p,196.,31.,377.,124.) => Some((&mut self.todo_first, self.todos.items.len().saturating_sub(3))),
-            SHELF_PAGE => match self.shelf_tab {
-                1 if hit(p,42.,31.,377.,124.) => Some((&mut self.clip_first, self.clipboard.lock().items.len().saturating_sub(crate::pages::CLIP_ROWS))),
-                1 => None,
-                _ if hit(p,36.,28.,383.,128.) => Some((&mut self.shelf_first, self.shelf.items.len().saturating_sub(5))),
-                _ => None,
-            },
+            SHELF_PAGE if hit(p,36.,28.,383.,153.) => Some((&mut self.shelf_first, self.shelf.items.len().saturating_sub(5))),
             PERFORMANCE_PAGE if crate::performance_ui::list_area().contains(p) => {
                 let last = self.performance_list_max();
                 Some((&mut self.performance.list_first, last))

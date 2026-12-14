@@ -701,7 +701,40 @@ fn netease_compatibility_card_keeps_transport_and_does_not_offer_seeking() {
 }
 
 #[test]
-fn island_122_tour_is_separate_and_returns_to_live(){
+fn music_gallery_127(){
+ let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+ let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS") else{return};
+ let mut h=H::new();h.app.settings.skin=crate::model::Skin::Classic;
+ h.app.opts.fetch_lyrics=false;
+ h.app.settings.island_lyrics=true;h.app.show_lyrics=true;
+ h.media=crate::smtc::NowPlaying{title:"沿途的风".to_owned(),artist:"演示音乐".into(),source:"cloudmusic.exe".into(),duration:240.,position:77.,playing:true,volume:Some((62,false)),..Default::default()};
+ h.app.show_page(0);
+ h.hover(H::local(160.,64.),0.6);
+ h.app.set_lyrics("沿途的风","演示音乐",240.,crate::lyrics::parse_lrc("[01:11]云慢慢越过山坡\n[01:15]沿途的风吹过我身旁\n[01:20]海浪在远处合唱"));
+ let mut raster=feature_raster();
+ for name in ["music-card","music-volume","music-hidden"]{
+    h.app.music_volume_open=name=="music-volume";
+    if name=="music-hidden"{h.app.show_lyrics=false;}
+    shoot_feature(&mut h,&mut raster,std::path::Path::new(&dir),name,64,Some(H::local(160.,64.)),"2026-12-14");
+ }
+}
+#[test]
+fn focus_gallery_127(){
+ let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+ let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS") else{return};
+ let mut h=H::new();h.app.settings.skin=crate::model::Skin::Classic;
+ h.app.settings.focus_minutes=25;
+ h.app.show_page(1);
+ h.app.pomo.remaining=635.;h.app.pomo.running=true;
+ let mut raster=feature_raster();
+ for name in ["focus-running","focus-paused","focus-break"]{
+    if name=="focus-paused"{h.app.pomo.running=false;}
+    if name=="focus-break"{h.app.pomo.phase=crate::app::Phase::Rest;h.app.pomo.remaining=140.;}
+    shoot_feature(&mut h,&mut raster,std::path::Path::new(&dir),name,64,Some(H::local(300.,74.)),"2026-12-14");
+ }
+}
+#[test]
+fn live_weather_only_127(){
     let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let mut h=H::new();
     let report=crate::weather::Snapshot {place:"杭州".into(),temp:14.,feels:Some(13.),code:63,day:true,
@@ -709,27 +742,15 @@ fn island_122_tour_is_separate_and_returns_to_live(){
         days:["今天","明天","周三","周四","周五","周六","周日"].into_iter().map(|label|crate::weather::Day{label:label.into(),high:19.,low:11.,code:2,..Default::default()}).collect(),
         at:chrono::Utc::now().timestamp(),..Default::default()};
     h.app.weather.snapshot=Some(report.clone());h.app.settings.skin=crate::model::Skin::Classic;
-    h.app.show_page(8);h.hover(H::local(250.,60.),1.);
+    h.app.show_page(8);if std::env::var_os("JINO_STATUS_SHOTS").is_none(){h.hover(H::local(250.,60.),1.);}
     let mut raster=feature_raster();
     let shoot=|h:&mut H,raster:&mut crate::preview_raster::Raster,name:&str|{
         if let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS"){
-            shoot_feature(h,raster,std::path::Path::new(&dir),name,6,Some(H::local(250.,60.)),"2026-12-14");
+            shoot_feature(h,raster,std::path::Path::new(&dir),name,66,Some(H::local(250.,60.)),"2026-12-14");
         }
     };
-    let tap=|h:&mut H,key:&'static str|{
-        let button=h.ctx.read_response(egui::Id::new(("card",true,key))).expect(key);
-        h.click(button.interact_rect.center());h.hover(H::local(250.,60.),0.08);
-    };
-    shoot(&mut h,&mut raster,"weather-live");tap(&mut h,"weather-tour");
-    for i in 0..13 {
-        assert_eq!(h.app.atmosphere.tour.map(|p|p.0),Some(i));
-        shoot(&mut h,&mut raster,&format!("tour-{i:02}"));
-        tap(&mut h,"scene-next");
-    }
-    tap(&mut h,"scene-prev");
-    assert_eq!(h.app.atmosphere.tour.map(|p|p.0),Some(12));
-    tap(&mut h,"scene-exit");
-    assert!(h.app.atmosphere.tour.is_none());
+    shoot(&mut h,&mut raster,"weather-live");
+    assert!(h.ctx.read_response(egui::Id::new(("weather-tour",true))).is_none());
     assert_eq!(h.app.weather.snapshot,Some(report));
 }
 #[test]
@@ -877,6 +898,8 @@ fn island_122_overview_and_free_canvas(){
     }
     assert!(h.cmds.iter().any(|cmd|matches!(cmd,crate::app::Cmd::SetVolume(48..=52))));
     h.click_card_control("home-layout");h.hover(H::local(200.,143.),0.8);
+    assert!(h.app.overview_mode());
+    h.click_card_control("home-mode");h.hover(H::local(200.,143.),0.4);
     assert!(!h.app.overview_mode());
     let (layout,width)=h.app.home_canvas(h.app.expanded_width());
     assert_eq!(layout.pages,1);
@@ -956,6 +979,12 @@ fn market_123_edit_home_saves_only_on_command(){
     };
     settle(&mut h);settle(&mut h);
     h.click_card_control("home-layout");settle(&mut h);
+    assert!(h.app.editing_home() && h.app.overview_mode());
+    h.click_card_control("home-picker");settle(&mut h);
+    h.click_card_control(("pick-board",7usize));settle(&mut h);
+    h.click_card_control("home-picker");settle(&mut h);
+    assert!(h.app.settings.dabai.atmosphere.board.is_none());
+    h.click_card_control("home-mode");settle(&mut h);
     assert!(h.app.editing_home()&&!h.app.overview_mode());
     shoot(&mut h,&mut raster,"editor123");
     let grip=egui::Id::new(("card-drag",true,("home-resize",100usize)));
@@ -1040,4 +1069,118 @@ fn market_123_messenger_palettes_are_distinct() {
     }
     assert_eq!(seen.len(),10);
     assert!(Source::Windows(usize::MAX).sweep().is_none());
+}
+
+#[test]
+fn separate_transfer_127(){
+ let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+ let mut h=H::new();h.app.settings.skin=crate::model::Skin::Classic;
+ h.app.settings.clipboard_history=true;
+ h.app.show_page(3);h.app.forced_open_until=30.;
+ let mut raster=feature_raster();
+ for name in ["shelf-card","shelf-populated","clip-card","clip-empty-card","clip-off-card"]{
+   match name{
+     "shelf-populated"=>{h.app.shelf.items=vec!["会议笔记.txt".into(),"出行计划.pdf".into(),"设计稿.svg".into()];},
+     "clip-card"=>{
+       h.app.set_page_visible(3,false);assert!(h.app.toolbar(false).contains(&crate::dabai::Tab::Clipboard));
+       h.app.choose_tab(&crate::dabai::Tab::Clipboard);
+       let mut history=h.app.clipboard.lock();
+       history.items.clear();
+       for (i,t) in ["今天的工作已完成","https://github.com/XUAN-JI-01/jino-island","周三碰面\n记得带上设计稿","新年皮肤配色方案"].iter().enumerate(){history.push(t,&format!("12:3{i}"));}
+       history.items[0].pinned=true;
+     },
+     "clip-empty-card"=>h.app.clipboard.lock().items.clear(),
+     "clip-off-card"=>h.app.settings.clipboard_history=false,
+     _=>{}
+   }
+   if let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS"){
+     shoot_feature(&mut h,&mut raster,std::path::Path::new(&dir),name,45,Some(H::local(150.,64.)),"2026-12-14");
+   }else{h.hover(H::local(150.,64.),0.7);}
+   assert!(h.ctx.read_response(egui::Id::new(("card",true,("shelf-tab",1usize)))).is_none());
+   if name=="clip-card"{assert!(h.ctx.read_response(egui::Id::new(("card",true,"clip-clear"))).is_some());}
+ }
+}
+
+#[test]
+fn festival_views_127(){
+ let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+ let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS")else{return};
+ let mut h=H::new();h.app.settings.skin=crate::model::Skin::Classic;
+ h.app.settings.dabai.atmosphere.pack=crate::atmosphere::NEW_YEAR;
+ h.app.show_page(1);h.app.forced_open_until=10.;
+ let mut raster=feature_raster();
+ shoot_feature(&mut h,&mut raster,std::path::Path::new(&dir),"newyear-focus",54,Some(H::local(248.,73.)),"2026-12-14");
+ h.app.choose_tab(&crate::dabai::Tab::Controls);
+ shoot_feature(&mut h,&mut raster,std::path::Path::new(&dir),"newyear-controls",48,Some(H::local(248.,73.)),"2026-12-14");
+ h.app.show_page(crate::app::SHELF_PAGE);
+ shoot_feature(&mut h,&mut raster,std::path::Path::new(&dir),"newyear-shelf",48,Some(H::local(248.,73.)),"2026-12-14");
+ h.app.settings.clipboard_history=true;
+ h.app.choose_tab(&crate::dabai::Tab::Clipboard);
+ h.app.clipboard.lock().push("新年皮肤配色方案","12:33");
+ shoot_feature(&mut h,&mut raster,std::path::Path::new(&dir),"newyear-clipboard",48,Some(H::local(248.,73.)),"2026-12-14");
+ let mut h=H::new();
+ let mut raster=crate::preview_raster::Raster::new(1200,380);
+ for (i,skin) in [crate::model::Skin::Classic,crate::model::Skin::GlassDark,crate::model::Skin::Liquid,crate::model::Skin::Classic].into_iter().enumerate(){
+  h.app.settings.skin=skin;
+  h.app.settings.island_shape=crate::model::IslandShape::Pill;
+  h.app.settings.dabai.atmosphere.pack=if i==3{crate::atmosphere::NEW_YEAR}else{0};
+  for frame in 0..31{
+    let raw=egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(600.,190.))),time:Some((frame+31*i) as f64/60.),viewports:std::iter::once((egui::ViewportId::ROOT,egui::ViewportInfo{native_pixels_per_point:Some(2.),..Default::default()})).collect(),..Default::default()};
+    let out=h.ctx.run(raw,|ctx|{egui::CentralPanel::default().show(ctx,|ui|{h.app.resident_order_settings(ui);});});
+    raster.update_textures(&out.textures_delta);
+    if frame==30{
+       raster.buf.fill([0.1,0.1,0.1,1.]);raster.draw(&h.ctx.tessellate(out.shapes,out.pixels_per_point),out.pixels_per_point);
+       let mut rgba=Vec::new();raster.to_rgba8(&mut rgba);
+       image::save_buffer(std::path::Path::new(&dir).join(format!("theme{i}.png")),&rgba,1200,380,image::ColorType::Rgba8).unwrap();
+    }
+  }
+ }
+}
+
+#[test]
+fn board_127_moves_resizes_and_persists_on_save(){
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();h.app.settings.dabai.atmosphere.overview=Some(true);
+    h.app.show_page(0);h.app.choose_tab(&crate::dabai::Tab::Home);h.app.forced_open_until=100.;
+    let settle=|h:&mut H|h.hover(H::local(214.,186.),0.32);
+    settle(&mut h);settle(&mut h);
+    h.click_card_control("home-layout");settle(&mut h);
+    h.click_card_control("home-picker");settle(&mut h);
+    h.click_card_control(("pick-board",7usize));settle(&mut h);
+    h.click_card_control("home-picker");settle(&mut h);
+    let drag=|h:&mut H,id:egui::Id,delta:egui::Vec2|{
+        let start=h.ctx.read_response(id).unwrap().interact_rect.center();
+        let end=start+delta;
+        let button=|pos,pressed|egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()};
+        h.hover(start,0.1);h.frame(vec![button(start,true)]);h.hover(start+delta*0.5,0.12);h.hover(end,0.2);h.frame(vec![button(end,false)]);settle(h);
+    };
+    drag(&mut h,egui::Id::new(("card",true,("overview-slot",4usize))),egui::vec2(121.,5.));
+    drag(&mut h,egui::Id::new(("card-drag",true,("slot-size",4usize))),egui::vec2(19.,7.));
+    h.app.settings.save();
+    assert!(crate::model::Settings::load().dabai.atmosphere.board.is_none());
+    h.click_card_control("home-save");settle(&mut h);
+    let board=crate::model::Settings::load().dabai.atmosphere.board.unwrap();
+    assert_eq!(board.len(),9);
+    let t=board.iter().find(|t|t[0]==4).unwrap();
+    assert!(t[1]>210 && t[3]>107,"{t:?}");
+    h.click_card_control("home-layout");settle(&mut h);
+    h.click_card_control("home-picker");settle(&mut h);
+    h.click_card_control(("pick-board",3usize));settle(&mut h);
+    h.click_card_control("home-layout");settle(&mut h);
+    assert_eq!(h.app.settings.dabai.atmosphere.board.as_ref(),Some(&board));
+}
+
+#[test]
+fn clipboard_independent_127(){
+ let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+ let mut h=H::new();
+ h.app.settings.clipboard_history=true;
+ h.app.set_page_visible(3,false);
+ h.app.settings.save();
+ let loaded=crate::model::Settings::load();
+ assert!(loaded.clipboard_history&&!loaded.visible_pages[3]);
+ let dest=crate::model::config_dir().join("settings.txt");
+ let legacy=std::fs::read_to_string(&dest).unwrap().lines().filter(|l|!l.starts_with("clipboard_independent")).collect::<Vec<_>>().join("\n");
+ std::fs::write(dest,legacy).unwrap();
+ assert!(!crate::model::Settings::load().clipboard_history);
 }

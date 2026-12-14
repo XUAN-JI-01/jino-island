@@ -39,6 +39,7 @@ impl App {
             .map_or(&self.settings.dabai.home_tile_positions, |d| &d.positions)
     }
     pub(super) fn start_layout(&mut self) {
+        let overview = self.overview_mode();
         let prefs = &self.settings.dabai;
         let h = &mut self.dabai.home;
         h.moving = None;
@@ -47,7 +48,7 @@ impl App {
             widgets: prefs.home_widgets.clone(),
             sizes: prefs.home_tile_sizes.clone(),
             positions: prefs.home_tile_positions.clone(),
-            overview: false,
+            overview,
             picker: false,
             scroll: h.scroll,
         });
@@ -59,6 +60,7 @@ impl App {
         };
         h.moving = None;
         h.resizing = None;
+        let board = std::mem::take(&mut h.board);
         h.scroll = d.scroll;
         h.leave_face(self.t);
         if save {
@@ -67,6 +69,9 @@ impl App {
             prefs.home_tile_sizes = d.sizes;
             prefs.home_tile_positions = d.positions;
             prefs.atmosphere.overview = Some(d.overview);
+            if d.overview && board.pending.is_some() {
+                prefs.atmosphere.board = board.pending;
+            }
             h.scroll = 0.;
             self.settings.save();
         }
@@ -108,7 +113,9 @@ impl App {
         let overview = d.overview;
         let picker = d.picker;
         let mut toggle = None;
-        if picker {
+        if picker && overview {
+            self.board_picker(c);
+        } else if picker {
             let w = (self.expanded_width() - 40.).min(430.);
             let l = 209.5 - w * 0.5;
             let width = (w - 15.) / 4.;
@@ -175,7 +182,9 @@ impl App {
         if picker {
             commands.push(("home-picker", crate::tr!("返回布局", "Layout"), 94.));
         } else if overview {
-            commands.push(("home-mode", crate::tr!("自由排列", "Widgets"), 96.));
+            commands.push(("home-picker", crate::tr!("＋ 组件", "＋ Add"), 69.));
+            commands.push(("board-undo", crate::tr!("撤销", "Undo"), 54.));
+            commands.push(("home-mode", crate::tr!("自由排列", "Widgets"), 84.));
         } else {
             commands.extend([
                 ("home-picker", crate::tr!("＋ 组件", "＋ Add"), 70.),
@@ -234,6 +243,14 @@ impl App {
                     "home-save" => self.finish_layout(true),
                     "home-picker" => self.dabai.home.edit.as_mut().unwrap().picker = !picker,
                     "home-mode" => self.dabai.home.edit.as_mut().unwrap().overview = !overview,
+                    "board-undo" => {
+                        let e = &mut self.dabai.home.board;
+                        if let Some(last) = e.undo.pop() {
+                            e.pending = Some(last);
+                            e.selected = None;
+                            e.error = false;
+                        }
+                    }
                     _ => {
                         self.dabai.home.edit.as_mut().unwrap().positions.clear();
                         self.dabai.home.scroll = 0.;

@@ -141,7 +141,9 @@ impl State {
 
 impl App {
     pub(crate) fn overview_mode(&self) -> bool {
-        if let Some(d)=&self.dabai.home.edit {return d.overview;}
+        if let Some(d) = &self.dabai.home.edit {
+            return d.overview;
+        }
         self.settings
             .dabai
             .atmosphere
@@ -156,218 +158,300 @@ impl App {
         self.settings.save();
     }
     pub(super) fn overview(&mut self, c: &Card, env: &Env, cmds: &mut Vec<Cmd>) {
+        let edit = self.editing_home();
+        self.overview_board(c, env, cmds, edit);
+        if c.live && !edit {
+            self.overview_apps(c, cmds);
+            self.edit_button(c, 378., 185.);
+        }
+    }
+    pub(super) fn paint_overview_part(
+        &mut self,
+        c: &Card,
+        env: &Env,
+        cmds: &mut Vec<Cmd>,
+        i: usize,
+        b: egui::Rect,
+    ) -> Option<Tab> {
         let perf = self.module_on(PERFORMANCE_PAGE);
+        let page = match i {
+            5 | 6 | 8 => Some(PERFORMANCE_PAGE),
+            7 => Some(CALENDAR_PAGE),
+            9 => Some(BLUETOOTH_PAGE),
+            10 => Some(crate::app::WEATHER_PAGE),
+            11.. => Some(board::EXTRAS[i - 11]),
+            _ => None,
+        };
         let mut next = None;
-        for (k, (x, y, w, h, page)) in [
-            (17., 35., 89., 92., None),
-            (112., 35., 107., 37., None),
-            (112., 78., 107., 49., Some(PERFORMANCE_PAGE)),
-            (17., 133., 202., 35., Some(PERFORMANCE_PAGE)),
-            (225., 35., 177., 76., Some(CALENDAR_PAGE)),
-            (225., 117., 114., 51., Some(PERFORMANCE_PAGE)),
-            (345., 117., 57., 51., Some(BLUETOOTH_PAGE)),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let mut over = false;
-            if let Some(page) = page.filter(|p| self.module_on(*p)) {
-                let hit = c
-                    .hit(x, y, w, h, ("overview-tile", k))
-                    .on_hover_cursor(egui::CursorIcon::PointingHand);
-                over = hit.hovered();
-                if hit.clicked() {
-                    next = Some(Tab::Page(page));
-                }
+        if let Some(page) = page.filter(|p| self.module_on(*p) && c.live) {
+            let hit = c
+                .hit(
+                    b.left(),
+                    b.top(),
+                    b.width(),
+                    b.height(),
+                    ("overview-tile", i - 3),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            if hit.clicked() {
+                next = Some(Tab::Page(page));
             }
-            if over {
-                let tint = match k {
-                    4 => CORAL,
-                    5 => GOLD,
-                    3 => LEAF,
-                    _ => AQUA,
-                };
-                c.fill(x, y, w, h, 11., crate::paint::alpha(tint, 0.075));
+            if hit.hovered() {
+                c.fill(
+                    b.left(),
+                    b.top(),
+                    b.width(),
+                    b.height(),
+                    9.,
+                    crate::paint::alpha(self.tab_color(&Tab::Page(page)), 0.10),
+                );
             }
         }
-        if self.settings.dabai.controls_enabled {
-            self.dabai.controls.home_levels(
-                c,
-                env,
-                cmds,
-                &self.displays,
-                self.settings.dabai.brightness_target.as_deref(),
-            );
-        } else {
-            icon(c, "sliders-horizontal", 53., 58., 18., theme::GRAY);
+        if i >= 10 && page.is_some_and(|p| !self.module_on(p)) {
             c.centered_text(
-                61.,
-                94.,
-                "控制已关闭",
+                b.center().x,
+                b.center().y,
+                crate::tr!("功能未启用", "Disabled"),
                 10.,
                 W::Regular,
                 theme::GRAY,
                 H::Center,
             );
+            return None;
         }
-        c.centered_text(
-            149.,
-            53.,
-            env.clock.get(..5).unwrap_or(&env.clock),
-            21.,
-            W::Bold,
-            theme::WHITE,
-            H::Center,
-        );
-        let small = c
-            .shifted(202. - 209.5, 53.5 - 89.)
-            .scaled(209.5, 89., 30. / 104.);
-        self.home_portrait(&small, 209.5);
-        let m = &self.performance;
-        let cpu = m.latest.cpu.filter(|_| perf);
-        let blue = Color32::from_rgb(112, 180, 255);
-        c.fill(121., 87., 10., 10., 3., blue);
-        c.fill(123., 89., 6., 6., 1., Color32::from_rgb(32, 81, 142));
-        for j in 0..3 {
-            c.seg(
-                (123. + j as f32 * 3., 85.),
-                (123. + j as f32 * 3., 87.),
-                1.,
-                blue,
-            );
-            c.seg(
-                (123. + j as f32 * 3., 97.),
-                (123. + j as f32 * 3., 99.),
-                1.,
-                blue,
-            );
-        }
-        label(c, 137., 92., "CPU", 10., theme::GRAY);
-        label(
-            c,
-            120.,
-            111.,
-            &cpu.map_or_else(|| "—".into(), |v| format!("{v:.0}%")),
-            17.,
-            theme::WHITE,
-        );
-        if let Some(mhz) = m.latest.cpu_mhz.filter(|v| *v > 0. && perf) {
-            c.centered_text(
-                210.,
-                92.,
-                &format!("{:.1} GHz", mhz / 1000.),
-                9.,
-                W::Regular,
-                theme::GRAY,
-                H::Right,
-            );
-        }
-        for (k, (_, sample)) in m.history.iter().rev().take(10).enumerate() {
-            if let Some(v) = sample.cpu.filter(|_| perf) {
-                let h = 2. + (v / 100.).clamp(0., 1.) * 16.;
-                c.fill(
-                    207. - k as f32 * 4.5,
-                    119. - h,
-                    3.,
-                    h,
-                    1.5,
-                    if v > 80. { CORAL } else { blue },
+        match i {
+            0..=3 => {
+                if self.settings.dabai.controls_enabled {
+                    self.dabai.controls.home_levels(
+                        c,
+                        env,
+                        cmds,
+                        &self.displays,
+                        self.settings.dabai.brightness_target.as_deref(),
+                        i,
+                    );
+                } else {
+                    c.centered_text(
+                        b.center().x,
+                        b.center().y,
+                        crate::tr!("控制已关闭", "Controls off"),
+                        10.,
+                        W::Regular,
+                        theme::GRAY,
+                        H::Center,
+                    );
+                }
+            }
+            4 => {
+                c.centered_text(
+                    149.,
+                    53.,
+                    env.clock.get(..5).unwrap_or(&env.clock),
+                    21.,
+                    W::Bold,
+                    theme::WHITE,
+                    H::Center,
+                );
+                let small = c
+                    .shifted(201. - 209.5, 53.5 - 89.)
+                    .scaled(209.5, 89., 32. / 220.);
+                self.home_portrait(&small, 209.5);
+            }
+            5 => {
+                let m = &self.performance;
+                let cpu = m.latest.cpu.filter(|_| perf);
+                let blue = Color32::from_rgb(112, 180, 255);
+                c.fill(121., 87., 10., 10., 3., blue);
+                c.fill(123., 89., 6., 6., 1., Color32::from_rgb(32, 81, 142));
+                for j in 0..3 {
+                    c.seg(
+                        (123. + j as f32 * 3., 85.),
+                        (123. + j as f32 * 3., 87.),
+                        1.,
+                        blue,
+                    );
+                    c.seg(
+                        (123. + j as f32 * 3., 97.),
+                        (123. + j as f32 * 3., 99.),
+                        1.,
+                        blue,
+                    );
+                }
+                label(c, 137., 92., "CPU", 10., theme::GRAY);
+                label(
+                    c,
+                    120.,
+                    111.,
+                    &cpu.map_or_else(|| "—".into(), |v| format!("{v:.0}%")),
+                    17.,
+                    theme::WHITE,
+                );
+                if let Some(mhz) = m.latest.cpu_mhz.filter(|v| *v > 0. && perf) {
+                    c.centered_text(
+                        210.,
+                        92.,
+                        &format!("{:.1} GHz", mhz / 1000.),
+                        9.,
+                        W::Regular,
+                        theme::GRAY,
+                        H::Right,
+                    );
+                }
+                for (k, (_, sample)) in m.history.iter().rev().take(10).enumerate() {
+                    if let Some(v) = sample.cpu.filter(|_| perf) {
+                        let h = 2. + (v / 100.).clamp(0., 1.) * 16.;
+                        c.fill(
+                            207. - k as f32 * 4.5,
+                            119. - h,
+                            3.,
+                            h,
+                            1.5,
+                            if v > 80. { CORAL } else { blue },
+                        );
+                    }
+                }
+            }
+            6 => {
+                let m = &self.performance;
+                let (title, value, color) = if let Some(n) = env.battery {
+                    (
+                        if env.charging {
+                            "正在充电"
+                        } else {
+                            "电池电量"
+                        },
+                        Some(n as f32),
+                        if n < 20 && !env.charging { CORAL } else { LEAF },
+                    )
+                } else {
+                    ("内存占用", m.latest.ram().filter(|_| perf), AQUA)
+                };
+                label(c, 28., 144., title, 10., theme::WHITE);
+                c.centered_text(
+                    208.,
+                    144.,
+                    &value.map_or_else(|| "—".into(), |n| format!("{n:.0}%")),
+                    11.,
+                    W::Bold,
+                    color,
+                    H::Right,
+                );
+                c.fill(28., 155., 180., 5., 2.5, crate::paint::alpha(color, 0.18));
+                if let Some(n) = value.filter(|n| *n > 0.) {
+                    c.fill(28., 155., (n * 1.8).clamp(2., 180.), 5., 2.5, color);
+                }
+            }
+            7 => {
+                if let Ok(date) = NaiveDate::parse_from_str(&env.today, "%Y-%m-%d") {
+                    calendar(c, date);
+                }
+            }
+            8 => {
+                let usage = self.dabai.home.disk_usage(
+                    self.t,
+                    c,
+                    perf && !env.recording && !env.screen_locked && !env.fullscreen_hidden,
+                );
+                let ratio = usage.map(|(total, used)| used as f32 / total as f32);
+                gauge(c, 249., 142.5, 15., ratio.unwrap_or_default(), GOLD);
+                c.centered_text(
+                    249.,
+                    142.5,
+                    &ratio.map_or_else(|| "—".into(), |v| format!("{:.0}%", v * 100.)),
+                    9.,
+                    W::Semibold,
+                    GOLD,
+                    H::Center,
+                );
+                label(c, 272., 133., "可用空间", 9., theme::GRAY);
+                let bytes = usage.map(|(t, u)| t.saturating_sub(u) as f64 / 1073741824.);
+                let free = bytes.map_or_else(
+                    || "—".into(),
+                    |n| {
+                        if n >= 1024. {
+                            format!("{:.1} TB", n / 1024.)
+                        } else {
+                            format!("{n:.0} GB")
+                        }
+                    },
+                );
+                label(
+                    c,
+                    272.,
+                    150.,
+                    &c.fit(&free, 12., W::Bold, 62.),
+                    12.,
+                    theme::WHITE,
+                );
+            }
+            9 => {
+                if let Some(d) = self
+                    .wireless_devices
+                    .iter()
+                    .find(|d| d.connected && self.module_on(BLUETOOTH_PAGE))
+                {
+                    crate::extras::device_icon(c, d.icon_kind(), 363.5, 124., 20.);
+                    let name = self.settings.dabai.wireless_name(&d.id, &d.name);
+                    c.centered_text(
+                        373.5,
+                        155.,
+                        &c.fit(name, 9., W::Semibold, 49.),
+                        9.,
+                        W::Semibold,
+                        theme::WHITE,
+                        H::Center,
+                    );
+                } else {
+                    icon(c, "bluetooth", 365., 125., 17., theme::GRAY);
+                    c.centered_text(373.5, 155., "设备", 9.5, W::Regular, theme::GRAY, H::Center);
+                }
+            }
+
+            10 => {
+                let data = self.weather_air(c, env);
+                if let Some(s) = &self.weather.snapshot {
+                    crate::weather_ui::outlook::outlook(
+                        &c.shifted(b.left(), b.top()),
+                        s,
+                        data,
+                        0.,
+                        true,
+                    );
+                } else {
+                    icon(
+                        c,
+                        "cloud-sun",
+                        b.center().x - 11.,
+                        b.center().y - 22.,
+                        22.,
+                        AQUA,
+                    );
+                    c.centered_text(
+                        b.center().x,
+                        b.center().y + 15.,
+                        crate::tr!("天气 · 等待更新", "Weather pending"),
+                        12.,
+                        W::Semibold,
+                        theme::WHITE,
+                        H::Center,
+                    );
+                }
+            }
+            _ => {
+                let id = board::EXTRAS[i - 11];
+                let tab = dashboard::widget_tab(id);
+                let mut placement = tile_content::Placement::new(id, b);
+                placement.buttons = 0;
+                self.home_readout(id, env).draw(
+                    &c.ghost(),
+                    &placement,
+                    self.tab_name(&tab),
+                    self.tab_icon(&tab),
+                    self.tab_color(&tab),
                 );
             }
         }
-        let (title, value, color) = if let Some(n) = env.battery {
-            (
-                if env.charging {
-                    "正在充电"
-                } else {
-                    "电池电量"
-                },
-                Some(n as f32),
-                if n < 20 && !env.charging { CORAL } else { LEAF },
-            )
-        } else {
-            ("内存占用", m.latest.ram().filter(|_| perf), AQUA)
-        };
-        label(c, 28., 144., title, 10., theme::WHITE);
-        c.centered_text(
-            208.,
-            144.,
-            &value.map_or_else(|| "—".into(), |n| format!("{n:.0}%")),
-            11.,
-            W::Bold,
-            color,
-            H::Right,
-        );
-        c.fill(28., 155., 180., 5., 2.5, crate::paint::alpha(color, 0.18));
-        if let Some(n) = value.filter(|n| *n > 0.) {
-            c.fill(28., 155., (n * 1.8).clamp(2., 180.), 5., 2.5, color);
-        }
-        if let Ok(date) = NaiveDate::parse_from_str(&env.today, "%Y-%m-%d") {
-            calendar(c, date);
-        }
-        let usage = self.dabai.home.disk_usage(
-            self.t,
-            c,
-            perf && !env.recording && !env.screen_locked && !env.fullscreen_hidden,
-        );
-        let ratio = usage.map(|(total, used)| used as f32 / total as f32);
-        gauge(c, 249., 142.5, 15., ratio.unwrap_or_default(), GOLD);
-        c.centered_text(
-            249.,
-            142.5,
-            &ratio.map_or_else(|| "—".into(), |v| format!("{:.0}%", v * 100.)),
-            9.,
-            W::Semibold,
-            GOLD,
-            H::Center,
-        );
-        label(c, 272., 133., "可用空间", 9., theme::GRAY);
-        let bytes = usage.map(|(t, u)| t.saturating_sub(u) as f64 / 1073741824.);
-        let free = bytes.map_or_else(
-            || "—".into(),
-            |n| {
-                if n >= 1024. {
-                    format!("{:.1} TB", n / 1024.)
-                } else {
-                    format!("{n:.0} GB")
-                }
-            },
-        );
-        label(
-            c,
-            272.,
-            150.,
-            &c.fit(&free, 12., W::Bold, 62.),
-            12.,
-            theme::WHITE,
-        );
-        if let Some(d) = self
-            .wireless_devices
-            .iter()
-            .find(|d| d.connected && self.module_on(BLUETOOTH_PAGE))
-        {
-            crate::extras::device_icon(c, d.icon_kind(), 363.5, 124., 20.);
-            let name = self.settings.dabai.wireless_name(&d.id, &d.name);
-            c.centered_text(
-                373.5,
-                155.,
-                &c.fit(name, 9., W::Semibold, 49.),
-                9.,
-                W::Semibold,
-                theme::WHITE,
-                H::Center,
-            );
-        } else {
-            icon(c, "bluetooth", 365., 125., 17., theme::GRAY);
-            c.centered_text(373.5, 155., "设备", 9.5, W::Regular, theme::GRAY, H::Center);
-        }
-        if c.live && !self.editing_home(){
-            self.overview_apps(c, cmds);
-            self.edit_button(c,378.,185.);
-        }
-        if let Some(tab) = next {
-            self.choose_tab(&tab);
-        }
+        next
     }
     fn overview_apps(&mut self, c: &Card, cmds: &mut Vec<Cmd>) {
         let n = self.settings.dabai.home_apps.len();

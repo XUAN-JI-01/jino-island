@@ -268,12 +268,14 @@ impl Settings {
     }
     fn from_records(records:impl IntoIterator<Item=(String,String)>)->Self {
         let mut s = Self::default();
+        let mut clipboard_independent=false;
         let mut resident_custom_seen=false;let mut has_dabai_preferences=false;
         let mut individual_order_seen = false;
         let mut meters=metric_settings::MeterChoices::default();
         for (k, v) in records {
             if settings_text::apply_switch(&mut s, &k, &v) || meters.apply(&mut s,&k,&v) { continue; }
             match k.as_str() {
+                "clipboard_independent" => clipboard_independent=v=="1",
                 "language" => s.language = Language::parse(&v),
                 "dabai" => if let Some(prefs) = read_dabai_preferences(&v) {s.dabai=prefs;has_dabai_preferences=true;},
                 "settings_theme" => s.settings_theme=crate::settings_theme::SettingsTheme::parse(&v),
@@ -350,6 +352,9 @@ impl Settings {
             }
         }
         meters.finish(&mut s);
+        // Before the split, turning off Shelf also stopped clipboard recording.
+        // Preserve that privacy choice when migrating an older profile.
+        if !clipboard_independent && !s.visible_pages[crate::app::SHELF_PAGE]{s.clipboard_history=false;}
         if !s.visible_pages.contains(&true) { s.visible_pages[0]=true; }
         for (hidden,enabled) in s.hidden_settings_pages.iter_mut().zip(s.visible_pages) {
             *hidden &= !enabled;

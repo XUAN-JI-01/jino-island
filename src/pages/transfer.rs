@@ -49,11 +49,48 @@ fn confirm_panel(
     response.on_hover_text(tip).clicked()
 }
 fn empty_frame(c: &Card) {
-    c.dashed(41.,36.,337.,85.,9.,0.7,Color32::from_white_alpha(57),0.);
+    c.dashed(
+        36.,
+        48.,
+        347.,
+        96.,
+        13.,
+        1.,
+        Color32::from_white_alpha(106),
+        0.,
+    );
 }
 fn empty_text(c: &Card, title: &str, caption: &str) {
-    c.text(119., 77., &c.fit(title, 15., W::Semibold, 249.), 15., W::Semibold, theme::WHITE, H::Left);
-    c.text(119., 97., &c.fit(caption, size::SMALL, W::Regular, 247.), size::SMALL, W::Regular, theme::GRAY, H::Left);
+    c.centered_text(
+        165.,
+        85.,
+        &c.fit(title, 15., W::Semibold, 200.),
+        15.,
+        W::Semibold,
+        theme::WHITE,
+        H::Left,
+    );
+    c.centered_text(
+        165.,
+        107.,
+        &c.fit(caption, 10., W::Regular, 206.),
+        10.,
+        W::Regular,
+        theme::GRAY,
+        H::Left,
+    );
+}
+fn clear_placeholder(c: &Card) {
+    c.fill(18., 10.5, 43., 17., 8.5, Color32::from_gray(28));
+    c.centered_text(
+        39.5,
+        19.,
+        crate::tr!("清空", "Clear"),
+        10.,
+        W::Regular,
+        theme::GRAY,
+        H::Center,
+    );
 }
 fn image(c: &Card, texture: &egui::TextureHandle, center: (f32, f32), span: f32) {
     let px = texture.size_vec2();
@@ -70,53 +107,17 @@ fn image(c: &Card, texture: &egui::TextureHandle, center: (f32, f32), span: f32)
     );
 }
 impl App {
-    fn shelf_switch(&mut self, c: &Card) {
-        let tabs = [
-            crate::tr!("中转站", "Shelf"),
+    pub(crate) fn page_clipboard(&mut self, c: &Card, commands: &mut Vec<Cmd>) {
+        c.centered_text(
+            209.5,
+            20.,
             crate::tr!("剪贴板", "Clipboard"),
-        ];
-        let widths = tabs.map(|label| c.text_w(label, 12., W::Bold) + 14.);
-        let span = widths[0] + widths[1] + 4.;
-        if self.glassy() {
-            paint::glass_chip(c, 13., 9.5, span, 21., 10.5, 0.12);
-        } else {
-            c.fill(13., 9.5, span, 21., 10.5, theme::BTN);
-        }
-        let mut x = 15.;
-        for (i, (label, width)) in tabs.into_iter().zip(widths).enumerate() {
-            let button = c.hit(x, 9.5, width, 21., ("shelf-tab", i));
-            let active = self.shelf_tab == i;
-            let hover = c.hover_t(&button).0;
-            if active || hover > 0.01 {
-                c.fill(
-                    x,
-                    11.5,
-                    width,
-                    17.,
-                    8.5,
-                    if active {
-                        Color32::from_gray(88)
-                    } else {
-                        Color32::from_white_alpha((18. * hover) as u8)
-                    },
-                );
-            }
-            c.text(
-                x + width / 2.,
-                24.3,
-                label,
-                12.,
-                W::Bold,
-                if active { theme::WHITE } else { theme::GRAY },
-                H::Center,
-            );
-            if button.clicked() && !active {
-                self.shelf_tab = i;
-                self.confirm_clear = None;
-                self.clip_confirm_clear = None;
-            }
-            x += width;
-        }
+            15.,
+            W::Semibold,
+            theme::WHITE,
+            H::Center,
+        );
+        self.clipboard_panel(c, c, commands);
     }
     pub(crate) fn page_shelf(
         &mut self,
@@ -126,30 +127,30 @@ impl App {
         commands: &mut Vec<Cmd>,
     ) {
         let drag = self.drag_a;
-        if drag > 0.002 {
-            self.shelf_tab = 0;
-        }
-        self.shelf_switch(header);
-        let header = header.shifted(-self.header_music_shift(), 0.);
-        if self.shelf_tab == 1 {
-            self.clipboard_panel(c, &header, commands);
-            return;
-        }
-        header.text(
-            344.,
-            23.,
-            crate::tr!("添加", "Add"),
-            size::SMALL,
-            W::Regular,
-            theme::GRAY,
-            H::Right,
+        header.centered_text(
+            209.5,
+            20.,
+            crate::tr!("中转站", "Shelf"),
+            15.,
+            W::Semibold,
+            theme::WHITE,
+            H::Center,
         );
-        if header
-            .hit(311., 8., 38., 22., "shelf-add")
-            .on_hover_text(crate::tr!(
-                "从电脑选择文件",
-                "Choose files from your computer"
-            ))
+        let add = if self.media.is_music() { 279. } else { 339. };
+        let (pick, f) = capsule(
+            header,
+            add - 14.,
+            8.,
+            28.,
+            22.,
+            "shelf-add",
+            Color32::from_gray(28),
+            Color32::from_gray(55),
+        );
+        f.seg((add - 4.5, 19.), (add + 4.5, 19.), 1.55, theme::WHITE);
+        f.seg((add, 14.5), (add, 23.5), 1.55, theme::WHITE);
+        if pick
+            .on_hover_text(crate::tr!("从电脑选择文件", "Choose files"))
             .clicked()
         {
             commands.push(Cmd::AddFiles);
@@ -159,11 +160,18 @@ impl App {
         if count == 0 {
             let empty = face.faded(1. - drag);
             if drag < 1. {
+                clear_placeholder(header);
                 empty_frame(&empty);
+                if c.hit(36., 48., 347., 96., "shelf-drop")
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    commands.push(Cmd::AddFiles);
+                }
                 paint::tray(
                     &empty,
-                    81.,
-                    76.,
+                    116.,
+                    95.,
                     30.,
                     0.,
                     Color32::from_gray(200),
@@ -180,7 +188,7 @@ impl App {
             }
         } else {
             if count > 5 {
-                c.text(209.5,121.,&crate::tr!("{first}–{last} / {count} · 滚轮查看","{first}–{last} / {count} · Scroll for more";first=self.shelf_first+1,last=(self.shelf_first+5).min(count)),10.5,W::Regular,theme::DIM,H::Center);
+                c.text(209.5,158.,&crate::tr!("{first}–{last} / {count} · 滚轮查看","{first}–{last} / {count} · Scroll for more";first=self.shelf_first+1,last=(self.shelf_first+5).min(count)),10.5,W::Regular,theme::DIM,H::Center);
             }
             let armed = self.confirm_clear.is_some();
             let tip = if armed {
@@ -193,8 +201,8 @@ impl App {
             };
             if confirm_panel(
                 &c.faded(1. - drag),
-                377.,
-                109.,
+                62.,
+                10.5,
                 "shelf-clear",
                 armed,
                 self.glassy(),
@@ -203,7 +211,9 @@ impl App {
                 if armed {
                     let had_items = !self.shelf.items.is_empty();
                     self.shelf.clear();
-                    if had_items && self.shelf.items.is_empty() { self.feedback(crate::app::feedback::Action::Delete); }
+                    if had_items && self.shelf.items.is_empty() {
+                        self.feedback(crate::app::feedback::Action::Delete);
+                    }
                     self.icons.clear();
                     self.shelf_born.clear();
                     self.shelf_x.clear();
@@ -217,10 +227,11 @@ impl App {
                     self.confirm_clear = Some(self.t);
                 }
             }
-            self.file_strip(&face, commands);
+            empty_frame(&face);
+            self.file_strip(&face.shifted(0., 27.), commands);
         }
         if drag > 0.002 {
-            self.drag_overlay(&c.faded(drag));
+            self.drag_overlay(&c.shifted(0., 18.).faded(drag));
         }
     }
     pub(crate) fn drag_overlay(&self, c: &Card) {
@@ -317,7 +328,7 @@ impl App {
             if opacity <= 0.01 {
                 continue;
             }
-            let hit = c.hit_drag(x - 31., 30., 62., 78., ("shelf", path));
+            let hit = c.hit_drag(x - 29., 30., 44., 78., ("shelf", path));
             let hints = self.shelf_menu_rect.is_none()
                 && !hit.context_menu_opened()
                 && !hit.secondary_clicked();
@@ -371,7 +382,7 @@ impl App {
             let mark = c.faded(opacity);
             mark.circle(x + 23.5, 39., 7.5, Color32::from_rgb(55, 40, 46));
             paint::close(&mark, x + 23.5, 39., 2.4, theme::WHITE);
-            let mut deleting = cross.clicked();
+            let mut deleting = c.capsule_activated(&cross);
             if hints {
                 cross.on_hover_text(crate::tr!(
                     "从中转站移除，保留原文件",
@@ -413,7 +424,9 @@ impl App {
         if let Some(path) = remove {
             let count = self.shelf.items.len();
             self.shelf.remove(&path);
-            if self.shelf.items.len() < count { self.feedback(crate::app::feedback::Action::Delete); }
+            if self.shelf.items.len() < count {
+                self.feedback(crate::app::feedback::Action::Delete);
+            }
             self.icons.remove(&path);
             self.shelf_x.remove(&path);
             self.shelf_born.remove(&path);
@@ -430,7 +443,10 @@ impl App {
     }
     fn clipboard_panel(&mut self, c: &Card, header: &Card, _commands: &mut Vec<Cmd>) {
         if !self.settings.clipboard_history {
+            clear_placeholder(header);
             empty_frame(c);
+            let shifted = c.shifted(0., 13.);
+            let c = &shifted;
             c.text(
                 209.5,
                 66.,
@@ -485,11 +501,12 @@ impl App {
         self.clip_first = self.clip_first.min(count.saturating_sub(CLIP_ROWS));
         if count == 0 {
             drop(history);
+            clear_placeholder(header);
             empty_frame(c);
             paint::clipboard_glyph(
                 c,
-                81.,
-                76.,
+                112.,
+                95.,
                 29.,
                 Color32::from_gray(200),
                 Color32::from_gray(80),
@@ -518,7 +535,7 @@ impl App {
             } else {
                 crate::tr!("清空未固定的记录", "Clear unpinned items")
             };
-            if confirm_panel(header, 351., 11.5, "clip-clear", armed, self.glassy(), hint) {
+            if confirm_panel(header, 62., 10.5, "clip-clear", armed, self.glassy(), hint) {
                 if armed {
                     clearing = true;
                 } else {
@@ -526,14 +543,27 @@ impl App {
                 }
             }
         }
-        let shift=c.scroll_lead("clipboard",self.clip_first,16.);
+        if !recent {
+            clear_placeholder(header);
+        }
+        let shift = c.scroll_lead("clipboard", self.clip_first, 12.);
+        let last = (self.clip_first + CLIP_ROWS).min(count);
+        c.centered_text(
+            327.,
+            20.,
+            &format!("{}–{last} / {count}", self.clip_first + 1),
+            10.,
+            W::Semibold,
+            theme::GRAY,
+            H::Center,
+        );
         if count > CLIP_ROWS {
-            let thumb = (79. * CLIP_ROWS as f32 / count as f32).max(12.);
-            let travel = (79. - thumb) * self.clip_first as f32 / (count - CLIP_ROWS) as f32;
-            c.fill(371., 38., 2.5, 79., 1.25, Color32::from_white_alpha(14));
+            let thumb = (116. * CLIP_ROWS as f32 / count as f32).max(12.);
+            let travel = (116. - thumb) * self.clip_first as f32 / (count - CLIP_ROWS) as f32;
+            c.fill(379., 41., 2.5, 116., 1.25, Color32::from_white_alpha(14));
             c.fill(
-                371.,
-                38. + travel,
+                379.,
+                41. + travel,
                 2.5,
                 thumb,
                 1.25,
@@ -549,7 +579,7 @@ impl App {
             .enumerate()
         {
             let index = self.clip_first + row;
-            if let Some(action) = clip_row(c, index, 44. + 22.5 * row as f32+shift, entry) {
+            if let Some(action) = clip_row(c, index, 54. + 30. * row as f32 + shift, entry) {
                 chosen = Some((action, entry.text.clone()));
             }
         }
@@ -558,7 +588,9 @@ impl App {
             let mut history = shared.lock();
             let count = history.items.len();
             history.clear_recent();
-            if history.items.len() < count { self.feedback(crate::app::feedback::Action::Delete); }
+            if history.items.len() < count {
+                self.feedback(crate::app::feedback::Action::Delete);
+            }
             drop(history);
             self.clip_first = 0;
             self.clip_confirm_clear = None;
@@ -574,7 +606,9 @@ impl App {
                     #[cfg(windows)]
                     let copied = crate::clipboard::copy_history(&text);
                     #[cfg(windows)]
-                    if copied { self.feedback(crate::app::feedback::Action::Copy); }
+                    if copied {
+                        self.feedback(crate::app::feedback::Action::Copy);
+                    }
                     #[cfg(windows)]
                     self.say(if copied {
                         crate::tr!("已复制", "Copied")
@@ -606,29 +640,37 @@ impl App {
     }
 }
 fn clip_row(c: &Card, index: usize, y: f32, item: &crate::clipboard::Clip) -> Option<ClipAction> {
-    let row = c.hit(
-        48.,
-        y - 10.,
-        323.,
-        20.,
-        ("clip", index, item.text.len(), item.at.as_str()),
-    );
+    let row = c
+        .hit(
+            41.,
+            y - 13.,
+            279.,
+            26.,
+            ("clip", index, item.text.len(), item.at.as_str()),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
     let hover = c.hover_t(&row).0;
-    if hover > 0.01 {
-        c.fill(
-            48.,
-            y - 10.,
-            323.,
-            20.,
-            7.,
-            Color32::from_white_alpha((12. * hover) as u8),
-        );
-    }
-    if item.pinned {
-        paint::pin(c, 58., y, 9., theme::BLUE);
+    let text = item.text.trim_start();
+    let (glyph, accent) = if text.starts_with("https://") || text.starts_with("http://") {
+        ("↗", theme::CYAN)
+    } else if text.contains('\n') {
+        ("≡", Color32::from_rgb(176, 148, 255))
+    } else if text.len() <= 32 && text.chars().all(|v| v.is_ascii_digit()) {
+        ("#", Color32::from_rgb(251, 192, 101))
     } else {
-        c.circle(58., y, 2.2, Color32::from_gray(110));
-    }
+        ("T", Color32::from_rgb(118, 193, 255))
+    };
+    let tone = if item.pinned { theme::CYAN } else { accent };
+    c.fill(
+        40.,
+        y - 13.,
+        333.,
+        26.,
+        9.,
+        paint::alpha(tone, if item.pinned { 0.12 } else { 0.04 } + hover * 0.09),
+    );
+    c.fill(45., y - 9., 20., 18., 6., paint::alpha(tone, 0.17));
+    c.centered_text(55., y, glyph, 11., W::Bold, tone, H::Center);
     // Only the beginning can fit inside a 210-point row. Keep a very long saved clip out of the text atlas.
     let snippet = item
         .text
@@ -638,16 +680,16 @@ fn clip_row(c: &Card, index: usize, y: f32, item: &crate::clipboard::Clip) -> Op
         .take(256)
         .collect::<String>();
     c.text(
-        68.,
+        73.,
         y + 3.8,
-        &c.fit(&snippet, size::BODY, W::Regular, 210.),
+        &c.fit(&snippet, size::BODY, W::Regular, 201.),
         size::BODY,
         W::Regular,
         Color32::from_gray(235),
         H::Left,
     );
     c.text(
-        318.,
+        312.,
         y + 3.5,
         &item.at,
         size::TINY,

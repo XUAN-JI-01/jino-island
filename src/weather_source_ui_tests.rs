@@ -409,17 +409,17 @@ fn home_preview_124(){
  assert_eq!(crate::model::Settings::load().dabai.home_tile_positions,h.app.settings.dabai.home_tile_positions);
  click(&mut h,"信息概览");assert!(h.app.overview_mode());
  let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS")else{return};
- for (name,w,scale) in [("home-fixed",805.,1.),("home-adjust",805.,1.),("home-small",705.,1.25),("tools",840.,1.),("tools-small",705.,1.25),("jimeng-list",842.,1.),("jimeng-add",842.,1.)]{
+ for (name,w,scale) in [("clipboard-settings",845.,1.),("shelf-settings",845.,1.),("home-fixed",805.,1.),("home-library",805.,1.),("home-adjust",805.,1.),("home-small",705.,1.25),("tools",840.,1.),("tools-guide",740.,1.),("tools-small",705.,1.25),("jimeng-list",842.,1.),("jimeng-add",842.,1.)]{
   let size=egui::vec2(w,980.);
   let (width,height)=((w*scale)as usize,(size.y*scale)as usize);
   let mut raster=crate::preview_raster::Raster::new(width,height);
 
   let mut h=fixture(SettingsTheme::Dark);
   h.app.settings.island_shape=crate::model::IslandShape::Pill;
-  h.app.settings.dabai.atmosphere.overview=Some(name=="home-fixed");
+  h.app.settings.dabai.atmosphere.overview=Some(matches!(name,"home-fixed"|"home-library"));
   h.app.settings.dabai.home_widgets=vec![8,4,1,0];
   h.app.settings.visible_pages.fill(true);
-  h.app.settings_tab=if name.starts_with("tools"){19}else{crate::extras::SETTINGS_TAB_HOME};
+  h.app.settings_tab=match name{"clipboard-settings"=>crate::extras::SETTINGS_TAB_CLIPBOARD,"shelf-settings"=>5,n if n.starts_with("tools")=>19,_=>crate::extras::SETTINGS_TAB_HOME};
   h.app.settings.dabai.agent=true;h.app.settings.dabai.atmosphere.access.mcp=true;
   h.app.desk.connections=Some(vec![(crate::agent_bridge::Agent::Claude,crate::capsule_desk::Connection::Unreadable),(crate::agent_bridge::Agent::Codex,crate::capsule_desk::Connection::Configured),(crate::agent_bridge::Agent::WorkBuddy,crate::capsule_desk::Connection::Configured),(crate::agent_bridge::Agent::Kimi,crate::capsule_desk::Connection::Missing),(crate::agent_bridge::Agent::Doubao,crate::capsule_desk::Connection::Manual)]);
   h.app.desk.hook_sources.push(crate::agent_bridge::Agent::WorkBuddy);
@@ -437,11 +437,18 @@ fn home_preview_124(){
     h.app.quota.connect_open=name=="jimeng-add";
     if !h.app.quota.connect_open{h.app.quota.detail_account=Some("工作室".into());}
   }
-  for frame in 0..6{
-    let (root,children)=draw(&mut h,vec![],size,scale);raster.update_textures(&root.textures_delta);
+  for frame in 0..12{
+    let mut events=vec![];
+    let target=match name{"tools-guide"=>Some("连接教程"),"home-library"=>Some("添加组件"),_=>None};
+    if let Some(label)=target.filter(|_|matches!(frame,3|4)){
+       let pos=h.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label=>Some(t.visual_bounding_rect().center()),_=>None}).unwrap();
+       events.push(egui::Event::PointerMoved(pos));
+       events.push(egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed:frame==3,modifiers:Default::default()});
+    }
+    let (root,children)=draw(&mut h,events,size,scale);raster.update_textures(&root.textures_delta);
     for (_,out) in &children{raster.update_textures(&out.textures_delta);}
     let out=&children.iter().find(|(child,_)|*child==egui::ViewportId::from_hash_of("daozai-settings")).unwrap().1;
-    if frame==5{
+    if frame==11{
        raster.buf.fill([0.10,0.10,0.11,1.0]);raster.draw(&h.ctx.tessellate(out.shapes.clone(),out.pixels_per_point),out.pixels_per_point);
        let mut rgba=Vec::new();raster.to_rgba8(&mut rgba);image::save_buffer(std::path::Path::new(&dir).join(format!("{name}.png")),&rgba,width as u32,height as u32,image::ColorType::Rgba8).unwrap();
     }
