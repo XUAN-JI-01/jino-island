@@ -23,10 +23,6 @@ impl App {
     pub(crate) fn page_music(&mut self, c: &Card, _env: &Env, commands: &mut Vec<Cmd>) {
         let track = !self.media.title.is_empty();
         let lyrics = track && self.show_lyrics && !self.music_lyrics_limited();
-        if track {
-            let width = (self.music_content_right(c)-22.).max(0.);
-            c.fill(31.,28.,width,59.,12.,theme::CARD);
-        }
         self.track_header(c, track, lyrics);
         if lyrics {
             self.lyric_column(c);
@@ -51,8 +47,13 @@ impl App {
         let right = TIMELINE.0 + TIMELINE.1;
         right + (self.music_volume_bounds().left() - 8. - right) * open.clamp(0.,1.)
     }
+    fn music_split(&self, c: &Card) -> f32 {
+        let limit = (self.music_content_right(c) - 120.).clamp(222., 252.);
+        (106. + c.text_w(&self.media.title, 13., W::Bold)).clamp(222., limit)
+    }
+
     fn track_header(&self, c: &Card, has: bool, lyrics: bool) {
-        let (y, side) = (36., 43.);
+        let (y, side) = (34., 46.);
         if let Some((art, texture)) = &self.music_artwork {
             let [w, h] = art.size;
             let square = w.min(h) as f32;
@@ -81,23 +82,22 @@ impl App {
             paint::note(c, 65., 56., 23., Color32::from_rgb(227, 128, 166));
         }
         if !has {
-            c.text(
-                96.,
-                54.,
-                crate::tr!("暂无音乐", "No music playing"),
-                17.,
-                W::Bold,
-                theme::WHITE,
-                H::Left,
-            );
-            c.text(96., 73., crate::tr!("在音乐播放器中播放一首歌", "Play a song in your music app"), size::SMALL, W::Regular, theme::GRAY, H::Left);
+            c.centered_text(97.,47.,crate::tr!("暂无音乐", "No music playing"),14.,W::Semibold,theme::WHITE,H::Left);
+            c.centered_text(97.,67.,crate::tr!("在音乐播放器中播放一首歌", "Play a song in your music app"),size::SMALL,W::Regular,theme::GRAY,H::Left);
             return;
         }
         if self.glassy() {
             c.stroke(40., y, side, side, 10., 1.2, Color32::from_white_alpha(70));
         }
-        let (x,room,title,artist,font) = (94.,if lyrics{119.}else{self.music_content_right(c)-102.},54.,72.,14.);
-        for (s, baseline, sz, weight, ink) in [
+        let split = if lyrics { self.music_split(c) } else { self.music_content_right(c) + 2. };
+        let (x, room) = (97., split - 106.);
+        let title = if self.media.artist.is_empty() {57.} else {47.};
+        let artist = 68.;
+        let font = (room*15./c.text_w(&self.media.title,15.,W::Bold).max(1.)).clamp(12.5,15.);
+        if lyrics && self.music_content_right(c) > 260. {
+            c.seg((split - 3.,39.),(split - 3.,75.),0.8,Color32::from_white_alpha(44));
+        }
+        for (s, center_y, sz, weight, ink) in [
             (&self.media.title, title, font, W::Bold, theme::WHITE),
             (
                 &self.media.artist,
@@ -107,9 +107,9 @@ impl App {
                 theme::GRAY,
             ),
         ] {
-            c.text(
+            c.centered_text(
                 x,
-                baseline,
+                center_y,
                 &c.fit(s, sz, weight, room),
                 sz,
                 weight,
@@ -172,26 +172,26 @@ impl App {
             0.
         };
         let x = start + width * fraction;
-        let (base,font,right)=(115.,11.,start+width);
+        let (base,font,right)=(110.,11.,start+width);
         let color = if has {
             theme::WHITE
         } else {
             Color32::from_rgb(78, 78, 82)
         };
-        c.text(start, base, &mmss(playhead), font, W::Regular, color, H::Left);
+        c.centered_text(start, base, &mmss(playhead), font, W::Regular, color, H::Left);
         let rest = if has && length <= 0. {
             "--:--".into()
         } else {
             format!("-{}", mmss(length - playhead))
         };
-        c.text(right, base, &rest, font, W::Regular, color, H::Right);
+        c.centered_text(right, base, &rest, font, W::Regular, color, H::Right);
         if estimate.is_some() {
             let label = if self.ly.line_anchor.is_some() {
                 crate::tr!("手动对齐 · 估算", "Aligned · Estimated")
             } else {
                 crate::tr!("估算", "Estimated")
             };
-            c.text(start + width * 0.5, base, label, 10., W::Regular, theme::GRAY, H::Center);
+            c.centered_text(start + width * 0.5, base, label, 10., W::Regular, theme::GRAY, H::Center);
             hit.clone().on_hover_text(crate::tr!(
                 "未收到完整播放时间。进度仅供参考，可点击当前歌词校准。",
                 "No live timeline. Click the current lyric to align this estimate."
@@ -344,7 +344,7 @@ impl App {
     }
     fn playback_controls(&mut self, c: &Card, has: bool, commands: &mut Vec<Cmd>) {
         // Keep the card and the collapsed lyric switch independent.
-        let cover=c.hit(40.,36.,43.,43.,"m-lyr").on_hover_cursor(egui::CursorIcon::PointingHand);
+        let cover=c.hit(40.,34.,46.,46.,"m-lyr").on_hover_cursor(egui::CursorIcon::PointingHand);
         let mut toggle=cover.on_hover_text(if self.show_lyrics{crate::tr!("隐藏卡片歌词","Hide card lyrics")}else{crate::tr!("显示卡片歌词","Show card lyrics")}).clicked();
         if has && !self.show_lyrics && !self.music_lyrics_limited(){
            let (action,chip)=capsule(c,38.,9.,68.,18.,"m-lyric-on",theme::BTN,theme::BTN_HOVER);
@@ -552,8 +552,9 @@ impl App {
     }
     fn lyric_column(&mut self, c: &Card) {
         let right = self.music_content_right(c);
-        let width = right - 222.;
-        let face = c.clipped(222., 30., width, 54.);
+        let left = self.music_split(c);
+        let width = right - left;
+        let face = c.clipped(left, 30., width, 54.);
         let Some(lyrics) = self.ly.lyrics.as_ref() else {
             let status = if self.ly.loading {
                 crate::tr!("正在查找歌词…", "Finding lyrics…")
@@ -563,26 +564,12 @@ impl App {
                     .as_ref()
                     .map_or(crate::tr!("暂无歌词", "No lyrics"), |x| x.label())
             };
-            let galley = face.painter.layout(
-                status.into(),
-                face.font(10., W::Regular),
-                theme::GRAY,
-                (width - 6.) * c.s,
-            );
-            let top = 53. - galley.size().y / (2. * c.s);
-            face.painter
-                .galley(face.pos(225., top), galley, theme::GRAY);
-            if self.ly.error.is_some() {
-                face.text(
-                    225.,
-                    75.,
-                    crate::tr!("点击重试", "Click to retry"),
-                    9.,
-                    W::Regular,
-                    theme::GRAY,
-                    H::Left,
-                );
-                if c.hit(222., 30., width, 54., "lyrics-retry")
+            let x=left+width*0.5;
+            let failed=self.ly.error.is_some();
+            face.centered_text(x,if failed {48.} else {57.},&face.fit(status,10.5,W::Regular,width-8.),10.5,W::Regular,theme::GRAY,H::Center);
+            if failed {
+                face.centered_text(x,69.,crate::tr!("点击重试","Click to retry"),10.,W::Semibold,theme::CYAN,H::Center);
+                if c.hit(left, 30., width, 54., "lyrics-retry")
                     .on_hover_text(crate::tr!("重新查询当前歌曲的歌词", "Look up lyrics again"))
                     .clicked()
                 {
@@ -615,25 +602,25 @@ impl App {
             }
             let selected = Some(i) == active && !(align && self.waiting_for_lyric_line());
             let (size, weight, ink) = if selected {
-                (11.5, W::Semibold, theme::WHITE)
+                (12., W::Semibold, theme::WHITE)
             } else {
                 (10.5, W::Regular, theme::GRAY)
             };
-            let row = face.faded((1. - 0.45 * distance.abs()).clamp(0., 1.));
+            let row = face.faded((1. - 0.34 * distance.abs()).clamp(0., 1.));
             let y=57.+18.*distance;
             if selected {
                 let elapsed=self.lyric_position()-line.t;
                 let duration=lyrics.lines.get(i+1).map(|next|next.t-line.t).filter(|d|*d>0.);
                 let current=crate::resident_lyric::Line::layout(c.ui.ctx(),&line.text,ink,elapsed,duration);
-                current.paint(&row.shifted(0.,y-9.),222.,right,18.,crate::bar_layout::animations_enabled());
+                current.paint(&row.shifted(0.,y-9.),left,right,18.,crate::bar_layout::animations_enabled());
             } else {
                 let fitted=row.fit(&line.text,size,weight,width-3.);
-                row.centered_text(222.+width/2.,y,&fitted,size,weight,ink,H::Center);
+                row.centered_text(left+width/2.,y,&fitted,size,weight,ink,H::Center);
             }
             if align && !line.text.trim().is_empty() {
                 let top = (48. + 18. * distance).max(30.);
                 let bottom = (66. + 18. * distance).min(84.);
-                if bottom > top && c.hit(222., top, width, bottom-top, ("lyrics-align", i))
+                if bottom > top && c.hit(left, top, width, bottom-top, ("lyrics-align", i))
                     .on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
                 {
                     self.ly.line_anchor = Some((line.t as f64 + self.settings.lyric_delay_ms as f64 / 1000., self.t));
@@ -643,7 +630,7 @@ impl App {
         }
         if !lyrics.synced {
             face.text(
-                225.,
+                left + 3.,
                 25.,
                 crate::tr!("文本歌词", "Unsynced lyrics"),
                 8.,

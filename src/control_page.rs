@@ -356,12 +356,15 @@ fn radio_tile(
     } else {
         Color32::from_white_alpha(if shape.hovered() { 26 } else { 15 })
     };
-    c.fill(x,y,169.,43.,11.,if on || shape.hovered(){fill}else{theme::CARD});
+    if on || shape.hovered() {
+        c.fill(x,y,169.,43.,21.5,fill);
+    }
     if shape.has_focus() || settings.has_focus() {
         c.stroke(x, y, 169.0, 43.0, 7.0, 1.0, ACCENT);
     }
     let tint = if on { ACCENT } else { theme::GRAY };
-    glyph(c, index, x + 17.0, y + 21.0, tint);
+    c.circle(x+17.,y+21.5,13.,crate::paint::alpha(tint,0.16));
+    glyph(c, index, x + 17.0, y + 21.5, tint);
     repaint_text(
         c,
         x + 34.0,
@@ -559,7 +562,7 @@ impl State {
             state.refresh(ctx, displays);
         }
         if state.brightness.picker { return state.brightness.draw_picker(c, target); }
-        repaint_text(c, 35.0, 47.0, "系统控制", 16.0, W::Semibold, theme::WHITE);
+        c.section_heading(33.,48.,"settings-2","系统控制",ACCENT);
         let settings = c
             .hit(310.0, 35.0, 74.0, 23.0, "open-windows-settings")
             .on_hover_text("打开 Windows 设置");

@@ -274,16 +274,13 @@ impl App {
                 let label=self.tab_name(tab).to_owned();
                 let (name,bytes)=crate::desk_icons::svg(self.tab_icon(tab));
                 ui.add(egui::Image::from_bytes(format!("bytes://dabai/settings-{name}.svg"),bytes).fit_to_exact_size(egui::vec2(16.0,16.0)).tint(self.tab_color(tab)));
-                const SETTINGS_BUTTON_WIDTH: f32 = 48.0;
+                const SETTINGS_BUTTON_WIDTH: f32 = 60.0;
                 let name_width=(ui.available_width()-crate::extras::SETTINGS_SWITCH_W-SETTINGS_BUTTON_WIDTH-2.0*ui.spacing().item_spacing.x).max(0.0);
                 ui.allocate_ui_with_layout(egui::vec2(name_width,30.0),egui::Layout::left_to_right(egui::Align::Center),|ui|{
                     ui.set_min_width(name_width);
                     ui.add(egui::Label::new(&label).truncate());
                 });
-                let response=ui.scope(|ui|{
-                    ui.spacing_mut().button_padding=egui::vec2(2.0,1.0);
-                    ui.add_sized([SETTINGS_BUTTON_WIDTH,32.0], egui::Button::new(egui::RichText::new(crate::tr!("设置","Settings")).size(12.0)).truncate())
-                }).inner;
+                let response=crate::visual::action_button(ui, SETTINGS_BUTTON_WIDTH, crate::tr!("设置","Settings"), None);
                 response.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::Button,ui.is_enabled(),crate::tr!("{}设置","{} settings";label)));
                 if response.clicked(){jump=Some(tab.clone());}
                 let title=crate::tr!("启用{}", "Enable {}";label);

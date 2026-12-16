@@ -207,12 +207,8 @@ fn arrow(c: &Card, x: f32, y: f32, dir: f32, hover: f32) {
 }
 pub fn chevron(c: &Card, x: f32, y: f32, dir: f32, hover: f32, press: f32) {
     let button = c.scaled(x, y, 1. - 0.08 * press);
-    button.circle(
-        x,
-        y,
-        9.,
-        mix(theme::ARROW_BG, Color32::from_rgb(78, 78, 82), hover),
-    );
+    if hover > 0.001 { button.circle(x,y,9.,Color32::from_white_alpha((hover*38.) as u8)); }
+    let button = button.faded(0.65+0.35*hover);
     arrow(&button, x, y, dir, hover);
 }
 pub(crate) fn chevron_glass(c: &Card, x: f32, y: f32, dir: f32, hover: f32, scale: f32, gpu: bool) {

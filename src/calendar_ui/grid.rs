@@ -194,7 +194,7 @@ impl App {
         }
     }
     pub(super) fn calendar_header(&mut self, bar: &Card, today: NaiveDate) -> bool {
-        bar.fill(34., 9., 92., 18., 9., theme::CARD);
+        bar.fill(34.,8.,92.,20.,10.,Color32::from_white_alpha(16));
         for (list, label, x) in [
             (true, crate::tr!("列表", "List"), 80.),
             (false, crate::tr!("日历", "Calendar"), 36.),
@@ -204,11 +204,11 @@ impl App {
             if button.hovered() || active {
                 bar.fill(
                     x,
-                    11.,
+                    9.,
                     44.,
-                    14.,
-                    7.,
-                    if active { theme::BTN_HOVER } else { theme::BTN },
+                    18.,
+                    9.,
+                    if active { paint::alpha(CALENDAR_ACCENT,0.24) } else { Color32::from_white_alpha(22) },
                 );
             }
             bar.centered_text(

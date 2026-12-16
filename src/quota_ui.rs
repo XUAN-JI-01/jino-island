@@ -415,7 +415,9 @@ impl App {
             let plan=snapshot.map(|s|s.plan.as_str()).filter(|s|!s.is_empty()).unwrap_or("—");
             let mut details=vec![(crate::tr!("套餐","Plan").into(),plan.to_string())];
             let now=chrono::Local::now();
-            c.centered_text(44.,65.,crate::tr!("剩余额度","Remaining"),10.,W::Regular,theme::GRAY,H::Left);
+            if windows.len() < 2 {
+                c.centered_text(44.,64.,crate::tr!("剩余额度","Remaining"),10.,W::Regular,theme::GRAY,H::Left);
+            }
             for (i,w) in windows.iter().enumerate(){
                 meters::period_gauge(c, w, inks[i], i, windows.len());
                 if let Some(at)=w.reset.and_then(|v|chrono::DateTime::from_timestamp(v,0)).map(|v|v.with_timezone(&chrono::Local)){

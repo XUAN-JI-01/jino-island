@@ -147,7 +147,7 @@ fn wireless_rings_show_unknown_compact_and_paging(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());let mut h=H::new();h.bt=fixture();h.app.settings.bluetooth_notifications=false;
     for i in 4..6 {let mut d=h.bt[1].clone();d.id=format!("device-{i}");d.name=format!("第 {i} 台");h.bt.push(d);}
     open_page(&mut h);
-    let t=texts(&h);assert!(t.iter().any(|s|s=="···"),"未上报电量用小点占位");assert!(!t.iter().any(|s|s.contains(" / ")),"6 台以内一页放下");
+    let t=texts(&h);assert!(t.iter().any(|s|s=="读取中"||s=="离线"),"未上报电量显示实际状态");assert!(!t.iter().any(|s|s.contains(" / ")),"6 台以内一页放下");
     let boxes:Vec<_>=(0..6).map(|i|h.ctx.read_response(egui::Id::new(("card",true,("wireless-device",format!("device-{i}"))))).unwrap().rect).collect();
     assert!(boxes.windows(2).all(|p|(p[0].top()-p[1].top()).abs()<0.1&&p[0].right()<=p[1].left()+0.1),"紧凑排法仍在同一行且不重叠");
     for id in ["nav-l","nav-r"] {

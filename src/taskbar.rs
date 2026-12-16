@@ -14,6 +14,7 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+mod motion;
 mod view;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -24,6 +25,8 @@ pub(crate) struct Preferences {
     pub fold: bool,
     pub size: u8,
     pub clock: bool,
+    pub smart: bool,
+    pub system: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -33,6 +36,8 @@ impl Default for Preferences {
             fold: false,
             size: 1,
             clock: true,
+            smart: true,
+            system: true,
         }
     }
 }
@@ -124,6 +129,9 @@ fn group(
 #[derive(Default)]
 pub(crate) struct Runtime {
     icons: crate::icons::Cache,
+    status: Status,
+    reveal: f32,
+    badges: Vec<u16>,
     preview_loaded: bool,
     items: Vec<Item>,
     offset: usize,
@@ -132,13 +140,38 @@ pub(crate) struct Runtime {
     #[cfg(windows)]
     live: Option<Live>,
 }
+#[derive(Clone, Default)]
+struct Status {
+    date: String,
+    volume: Option<(u32, bool)>,
+    battery: Option<u8>,
+    charging: bool,
+    mic: Option<bool>,
+}
+#[cfg(windows)]
+enum Job {
+    Sample(Vec<PathBuf>, bool),
+    Microphone,
+    Tray,
+}
+#[cfg(windows)]
+enum Reply {
+    Windows(Vec<Window>, Links, Option<bool>),
+    Mute(Option<bool>),
+    Tray(bool),
+}
 #[cfg(windows)]
 struct Live {
-    tx: std::sync::mpsc::SyncSender<Vec<PathBuf>>,
-    rx: std::sync::mpsc::Receiver<(Vec<Window>, Links)>,
+    tx: std::sync::mpsc::SyncSender<Job>,
+    rx: std::sync::mpsc::Receiver<Reply>,
+    region: Option<[i32; 4]>,
+    hwnd: isize,
+    checked: Option<(Instant, [i32; 4], bool)>,
+    dodge: motion::Dodge,
+    spring: motion::Spring,
     sampled: Option<Instant>,
     entered: Instant,
-    placement: Option<(i32, i32, i32, i32, bool)>,
+    placement: Option<(i32, i32, i32, i32, bool, bool)>,
     active: isize,
     pins: Vec<Shortcut>,
     running: bool,
@@ -147,20 +180,35 @@ struct Live {
 impl Live {
     fn start(ctx: &egui::Context) -> Option<Self> {
         use std::sync::mpsc::sync_channel;
-        let (tx, jobs) = sync_channel::<Vec<PathBuf>>(1);
-        let (done, rx) = sync_channel(1);
+        let (tx, jobs) = sync_channel::<Job>(3);
+        let (done, rx) = sync_channel(4);
         let root = ctx.clone();
         std::thread::Builder::new()
             .name("jino-task-windows".into())
             .spawn(move || {
                 let mut last = vec![];
                 let mut targets = Links::new();
-                while let Ok(paths) = jobs.recv() {
-                    if paths != last {
-                        targets = native::links(&paths);
-                        last = paths;
-                    }
-                    if done.send((native::scan(), targets.clone())).is_err() {
+                while let Ok(job) = jobs.recv() {
+                    let result = match job {
+                        Job::Sample(paths, system) => {
+                            if paths != last {
+                                targets = native::links(&paths);
+                                last = paths;
+                            }
+                            Reply::Windows(
+                                native::scan(),
+                                targets.clone(),
+                                if system {
+                                    native::microphone(false)
+                                } else {
+                                    None
+                                },
+                            )
+                        }
+                        Job::Microphone => Reply::Mute(native::microphone(true)),
+                        Job::Tray => Reply::Tray(crate::wechat::show_system_overflow()),
+                    };
+                    if done.send(result).is_err() {
                         break;
                     }
                     root.request_repaint_of(egui::ViewportId::ROOT);
@@ -173,6 +221,11 @@ impl Live {
             sampled: None,
             entered: Instant::now(),
             placement: None,
+            hwnd: 0,
+            region: None,
+            checked: None,
+            dodge: Default::default(),
+            spring: Default::default(),
             active: 0,
             pins: vec![],
             running: false,
@@ -183,6 +236,13 @@ impl Live {
 #[derive(Debug, PartialEq)]
 enum Action {
     Home,
+    Start,
+    Search,
+    Desktop,
+    Tray,
+    Microphone,
+    Power,
+    Volume,
     Settings,
     Time,
     Launch(usize),
@@ -226,6 +286,12 @@ impl App {
             clock_text(&env.clock, self.settings.clock_12h)
         };
         let state = &mut self.dabai.taskbar;
+        if state.status.date != env.today {
+            state.status.date.clone_from(&env.today);
+        }
+        state.status.volume = env.volume;
+        state.status.battery = env.battery;
+        state.status.charging = env.charging;
         if state.live.is_none() {
             state.live = Live::start(ctx);
         }
@@ -237,7 +303,19 @@ impl App {
             if pins != &live.pins {
                 state.drag = None;
             }
-            let incoming = live.rx.try_iter().last();
+            let mut incoming = None;
+            for reply in live.rx.try_iter() {
+                match reply {
+                    Reply::Windows(windows, links, mic) => {
+                        incoming = Some((windows, links));
+                        state.status.mic = mic;
+                    }
+                    Reply::Mute(Some(muted)) => state.status.mic = Some(muted),
+                    Reply::Mute(None) => return Some(Cmd::Open("ms-settings:sound".into())),
+                    Reply::Tray(false) => return Some(Cmd::Open("ms-settings:taskbar".into())),
+                    Reply::Tray(true) => {}
+                }
+            }
             if let Some((windows, links)) = incoming {
                 state.items = group(pins, windows, &links, pref.running, &state.items);
                 state.icons.retain(
@@ -278,8 +356,48 @@ impl App {
                 })
                 .map(|p| p.target.clone())
                 .collect();
-            if live.tx.try_send(links).is_ok() {
+            if live.tx.try_send(Job::Sample(links, pref.system)).is_ok() {
                 live.sampled = Some(Instant::now());
+            }
+        }
+        state.badges.clear();
+        state.badges.resize(state.items.len(), 0);
+        if self.settings.notifications && self.settings.dabai.unread_light {
+            for msg in self.desk.inbox.iter().filter(|m| m.unread && !m.quiet) {
+                let crate::capsule_desk::Target::Windows {
+                    app_id,
+                    client,
+                    unread,
+                    ..
+                } = &msg.target
+                else {
+                    continue;
+                };
+                let source = (*client)
+                    .or_else(|| unread.map(|u| u.source))
+                    .or_else(|| crate::messenger::Messenger::from_notification_id(app_id));
+                let Some(source) = source else { continue };
+                if let Some(index) = state.items.iter().position(|r| {
+                    let bin = r.windows.first().map_or(&r.app.target, |w| &w.path);
+                    bin.file_name().is_some_and(|name| {
+                        source
+                            .adapter()
+                            .process_names
+                            .iter()
+                            .any(|x| name.eq_ignore_ascii_case(x))
+                    }) || (r
+                        .app
+                        .target
+                        .extension()
+                        .is_some_and(|x| x.eq_ignore_ascii_case("lnk"))
+                        && source
+                            .adapter()
+                            .display_names
+                            .iter()
+                            .any(|name| r.app.label.eq_ignore_ascii_case(name)))
+                }) {
+                    state.badges[index] = state.badges[index].saturating_add(1);
+                }
             }
         }
         let scale = d.scale(ctx.zoom_factor()).max(0.5);
@@ -288,7 +406,7 @@ impl App {
             state.live = None;
             return None;
         }
-        let layout = Layout::new(pref, state.items.len(), available);
+        let layout = Layout::with_power(pref, state.items.len(), available, env.battery.is_some());
         let bottom = self.settings.dock != crate::model::Dock::Bottom;
         let baseline = if bottom {
             d.work.bottom.min(d.bottom_edge())
@@ -296,45 +414,77 @@ impl App {
             d.work.top
         };
         let mid = d.work.left + (d.work.right - d.work.left) / 2;
-        if !pref.fold
-            || state.drag.is_some()
-            || state.confirm.is_some()
-            || native::cursor().is_some_and(|(x, y)| {
-                let dist = if bottom { baseline - y } else { y - baseline };
-                let half = if live.entered.elapsed().as_secs_f32() > 0.8 {
-                    52.
-                } else {
-                    layout.width / 2. + 5.
-                };
-                dist >= 0
-                    && dist as f32 <= (layout.height + 15.) * scale
-                    && ((x - mid).abs() as f32) <= half * scale
-            })
-        {
-            live.entered = Instant::now();
-        }
-        let folded = pref.fold && live.entered.elapsed().as_secs_f32() > 0.8;
-        ctx.request_repaint_after(Duration::from_millis(if pref.fold {
-            if folded {
-                110
-            } else {
-                170
-            }
+        let now = Instant::now();
+        let half = (layout.width * scale / 2.).round() as i32;
+        let depth = ((layout.height + 9.) * scale).round() as i32;
+        let edge = (9. * scale).round() as i32;
+        let area = if bottom {
+            [mid - half, baseline - depth, mid + half, baseline - edge]
         } else {
-            850
-        }));
-        // Keep a stable native window during the transition. Only the
-        // painted bounds change until the handle has fully settled.
-        let t = ctx.animate_bool_with_time(
-            egui::Id::new("dock-expanded"),
-            !folded,
-            if crate::bar_layout::animations_enabled() {
-                0.18
+            [mid - half, baseline + edge, mid + half, baseline + depth]
+        };
+        let smart = pref.smart && !pref.fold;
+        let covered = if smart {
+            if changed
+                || live.checked.is_none_or(|(at, last, _)| {
+                    last != area || at.elapsed() >= Duration::from_millis(220)
+                })
+            {
+                live.checked = Some((now, area, native::occupied(area)));
+            }
+            live.checked.is_some_and(|(_, _, hit)| hit)
+        } else {
+            live.checked = None;
+            false
+        };
+        let pointer = native::cursor().map(|(x, y)| {
+            (
+                (x - mid).abs() as f32 / scale,
+                if bottom {
+                    (baseline - y) as f32 / scale
+                } else {
+                    (y - baseline) as f32 / scale
+                },
+            )
+        });
+        let engaged = state.drag.is_some() || state.confirm.is_some();
+        let active = pointer.is_some_and(|(dx, dist)| {
+            dx < layout.width / 2. + 6. && (-3.0..=layout.height + 16.).contains(&dist)
+        });
+        let at_edge = pointer
+            .is_some_and(|(dx, dist)| dx < layout.width / 2. && (-2.0..=6.0).contains(&dist));
+        let hidden = live.dodge.hide(now, covered, at_edge, active, engaged);
+        if !pref.fold
+            || engaged
+            || (active
+                && (live.entered.elapsed().as_secs_f32() <= 0.68
+                    || pointer.is_some_and(|(dx, d)| dx < 50. && d < 27.)))
+        {
+            live.entered = now;
+        }
+        let folded = pref.fold && live.entered.elapsed().as_secs_f32() > 0.68;
+        ctx.request_repaint_after(Duration::from_millis(
+            if hidden || folded || live.dodge.waiting() {
+                48
+            } else if smart || pref.fold {
+                135
             } else {
-                0.
+                820
             },
-        );
-        let closed = folded && t <= 0.001;
+        ));
+        let expanded = !(folded || hidden);
+        let motion = crate::bar_layout::animations_enabled() && ctx.style().animation_time > 0.;
+        let t = live.spring.advance(ctx, expanded, motion);
+        let closed = !expanded && t <= 0.001;
+        if closed && hidden {
+            // Omitting the child viewport removes its HWND and input surface.
+            live.placement = None;
+            live.hwnd = 0;
+            live.region = None;
+            return None;
+        }
+        let raised = !smart || (covered && !hidden);
+        state.reveal = t;
         let size = if closed {
             vec2(68., 12.)
         } else {
@@ -351,7 +501,7 @@ impl App {
         } else {
             baseline + inset
         };
-        let key = (x, y, w, h, self.settings.exclude_from_capture);
+        let key = (x, y, w, h, self.settings.exclude_from_capture, raised);
         let viewport = egui::ViewportBuilder::default()
             .with_title("Jino · Dock")
             .with_taskbar(false)
@@ -360,7 +510,6 @@ impl App {
             .with_transparent(true)
             .with_active(false)
             .with_visible(false)
-            .with_always_on_top()
             .with_inner_size(size)
             .with_position([x as f32 / scale, y as f32 / scale]);
         let id = egui::ViewportId::from_hash_of("jino-floating-dock");
@@ -372,8 +521,14 @@ impl App {
             }
             close = child.input(|i| i.viewport().close_requested());
             let live = state.live.as_mut().unwrap();
-            if live.placement != Some(key) && native::place(x, y, w, h, key.4) {
+            if live.placement != Some(key) {
+                let Some(handle) = native::place(x, y, w, h, key.4, raised) else {
+                    child.request_repaint_after(Duration::from_millis(150));
+                    return;
+                };
+                live.hwnd = handle;
                 live.placement = Some(key);
+                live.region = Some([0, 0, w, h]);
                 child.send_viewport_cmd(egui::ViewportCommand::Visible(true));
             }
             egui::CentralPanel::default()
@@ -389,28 +544,46 @@ impl App {
                         festival,
                         classic,
                     };
+                    let handle = motion::bounds(b, t, bottom);
+                    let bounds = motion::pixels(handle, b, w, h);
+                    let live = state.live.as_mut().unwrap();
+                    if live.region != Some(bounds) && native::clip(live.hwnd, bounds) {
+                        live.region = Some(bounds);
+                    }
+                    let colors = view::paint_capsule(ui, handle, look);
                     if t < 0.999 {
-                        let k = t * t * (3. - 2. * t);
-                        let extent = vec2(68., 12.) * (1. - k) + b.size() * k;
-                        let center = pos2(
-                            b.center().x,
-                            if bottom {
-                                b.bottom() - extent.y * 0.5
-                            } else {
-                                b.top() + extent.y * 0.5
-                            },
-                        );
-                        let handle = Rect::from_center_size(center, extent);
-                        let (_, ink) = view::paint_capsule(ui, handle, look);
-                        let eyes =
-                            center + vec2((handle.left() + view::END_INSET - center.x) * k, 0.);
-                        visual::eyes(ui.painter(), eyes, ink, 1.45 + k * 0.55);
-                        if ui.rect_contains_pointer(handle) {
-                            state.live.as_mut().unwrap().entered = Instant::now();
+                        if folded && ui.rect_contains_pointer(handle) {
+                            live.entered = Instant::now();
                             child.request_repaint();
                         }
+                        // Scale all icons together with the capsule; keep hit targets
+                        // dormant while their rendered positions are changing.
+                        let k = ((t - 0.18) / 0.68).clamp(0., 1.);
+                        let alpha = k * k * (3. - 2. * k);
+                        let center = handle.center();
+                        if alpha < 1. {
+                            let eyes =
+                                center + vec2((handle.left() + view::END_INSET - center.x) * k, 0.);
+                            visual::eyes(
+                                ui.painter(),
+                                eyes,
+                                crate::paint::alpha(colors.1, 1. - alpha),
+                                1.45 + k * 0.55,
+                            );
+                        }
+                        if alpha > 0. {
+                            let s = (handle.width() / b.width()).min(handle.height() / b.height());
+                            let transform = egui::emath::TSTransform::new(
+                                center.to_vec2() - b.center().to_vec2() * s,
+                                s,
+                            );
+                            ui.with_visual_transform(transform, |ui| {
+                                ui.set_opacity(alpha);
+                                state.draw(ui, b, layout, colors, foreground, &clock, timer, false);
+                            });
+                        }
                     } else {
-                        action = state.draw(ui, b, layout, look, foreground, &clock, timer, true);
+                        action = state.draw(ui, b, layout, colors, foreground, &clock, timer, true);
                     }
                 });
         });
@@ -426,6 +599,40 @@ impl App {
         }
         ctx.request_repaint();
         match action {
+            Action::Start | Action::Search | Action::Desktop => {
+                let key = match action {
+                    Action::Start => native::ShellKey::Start,
+                    Action::Search => native::ShellKey::Search,
+                    _ => native::ShellKey::Desktop,
+                };
+                if !native::shortcut(key) {
+                    self.say(crate::tr!(
+                        "请松开组合键后再试",
+                        "Release modifier keys and try again"
+                    ));
+                }
+            }
+            Action::Tray | Action::Microphone => {
+                let job = if action == Action::Tray {
+                    Job::Tray
+                } else {
+                    Job::Microphone
+                };
+                if state.live.as_ref()?.tx.try_send(job).is_err() {
+                    self.say(crate::tr!(
+                        "系统正忙，请稍后再试",
+                        "System busy. Try again shortly."
+                    ));
+                }
+            }
+            Action::Power => return Some(Cmd::Open("ms-settings:powersleep".into())),
+            Action::Volume => {
+                return Some(if state.status.volume.is_some() {
+                    Cmd::ToggleMute
+                } else {
+                    Cmd::Open("ms-settings:sound".into())
+                })
+            }
             Action::Home => {
                 if self.settings.dabai.home_enabled {
                     self.choose_tab(&crate::dabai::Tab::Home);
@@ -511,29 +718,52 @@ struct Layout {
     slots: usize,
     clock: bool,
     overflow: bool,
+    left: f32,
+    right: f32,
+    system: bool,
+    launcher: bool,
+    power: bool,
 }
 impl Layout {
+    #[cfg(test)]
     fn new(pref: &Preferences, count: usize, available: f32) -> Self {
-        let pitch = [40., 48., 56.][pref.size.min(2) as usize];
-        let clock = pref.clock && available >= 298.;
-        let ends = if clock { 176. } else { 110. };
-        // Keep even ultrawide displays within the icon cache's working set.
+        Self::with_power(pref, count, available, false)
+    }
+    fn with_power(pref: &Preferences, count: usize, available: f32, power: bool) -> Self {
+        let size = pref.size.min(2) as usize;
+        let pitch = [36., 43., 50.][size];
+        let height = [52., 60., 68.][size];
+        let reserve = if count == 0 { 0. } else { pitch + 42. };
+        let room = available - reserve;
+        let launcher = pref.system && room >= 172.;
+        let left = if launcher { 116. } else { 54. };
+        let clock = pref.clock && room >= left + 56. + 80.;
+        let side = if power { 154. } else { 122. };
+        let mut right = 56. + if clock { 80. } else { 0. };
+        let system = launcher && room >= left + right + side;
+        if system {
+            right += side;
+        }
         let slots_for = |room: f32| (room / pitch).floor().clamp(1., 32.) as usize;
-        let capacity = slots_for(available - ends);
-        let overflow = count > capacity;
+        let overflow = count > slots_for(available - left - right);
+        let pager = if overflow { 42. } else { 0. };
         let slots = if overflow {
-            slots_for(available - ends - 42.)
+            slots_for(available - left - right - pager)
         } else {
             count
         };
-        let width = ends + pitch * slots as f32 + if overflow { 42. } else { 0. };
         Self {
-            width,
-            height: pitch + 14.,
+            width: left + right + pitch * slots as f32 + pager,
+            height,
             pitch,
             slots,
             clock,
             overflow,
+            left,
+            right,
+            system,
+            launcher,
+            power,
         }
     }
 }

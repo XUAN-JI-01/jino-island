@@ -93,13 +93,6 @@ impl App {
             self.pet.draw_listening(&lyric,face_rect,self.t);
         }
         let end=center+b;
-        // Reflect the current track inside its own slot. Never paint across
-        // the eyes or adjacent residents when the user changes the order.
-        if width>leading+LYRIC_TRAILING+48. && !self.new_year(){
-            let start=left+leading;
-            let room=width-leading;
-            lyric.fill(start,3.5,room,BAR_H-7.,(BAR_H-7.)*0.5,paint::alpha(crate::visual::SIGNAL,0.095));
-        }
         if width>leading+LYRIC_TRAILING{
             self.resident_lyric_line(lyric.ui.ctx()).paint(&lyric,left+leading+4.,end-LYRIC_TRAILING-4.,BAR_H,
                 bar::animations_enabled()&&lyric.ui.style().animation_time>0.);

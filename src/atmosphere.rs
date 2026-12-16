@@ -13,6 +13,19 @@ mod festival;
 pub(crate) const NEW_YEAR:u8=4;
 mod transfers;
 mod winter;
+// The leading edge has its own clock. Reading time must not slow down the reveal.
+fn message_fill(age: f64) -> f32 {
+    let t = (age / 1.6).clamp(0., 1.) as f32;
+    t * (1. + 0.45 * (1. - t))
+}
+#[test]
+fn message_light_reaches_the_edge_before_reading_ends() {
+    assert_eq!(message_fill(-1.), 0.);
+    assert!(message_fill(0.4) > 0.3 && message_fill(0.4) < 0.4);
+    assert!(message_fill(0.8) > 0.6);
+    assert_eq!(message_fill(1.6), 1.);
+    assert_eq!(message_fill(message_duration(true)), 1.);
+}
 pub(crate) fn message_duration(lit:bool)->f64{if lit {7.75}else{2.75}}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -344,7 +357,7 @@ impl App {
                 } else {[rgb(6,59,49),rgb(47,209,128),rgb(95,221,213)]}
             } else if progress.is_some() {palette(1,state.light)} else {base};
             let phase=if frozen || !motion {0.} else {state.phase};
-            let fill=if peek && popup { state.message_at.map(|at|((env.t-at)/message_duration(true)).clamp(0.,1.) as f32) } else {None};
+            let fill=if peek && popup { state.message_at.map(|at|message_fill(env.t - at)) } else {None};
             wash(p,b,r,pal,phase,progress,popup,strip,fill);
         }
         if decorated {festival::ornaments(p,b);}

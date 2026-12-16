@@ -45,7 +45,11 @@ impl App {
         let value = metric(r, slot).filter(|n| n.is_finite());
         let peak = minute.peak(slot);
         header(c, left, left + 76., y + 8., view, None);
-        c.centered_text(left, y + 26., &percent(value), 19., W::Bold, INK, H::Left);
+        if value.is_some() {
+            c.centered_text(left, y + 26., &percent(value), 19., W::Bold, INK, H::Left);
+        } else {
+            c.centered_text(left,y+26.,crate::tr!("暂无读数","No data"),10.,W::Regular,MUTED,H::Left);
+        }
         let subtitle = match view {
             View::Cpu => {
                 let clocks = r.cpu_mhz.map(|n| format!("{:.2} GHz", n / 1000.0));
@@ -77,9 +81,11 @@ impl App {
         };
         let description = left + 74.;
         let graph = right - 113.;
-        c.centered_text(description, y + 8., &c.fit(&subtitle, 9.5, W::Regular, graph - description - 12.), 9.5, W::Regular, MUTED, H::Left);
+        if subtitle != "—" {
+            c.centered_text(description,y+8.,&c.fit(&subtitle,10.,W::Regular,graph-description-10.),10.,W::Regular,MUTED,H::Left);
+        }
         self.overview_breakdown(c, view, r, [description, y + 22., graph - description - 15.]);
-        let peak_text = peak.map(|n| crate::tr!("峰值 {n:.0}%", "Peak {n:.0}%";)).unwrap_or_else(|| "—".into());
+        let peak_text = peak.map(|n| crate::tr!("峰值 {n:.0}%", "Peak {n:.0}%";)).unwrap_or_default();
         c.centered_text(graph, y + 8., crate::tr!("60 秒", "60 s"), 8., W::Regular, MUTED, H::Left);
         c.centered_text(right, y + 8., &peak_text, 8., W::Regular, hue, H::Right);
         c.seg((graph, y+34.), (right, y+34.), 0.7, alpha(hue, 0.26));
@@ -190,8 +196,7 @@ impl App {
 
 fn header(c: &Card, left: f32, right: f32, y: f32, view: View, note: Option<&str>) {
     let hue = view_color(view);
-    c.circle(left + 2.0, y, 3.25, alpha(hue, 0.12));
-    c.circle(left + 2.0, y, 1.9, hue);
+    c.fill(left,y-4.5,3.,9.,1.5,hue);
     let start = left + 9.0;
     // The complete category name takes priority in a narrow translated layout.
     let label = view.label();

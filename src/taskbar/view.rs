@@ -68,9 +68,9 @@ pub(super) fn paint_capsule(ui: &Ui, b: Rect, look: Look) -> (Color32, Color32) 
             if look.festival {
                 Color32::from_rgba_unmultiplied(87, 10, 22, 236)
             } else if dark {
-                Color32::from_rgba_unmultiplied(5, 8, 15, if look.classic { 239 } else { 166 })
+                Color32::from_rgba_unmultiplied(5, 8, 15, if look.classic { 222 } else { 124 })
             } else {
-                Color32::from_rgba_unmultiplied(244, 248, 255, if look.classic { 245 } else { 202 })
+                Color32::from_rgba_unmultiplied(244, 248, 255, if look.classic { 237 } else { 178 })
             }
         },
         |c| c.surface,
@@ -91,7 +91,7 @@ pub(super) fn paint_capsule(ui: &Ui, b: Rect, look: Look) -> (Color32, Color32) 
         .rect_stroke(
             top,
             radius - 1.,
-            (1., crate::paint::alpha(glint, 0.13)),
+            (1., crate::paint::alpha(glint, 0.22)),
             egui::StrokeKind::Inside,
         );
         visual::edge(p, b, radius, dark, 1.);
@@ -106,14 +106,14 @@ impl Runtime {
         ui: &Ui,
         b: Rect,
         l: Layout,
-        look: Look,
+        colors: (Color32, Color32),
         active: isize,
         time: &str,
         timer: bool,
         live: bool,
     ) -> Option<Action> {
         let p = ui.painter();
-        let (ink, accent) = paint_capsule(ui, b, look);
+        let (ink, accent) = colors;
         let y = b.center().y;
         let at = |x: f32| pos2(b.left() + x, y);
         let box_at = |x: f32, w: f32| Rect::from_center_size(at(x), vec2(w, b.height() - 8.));
@@ -134,11 +134,78 @@ impl Runtime {
         if home.on_hover_cursor(CursorIcon::PointingHand).clicked() {
             action = Some(Action::Home);
         }
-        divider(ui, b.left() + 48., y, ink);
+        let mut control = |x: f32, width: f32, cmd: Action, label: &str| {
+            let id = ui.id().with(("system", x.to_bits()));
+            let r = Rect::from_center_size(at(x), vec2(width, 32.));
+            let resp = ui.interact(r, id, if live { Sense::click() } else { Sense::hover() });
+            let over = live && resp.hovered();
+            let value = motion::lift(
+                ui,
+                id.with("rise"),
+                if over { 1. } else { 0. },
+                live && crate::bar_layout::animations_enabled(),
+            );
+            if value > 0.01 {
+                p.rect_filled(r.shrink(1.), 15., crate::paint::alpha(ink, 0.10 * value));
+            }
+            let c = at(x) - vec2(0., value * 1.4);
+            system_glyph(ui, c, &cmd, &self.status, ink, accent);
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, live, label));
+            if live && resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                action = Some(cmd);
+            }
+        };
+        if l.launcher {
+            control(
+                59.,
+                30.,
+                Action::Start,
+                crate::tr!("开始菜单", "Start menu"),
+            );
+            control(91., 30., Action::Search, crate::tr!("搜索", "Search"));
+        }
+        divider(ui, b.left() + l.left - 6., y, ink);
+        if l.system {
+            let right = b.width() - l.right;
+            control(
+                right + 22.,
+                30.,
+                Action::Desktop,
+                crate::tr!("显示桌面", "Show desktop"),
+            );
+            control(
+                right + 51.,
+                26.,
+                Action::Tray,
+                crate::tr!("系统托盘", "System tray"),
+            );
+            control(
+                right + 79.,
+                30.,
+                Action::Microphone,
+                crate::tr!("麦克风静音", "Mute microphone"),
+            );
+            if l.power {
+                control(
+                    right + 126.,
+                    62.,
+                    Action::Power,
+                    crate::tr!("电源和电池", "Power and battery"),
+                );
+            } else {
+                control(
+                    right + 111.,
+                    30.,
+                    Action::Volume,
+                    crate::tr!("扬声器静音", "Mute speakers"),
+                );
+            }
+        }
+        drop(control);
         let n = self.items.len();
         let max_offset = n.saturating_sub(l.slots);
         self.offset = self.offset.min(max_offset);
-        let mut start = 54.;
+        let mut start = l.left;
         if l.overflow {
             let wheel = ui.input(|i| i.raw_scroll_delta.y + i.raw_scroll_delta.x);
             if live && ui.rect_contains_pointer(b) && wheel.abs() > 0.1 {
@@ -147,7 +214,10 @@ impl Runtime {
                     .saturating_add_signed(if wheel < 0. { 1 } else { -1 })
                     .min(max_offset);
             }
-            for (x, forward) in [(64., false), (85. + l.pitch * l.slots as f32, true)] {
+            for (x, forward) in [
+                (start + 10., false),
+                (start + 31. + l.pitch * l.slots as f32, true),
+            ] {
                 let r = box_at(x, 20.);
                 p.text(
                     r.center(),
@@ -180,6 +250,9 @@ impl Runtime {
         let mut hovered = None;
         let mut target = None;
         let motion = crate::bar_layout::animations_enabled() && ui.style().animation_time > 0.;
+        let pointer = ui
+            .input(|i| i.pointer.hover_pos())
+            .filter(|v| live && b.contains(*v));
         for (k, row) in self
             .items
             .iter()
@@ -201,30 +274,33 @@ impl Runtime {
             );
             let over = live && resp.hovered();
             let selected = row.windows.iter().any(|w| w.handle == active);
-            let t = if live && motion {
-                ui.ctx().animate_bool_with_time(id.with("lift"), over, 0.16)
+            let delta = pointer
+                .map(|pos| (hit.center().x - pos.x) / l.pitch)
+                .unwrap_or(9.);
+            let strength = if delta.abs() < 1.65 {
+                (1. + (delta * std::f32::consts::PI / 1.65).cos()) * 0.5
             } else {
-                u8::from(over) as f32
+                0.
             };
-            let center = at(x) - vec2(0., 1. + t * 2.);
+            let pressed = resp.is_pointer_button_down_on();
+            let t = motion::lift(
+                ui,
+                id.with("lift"),
+                if pressed { -0.32 } else { strength },
+                live && motion,
+            )
+            .clamp(-0.48, 1.10);
+            let slide = motion::lift(
+                ui,
+                id.with("push"),
+                delta.signum() * (delta.abs() * 1.12).min(1.) * (2.1 - delta.abs()).clamp(0., 1.),
+                live && motion,
+            );
             let pitch = l.pitch;
-            let size = (pitch * 0.69).round() + t * 3.
-                - if resp.is_pointer_button_down_on() {
-                    1.5
-                } else {
-                    0.
-                };
-            let tile = Rect::from_center_size(center, Vec2::splat(pitch - 3.));
-            if selected || t > 0.001 {
-                p.rect_filled(
-                    tile,
-                    pitch * 0.28,
-                    crate::paint::alpha(
-                        if selected { accent } else { ink },
-                        if selected { 0.16 + 0.08 * t } else { 0.1 * t },
-                    ),
-                );
-            }
+            let bounce = (self.reveal - 1.).max(0.) * 1.35;
+            let center = at(x) + vec2(slide * 4.4, -1.2 - t * 3.1 - bounce * 6.);
+            let size = ((pitch * 0.79).round() * (1. + t * 0.244 + bounce)).min(l.height - 15.);
+            let tile = Rect::from_center_size(center, Vec2::splat(size + 3.));
             let icon = Rect::from_center_size(center, Vec2::splat(size));
             if let Some(tex) = self
                 .icons
@@ -260,12 +336,34 @@ impl Runtime {
                     .as_ref()
                     .is_some_and(|(path, _)| path == &row.app.target)
             {
-                let badge = icon.right_top() + vec2(-2., 3.);
+                let badge = pos2(
+                    (icon.right() - 3.).min(hit.right() - 7.),
+                    (icon.top() + 3.).max(b.top() + 10.),
+                );
                 p.circle_filled(badge, 7., Color32::from_rgb(224, 65, 81));
                 p.hline(badge.x - 3. ..=badge.x + 3., badge.y, (1.6, Color32::WHITE));
             }
+            let count = self.badges.get(k).copied().unwrap_or(0);
+            if count > 0 && self.confirm.is_none() {
+                let digits = if count > 99 {
+                    "99+".into()
+                } else {
+                    count.to_string()
+                };
+                let width = 10. + 5. * digits.len() as f32;
+                let badge = pos2(
+                    (icon.right() - 3.).min(hit.right() - width * 0.5),
+                    (icon.top() + 1.).max(b.top() + 10.),
+                );
+                p.rect_filled(
+                    Rect::from_center_size(badge, vec2(width, 15.)),
+                    8.,
+                    Color32::from_rgb(225, 55, 85),
+                );
+                ink_text(ui, badge, &digits, 9., Color32::WHITE, W::Bold);
+            }
             if !row.windows.is_empty() {
-                let marker = pos2(center.x, b.bottom() - 5.5);
+                let marker = pos2(center.x, b.bottom() - 5.8);
                 if selected {
                     p.rect_filled(Rect::from_center_size(marker, vec2(13., 3.)), 1.5, accent);
                 } else {
@@ -309,7 +407,7 @@ impl Runtime {
                 }
             }
         }
-        let mut right = b.width() - 49.;
+        let right = b.width() - 46.;
         if icon_hit(
             ui,
             end_button(at(b.width() - END_INSET)),
@@ -321,35 +419,34 @@ impl Runtime {
             action = Some(Action::Settings);
         }
         if l.clock {
-            let clock_rect = box_at(right - 33., 66.);
-            if live && self.confirm.is_some() {
-                ink_text(
-                    ui,
-                    clock_rect.center(),
-                    crate::tr!("再按移除", "Unpin?"),
-                    10.,
-                    ink,
-                    W::Semibold,
-                );
+            let clock_rect = box_at(right - 40., 80.);
+            let center = clock_rect.center();
+            ink_text(
+                ui,
+                center - vec2(0., 7.),
+                time,
+                15.,
+                if timer { accent } else { ink },
+                W::Bold,
+            );
+            let detail = if live && self.confirm.is_some() {
+                crate::tr!("再按移除", "Unpin?").to_owned()
             } else if let Some(name) = hovered {
-                let mut job = crate::paint::island_text(name, 12., ink, W::Semibold);
-                job.wrap = egui::text::TextWrapping::truncate_at_width(64.);
-                let g = p.layout_job(job);
-                p.galley(
-                    clock_rect.center() - g.mesh_bounds.center().to_vec2(),
-                    g,
-                    ink,
-                );
+                name.to_owned()
+            } else if timer {
+                crate::tr!("专注中", "Focus").to_owned()
             } else {
-                ink_text(
-                    ui,
-                    clock_rect.center(),
-                    time,
-                    15.,
-                    if timer { accent } else { ink },
-                    W::Bold,
-                );
-            }
+                self.status.date.replace('-', ".")
+            };
+            let mut job =
+                crate::paint::island_text(&detail, 10., crate::paint::alpha(ink, 0.8), W::Semibold);
+            job.wrap = egui::text::TextWrapping::truncate_at_width(76.);
+            let g = p.layout_job(job);
+            p.galley(
+                center + vec2(0., 8.) - g.mesh_bounds.center().to_vec2(),
+                g,
+                ink,
+            );
             if live
                 && ui
                     .interact(clock_rect, ui.id().with("dock-clock"), Sense::click())
@@ -358,10 +455,9 @@ impl Runtime {
             {
                 action = Some(Action::Time);
             }
-            right -= 66.;
         }
         if n > 0 {
-            divider(ui, b.left() + right, y, ink);
+            divider(ui, b.right() - l.right + 6., y, ink);
         }
         action
     }
@@ -393,19 +489,21 @@ impl App {
                 icons: std::mem::take(&mut state.icons),
                 ..Default::default()
             };
-            let mut layout = Layout::new(pref, pins.len(), b.width() - 12.);
-            let count = if layout.overflow {
-                ((b.width() - 12. - if layout.clock { 176. } else { 110. }) / layout.pitch)
-                    .floor()
-                    .max(0.) as usize
-            } else {
-                pins.len()
-            };
-            let show = count.min(pins.len()).min(32);
-            layout = Layout::new(pref, show, b.width() - 12.);
-            preview.items = group(&pins[..show], vec![], &Links::new(), false, &[]);
+            preview.status = state.status.clone();
+            if preview.status.date.is_empty() {
+                preview.status.date = chrono::Local::now().format("%Y-%m-%d").to_string();
+            }
+            let layout = Layout::with_power(
+                pref,
+                pins.len(),
+                b.width() - 12.,
+                preview.status.battery.is_some(),
+            );
+            preview.items = group(pins, vec![], &Links::new(), false, &[]);
             let bounds = Rect::from_center_size(b.center(), vec2(layout.width, layout.height));
-            preview.draw(ui, bounds, layout, look, 0, "09:41", false, false);
+            let colors = paint_capsule(ui, bounds, look);
+            let time = chrono::Local::now().format("%H:%M").to_string();
+            preview.draw(ui, bounds, layout, colors, 0, &time, false, false);
             state.icons = preview.icons;
             state.preview_loaded = true;
             ui.horizontal_wrapped(|ui| {
@@ -433,20 +531,59 @@ impl App {
                 ),
                 &mut pref.running,
             );
+            let mut mode = if pref.fold {
+                1u8
+            } else if pref.smart {
+                0
+            } else {
+                2
+            };
+            ui.horizontal_wrapped(|ui| {
+                ui.label(crate::tr!("显示方式", "Visibility"));
+                settings_segmented(
+                    ui,
+                    &mut mode,
+                    &[
+                        (0, crate::tr!("智能避让", "Dodge")),
+                        (1, crate::tr!("自动收起", "Fold")),
+                        (2, crate::tr!("始终显示", "Always")),
+                    ],
+                    84.,
+                );
+            });
+            pref.fold = mode == 1;
+            pref.smart = mode == 0;
+            settings_hint(
+                ui,
+                match mode {
+                    1 => crate::tr!(
+                        "移开鼠标后收为短条，悬停展开。",
+                        "Folds into a small handle until hovered."
+                    ),
+                    2 => crate::tr!(
+                        "保持在窗口上方，全屏和锁屏时隐藏。",
+                        "Stays above windows except in full screen and on lock."
+                    ),
+                    _ => crate::tr!(
+                        "窗口遮挡时隐藏。鼠标移到任务栏所在的工作区边缘，稍停即可唤出。",
+                        "Move to the work area edge to reveal the dock when covered."
+                    ),
+                },
+            );
             setting_row(
                 ui,
-                crate::tr!("离开后收起", "Auto-hide"),
+                crate::tr!("系统入口", "System controls"),
                 crate::tr!(
-                    "移开鼠标后收成短条，靠近短条时展开。",
-                    "Move away to fold. Hover over the handle to expand."
+                    "开始、搜索、显示桌面、托盘和麦克风。无电池时显示音量。",
+                    "Start, search, desktop, tray, microphone and battery or sound."
                 ),
-                &mut pref.fold,
+                &mut pref.system,
             );
             setting_row(
                 ui,
                 crate::tr!("时钟与专注", "Clock and focus"),
                 crate::tr!(
-                    "点击时钟打开日历，专注时显示倒计时。",
+                    "显示日期与时间，点击打开日历。专注时显示倒计时。",
                     "Click for calendar. During focus, show the timer."
                 ),
                 &mut pref.clock,
@@ -462,5 +599,127 @@ impl App {
                 self.open_home_shortcut_settings();
             }
         });
+    }
+}
+
+fn system_glyph(
+    ui: &Ui,
+    c: egui::Pos2,
+    cmd: &Action,
+    status: &Status,
+    ink: Color32,
+    accent: Color32,
+) {
+    let p = ui.painter();
+    let at = |x, y| c + vec2(x, y);
+    let line = |a, b| p.line_segment([a, b], (1.65, ink));
+    let stroke = egui::StrokeKind::Inside;
+    match cmd {
+        Action::Start => {
+            for dy in [-5., 5.] {
+                for dx in [-5., 5.] {
+                    p.rect_filled(
+                        Rect::from_center_size(at(dx, dy), Vec2::splat(8.5)),
+                        2.,
+                        accent,
+                    );
+                }
+            }
+        }
+        Action::Search => {
+            p.circle_stroke(at(-1.5, -1.5), 6.4, (1.9, ink));
+            line(at(3., 3.), at(8., 8.));
+        }
+        Action::Desktop => {
+            p.rect_stroke(
+                Rect::from_center_size(at(0., -1.8), vec2(18., 13.)),
+                3.,
+                (1.6, ink),
+                stroke,
+            );
+            line(at(-5., 8.), at(5., 8.));
+            line(at(0., 4.), at(0., 8.));
+        }
+        Action::Tray => {
+            p.add(egui::Shape::line(
+                vec![at(-5., 2.), at(0., -3.), at(5., 2.)],
+                (1.9, ink),
+            ));
+        }
+        Action::Microphone => {
+            let col = match status.mic {
+                Some(true) => Color32::from_rgb(255, 105, 121),
+                None => crate::paint::alpha(ink, 0.6),
+                _ => ink,
+            };
+            p.rect_filled(Rect::from_center_size(at(0., -3.), vec2(6.6, 11.)), 4., col);
+            let mut v = vec![at(-6., -2.)];
+            for i in 0..=16 {
+                let a = i as f32 * std::f32::consts::PI / 16.;
+                v.push(at(-6. * a.cos(), -1. + 6. * a.sin()));
+            }
+            v.push(at(6., -2.));
+            p.add(egui::Shape::line(v, (1.6, col)));
+            p.line_segment([at(0., 5.), at(0., 8.5)], (1.6, col));
+            if status.mic == Some(true) {
+                p.line_segment([at(-8., -8.), at(8., 8.)], (2., col));
+            }
+        }
+        Action::Power => {
+            let n = status.battery.unwrap_or(0).min(100);
+            let col = if status.charging {
+                Color32::from_rgb(62, 207, 123)
+            } else if n <= 20 {
+                Color32::from_rgb(255, 172, 67)
+            } else {
+                ink
+            };
+            let r = Rect::from_center_size(at(-17., 0.), vec2(19., 11.));
+            p.rect_stroke(r, 3., (1.2, crate::paint::alpha(ink, 0.8)), stroke);
+            p.rect_filled(Rect::from_center_size(at(-5.7, 0.), vec2(1.8, 5.)), 1., ink);
+            let mut fill = r.shrink(2.);
+            fill.max.x = fill.min.x + fill.width() * n as f32 / 100.;
+            if n > 0 {
+                p.rect_filled(fill, 1., col);
+            }
+            if status.charging {
+                visual::glyph(
+                    ui,
+                    "zap",
+                    Rect::from_center_size(r.center(), Vec2::splat(12.)),
+                    Color32::from_rgb(11, 53, 38),
+                );
+            }
+            ink_text(ui, at(14., 0.), &format!("{n}%"), 11., ink, W::Semibold);
+        }
+        Action::Volume => {
+            p.add(egui::Shape::convex_polygon(
+                vec![
+                    at(-9., -3.),
+                    at(-6., -3.),
+                    at(-1., -7.),
+                    at(-1., 7.),
+                    at(-6., 3.),
+                    at(-9., 3.),
+                ],
+                ink,
+                egui::Stroke::NONE,
+            ));
+            if status.volume.is_some_and(|v| !v.1) {
+                for radius in [5., 8.] {
+                    let pts = (0..=10)
+                        .map(|i| {
+                            let a = (i as f32 - 5.) * 0.18;
+                            at(radius * a.cos(), radius * a.sin())
+                        })
+                        .collect();
+                    p.add(egui::Shape::line(pts, (1.5, ink)));
+                }
+            } else {
+                line(at(3., -3.), at(9., 3.));
+                line(at(3., 3.), at(9., -3.));
+            }
+        }
+        _ => {}
     }
 }

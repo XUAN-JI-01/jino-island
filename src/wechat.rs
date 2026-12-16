@@ -28,6 +28,7 @@ use tray::{
     tray_overflow_button, wechat_tray_name, window_rect,
 };
 pub use tray::{open_wechat_from_tray, wechat_in_tray};
+pub(crate) use tray::show_system_overflow;
 pub(crate) const ADAPTER: NativeAdapter = NativeAdapter {
     paths: installed_paths,
     main_frame: wechat_main_frame,

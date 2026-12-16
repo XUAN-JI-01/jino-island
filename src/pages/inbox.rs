@@ -96,7 +96,6 @@ impl App {
     }
     pub(crate) fn page_mail(&mut self, c: &Card, _env: &Env, commands: &mut Vec<Cmd>) {
         if self.mail.accounts.is_empty() {
-            crate::desk_ui::icon(c,"mail",331.,46.,30.,paint::alpha(theme::CYAN,0.7));
             self.mail_setup_prompt(c);
             return;
         }
@@ -212,35 +211,14 @@ impl App {
         }
     }
     fn mail_setup_prompt(&mut self, c: &Card) {
-        c.text(
-            42.,
-            60.,
-            crate::tr!("还没有邮箱", "No email accounts"),
-            13.,
-            W::Bold,
-            theme::WHITE,
-            H::Left,
-        );
-        fitted(
-            c,
-            42.,
-            77.,
-            crate::tr!(
-                "在设置 → 邮箱里添加；授权码只存进系统凭据管理器",
-                "Add an account in Settings → Email."
-            ),
-            344.,
-            10.5,
-            W::Regular,
-            theme::GRAY,
-            H::Left,
-        );
+        c.empty_state(77.,"mail",theme::CYAN,crate::tr!("还没有邮箱", "No email accounts"),
+            crate::tr!("添加邮箱后，授权码仅保存在系统凭据管理器","Account credentials stay in Windows Credential Manager"));
         let glass = self.glassy();
         let (button, plate) = paint::material_capsule(
             c,
-            42.,
-            88.,
-            84.,
+            162.5,
+            111.,
+            94.,
             26.,
             "mail-setup",
             theme::BTN,
@@ -249,15 +227,7 @@ impl App {
             #[cfg(all(windows, feature = "sdk-material"))]
             ControlRole::MailSetup,
         );
-        plate.text(
-            if glass { 84. } else { 58. },
-            105.,
-            crate::tr!("去添加", "Add account"),
-            size::BODY,
-            W::Regular,
-            theme::WHITE,
-            if glass { H::Center } else { H::Left },
-        );
+        plate.centered_text(209.5,124.,crate::tr!("添加邮箱","Add account"),size::BODY,W::Semibold,theme::CYAN,H::Center);
         if button.clicked() {
             self.open_mail_settings();
         }

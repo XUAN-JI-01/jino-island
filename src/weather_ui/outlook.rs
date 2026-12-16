@@ -1,8 +1,9 @@
 //! A single compact forecast layout shared by the island and the home widget.
 use super::*;
+fn degrees(t:f32)->String {format!("{}°",t.round() as i32)}
 fn pair(hi: Option<f32>, lo: Option<f32>) -> String {
     match (hi, lo) {
-        (Some(h), Some(l)) => format!("{h:.0}°/{l:.0}°"),
+        (Some(h), Some(l)) => format!("{}/{}",degrees(h),degrees(l)),
         _ => "—".into(),
     }
 }
@@ -18,7 +19,7 @@ pub(crate) fn outlook(c: &Card, s: &weather::Snapshot, air: Option<u16>, time: f
             H::Left,
         );
     }
-    let temp = format!("{:.0}°", s.temp);
+    let temp = degrees(s.temp);
     c.centered_text(
         10.,
         if city { 38. } else { 30. },
@@ -77,15 +78,8 @@ pub(crate) fn outlook(c: &Card, s: &weather::Snapshot, air: Option<u16>, time: f
         c.centered_text(x, 66., day, 9., W::Semibold, theme::GRAY, H::Center);
         icon(c, x, 82., 26., weather::kind(d.code, true));
         let v = pair(Some(d.high), Some(d.low));
-        c.centered_text(
-            x,
-            101.,
-            &v,
-            if v.chars().count() > 8 { 8.35 } else { 9.45 },
-            W::Semibold,
-            theme::WHITE,
-            H::Center,
-        );
+        let font=(9.5*(255./n as f32-3.)/c.text_w(&v,9.5,W::Semibold).max(1.)).min(9.5);
+        c.centered_text(x,101.,&v,font,W::Semibold,theme::WHITE,H::Center);
     }
     if s.days.len() < 2 {
         c.centered_text(

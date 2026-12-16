@@ -26,16 +26,15 @@ fn icon_button(c:&Card,key:&str,label:&str,id:impl std::hash::Hash,x:f32,active:
     let duration=if motion {0.14} else {0.};
     let highlight=c.ui.ctx().animate_bool_with_time(b.id.with("highlight"),active||b.hovered(),duration);
     let press=c.ui.ctx().animate_bool_with_time(b.id.with("press"),b.is_pointer_button_down_on(),duration*0.5);
-    let icon_card=c.scaled(x+11.5,15.5,1.-0.10*press);
+    let icon_card=c.scaled(x+11.5,15.5,1.-0.10*press+0.05*highlight);
     let accent=crate::visual::SIGNAL;
+    // Selection follows a single baseline; the glyph does not jump on activation.
     if highlight>0.001 {
-        icon_card.fill(x+0.5,3.5,22.,22.,8.,crate::paint::alpha(if active{accent}else{theme::WHITE},highlight*if active{0.14}else{0.08}));
+        let tint=if active{accent}else{theme::WHITE};
+        icon_card.fill(x+0.5,4.5,22.,22.,11.,crate::paint::alpha(tint,highlight*if active{0.18}else{0.09}));
     }
-    if active {
-        icon_card.fill(x+7.5,24.5,8.,2.,1.,accent);
-    }
-    let muted=Color32::from_rgb(187,195,207);
-    icon(&icon_card,key,x+3.5,if active{6.5}else{7.5},16.,if active{accent}else{crate::paint::mix(muted,theme::WHITE,highlight)});
+    let muted=Color32::from_rgb(188,199,214);
+    icon(&icon_card,key,x+4.,8.,15.,if active{accent}else{crate::paint::mix(muted,theme::WHITE,highlight)});
     c.live&&b.clicked()
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,15 +85,18 @@ fn region(c:&Card,id:impl std::hash::Hash,top:f32,bottom:f32)->egui::Ui{
 fn small(text:impl Into<String>,color:Color32)->RichText{RichText::new(text.into()).size(11.0).color(color)}
 fn heading(text:impl Into<String>)->RichText{RichText::new(text.into()).size(13.5).strong().color(theme::WHITE)}
 fn chip(ui:&mut egui::Ui,text:&str,selected:bool)->egui::Response{
-    ui.add(egui::Button::new(small(text,if selected{theme::WHITE}else{theme::GRAY})).corner_radius(6.0)
-        .stroke(egui::Stroke::NONE).fill(Color32::from_white_alpha(if selected{29}else{9})))
+    desk_action(ui,text,if selected{theme::WHITE}else{theme::GRAY},if selected{29}else{14},21.)
 }
 fn connect_button(ui:&mut egui::Ui,label:&str)->egui::Response {
-    ui.scope(|ui|{
-        ui.spacing_mut().button_padding=egui::vec2(11.0,4.0);
-        ui.add(egui::Button::new(RichText::new(label).size(12.0).strong().color(Color32::from_rgb(18,39,58)))
-            .min_size(egui::vec2(0.0,26.0)).fill(ACCENT).corner_radius(8.0))
-    }).inner
+    desk_action(ui,label,ACCENT,20,26.)
+}
+fn desk_action(ui:&mut egui::Ui,label:&str,ink:Color32,alpha:u8,height:f32)->egui::Response{
+    let g=ui.painter().layout_no_wrap(label.into(),theme::font(11.,theme::W::Semibold),ink);
+    let (rect,r)=ui.allocate_exact_size(egui::vec2(g.size().x+16.,height),egui::Sense::click());
+    ui.painter().rect_filled(rect,height*0.5,Color32::from_white_alpha(if r.hovered(){alpha+20}else{alpha}));
+    ui.painter().galley(rect.center()-g.mesh_bounds.center().to_vec2(),g,ink);
+    r.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::Button,ui.is_enabled(),label));
+    r.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 fn wrap(ui:&mut egui::Ui,text:&str,size:f32,col:Color32){
     ui.add(egui::Label::new(RichText::new(text).size(size).color(col)).wrap());
@@ -500,7 +502,9 @@ impl App {
         }
         let count=self.desk.answered_sessions().filter(|(s,_,_)|self.settings.dabai.enabled(s.event.agent)).count();
         ui.horizontal(|ui|{
-            ui.label(heading("AI 会话").size(15.0));
+            let (rect,_) = ui.allocate_exact_size(egui::Vec2::splat(15.),egui::Sense::hover());
+            crate::visual::glyph(ui,"bot",rect,ACCENT);
+            ui.label(heading("AI 会话").size(12.5));
             if count>0{
                 ui.label(small(format!("{count} 个对话"),theme::GRAY));
             }
@@ -548,23 +552,26 @@ impl App {
             if !self.desk.approvals.is_empty() {return;}
             let detected:Vec<_>=connections.iter().filter(|(a,s)|s.connectable()&&self.settings.dabai.enabled(*a)).map(|(a,_)|a.name()).collect();
             let configured=connections.iter().any(|(a,s)|*s==Connection::Configured&&self.settings.dabai.enabled(*a));
-            ui.add_space((c.pos(0.,98.).y-ui.next_widget_position().y).max(3.));
+            ui.add_space((c.pos(0.,102.).y-ui.next_widget_position().y).max(3.));
+            ui.vertical_centered(|ui|{
+            ui.spacing_mut().item_spacing.y=6.;
             if !detected.is_empty(){
                 ui.label(heading("连接你的 AI 工具"));
-                wrap(&mut ui,&format!("已检测到 {}",detected.join("、")),11.5,theme::GRAY);
+                wrap(ui,&format!("已检测到 {}",detected.join("、")),11.5,theme::GRAY);
                 ui.add_space(3.0);
-                if connect_button(&mut ui,"连接已检测工具").clicked(){self.desk.connect_detected(&self.settings.dabai);}
+                if connect_button(ui,"连接已检测工具").clicked(){self.desk.connect_detected(&self.settings.dabai);}
             }else if configured{
                 ui.label(heading("等待最终答复"));
                 if self.desk.connection_feedback.is_empty(){
-                    wrap(&mut ui,"已连接工具的主对话完成后，最终答复会显示在这里。",11.5,theme::GRAY);
+                    wrap(ui,"已连接工具的主对话完成后，最终答复会显示在这里。",11.5,theme::GRAY);
                 }
             }else{
                 ui.label(heading("连接你的 AI 工具"));
-                wrap(&mut ui,"选择常用的工具，在岛上接收主对话的最终答复。",11.5,theme::GRAY);
-                if connect_button(&mut ui,"选择工具").clicked(){self.desk.setup=true;}
+                wrap(ui,"选择常用的工具，在岛上接收主对话的最终答复。",11.5,theme::GRAY);
+                if connect_button(ui,"选择工具").clicked(){self.desk.setup=true;}
             }
-            if !self.desk.connection_feedback.is_empty(){wrap(&mut ui,&self.desk.connection_feedback,11.0,ACCENT);}
+            if !self.desk.connection_feedback.is_empty(){wrap(ui,&self.desk.connection_feedback,11.0,ACCENT);}
+            });
         }else{
             if !self.desk.jump_feedback.is_empty(){wrap(&mut ui,&self.desk.jump_feedback,11.,AMBER);}
             let mut selected_reply=None;
@@ -700,9 +707,12 @@ impl App {
         let has_rows=self.desk.inbox.iter().any(matches);
         if filter.as_deref()==Some("邮件") && chip(&mut ui,"打开收件箱",false).clicked(){self.show_page(5);}
         if !has_rows{
-            ui.add_space(9.);
-            ui.label(heading(if let Some(name)=&filter{format!("{name}暂无新消息")}else{"尚无新消息".into()}));
-            if chip(&mut ui,"通知设置",false).clicked(){self.settings_tab=6;self.open_settings();}
+            let title = if let Some(name)=&filter {format!("{name}暂无新消息")} else {"尚无新消息".into()};
+            let y=(h*0.5+17.).max(115.);
+            c.empty_state(y,"messages-square",GREEN,&title,"");
+            let (action,button)=crate::paint::capsule(c,162.5,y+17.,94.,26.,"message-preferences",theme::BTN,theme::BTN_HOVER);
+            button.centered_text(209.5,y+30.,"通知设置",11.5,theme::W::Semibold,GREEN,crate::paint::H::Center);
+            if action.clicked(){self.settings_tab=6;self.open_settings();}
             return;
         }
         let mut clicked=None;

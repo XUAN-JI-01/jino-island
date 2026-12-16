@@ -4,6 +4,38 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 type Point = (f32, f32);
 
 impl Card<'_> {
+    // A common 20-step scale for capacity and small countable progress.
+    pub(crate) fn measure_bar(&self, x:f32, y:f32, width:f32, height:f32, n:usize, value:f32, ink:Color32) {
+        let n = n.clamp(1,20);
+        let gap = if n > 10 { 1.7 } else { 3. };
+        let step = (width + gap) / n as f32;
+        let fill = value.clamp(0.,1.) * n as f32;
+        for i in 0..n {
+            let left = x + step*i as f32;
+            let span = step - gap;
+            let accent = mix(ink, Color32::WHITE, 0.22*i as f32/n as f32);
+            let length = span*(fill-i as f32).clamp(0.,1.);
+            let r = (height*0.5).min(span*0.5);
+            self.fill(left,y,span,height,r,alpha(ink,0.20));
+            if length > 0. { self.fill(left,y,length,height,r.min(length*0.5),accent); }
+        }
+    }
+    pub(crate) fn section_heading(&self,x:f32,y:f32,key:&str,title:&str,accent:Color32) {
+        use crate::{paint::H,theme::{self,W}};
+        crate::desk_ui::icon(self,key,x,y-7.,14.,accent);
+        self.centered_text(x+19.,y,&self.fit(title,12.5,W::Semibold,88.),12.5,W::Semibold,theme::WHITE,H::Left);
+    }
+
+    // Centre the empty state in the usable area, below the page toolbar.
+    pub(crate) fn empty_state(&self, y:f32, key:&str, ink:Color32, title:&str, detail:&str) {
+        use crate::{paint::H,theme::{self,W}};
+        let mid=crate::app::PW*0.5;
+        crate::desk_ui::icon(self,key,mid-13.,y-42.,26.,ink);
+        self.centered_text(mid,y,&self.fit(title,13.5,W::Semibold,336.),13.5,W::Semibold,theme::WHITE,H::Center);
+        if !detail.is_empty() {
+            self.centered_text(mid,y+19.,&self.fit(detail,10.5,W::Regular,336.),10.5,W::Regular,theme::GRAY,H::Center);
+        }
+    }
     fn pen(&self, w: f32, color: Color32) -> Stroke {
         Stroke::new(self.s * w, color)
     }

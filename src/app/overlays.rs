@@ -59,7 +59,14 @@ impl App {
         let restoring=!self.open&&self.notice.is_none()&&self.island_lyrics_active()&&old.is_some_and(|a|a.meeting.is_some()||a.source!=AlertSource::Internal);
         let paint_header=!minimal||pc>0.;
         if !self.open&&self.dabai.peek.is_some(){
-            self.draw_message_peek(&Card{origin:panel.min,..base.clone()},cmds);
+            // The shell is still springing open. Keep the actions and their hit
+            // targets on the same centered surface even when the width overshoots.
+            let (w, h) = crate::desk_ui::MESSAGE_BANNER;
+            let s = (panel.width() / w).min(panel.height() / h).min(1.);
+            if s >= 0.48 {
+                let origin = panel.center() - egui::vec2(w, h) * (s * 0.5);
+                self.draw_message_peek(&Card { origin, s, ..base.clone() }, cmds);
+            }
             return (Some(panel),banner,restoring);
         }
         let fading=!compact&&!self.open&&old.is_some_and(|a|a.is_hud())&&(banner||self.hud_alpha>0.003);

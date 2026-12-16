@@ -1,20 +1,28 @@
 # Jino的小岛
 
-**Windows 10 / 11 x64 · V1.2.5 常用在手边 · XUAN-JI**
+**Windows 10 / 11 x64 · V1.2.6 轻触即现 · XUAN-JI**
 
 Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。专注时，把它收成一条进度条。想调音量、看日历或打开常用应用，把鼠标移到那双点阵眼睛上就好。
 
-[下载安装包](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.5/Jino-Island-v1.2.5-windows-x64-Setup.exe)　[便携版 ZIP](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.5/Jino-Island-v1.2.5-windows-x64.zip)　[让 AI 帮我安装](docs/AI-INSTALL.md)　[本版更新](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.2.5)
+[下载安装包](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.6/Jino-Island-v1.2.6-windows-x64-Setup.exe)　[便携版 ZIP](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.6/Jino-Island-v1.2.6-windows-x64.zip)　[让 AI 帮我安装](docs/AI-INSTALL.md)　[本版更新](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.2.6)
 
-## 把常用应用放在一颗胶囊里
+## 让任务栏给工作窗口腾地方
 
-<p align="center"><img src="docs/images/v1.2.5/dock.png" alt="带有 Jino、六个固定应用、时钟和设置入口的悬浮任务栏"></p>
+<p align="center"><img src="docs/images/v1.2.6/dock.png" alt="胶囊任务栏，左侧是 Jino、开始和搜索，中间是常用应用，右侧是系统入口与时钟"></p>
 
-在 **设置 → 悬浮任务栏** 打开「显示悬浮任务栏」。默认关闭，原来的 Windows 任务栏继续保留。点左侧 Jino 可回到首页，右侧时钟在专注时显示剩余时间。
+在 **设置 → 悬浮任务栏** 打开「显示悬浮任务栏」，选择「智能避让」。有窗口占用这片区域时，任务栏会隐藏。鼠标移到它所在的工作区边缘中央，稍停就能唤出。新安装默认关闭悬浮任务栏，Windows 自带任务栏会保留。
 
-右键可固定应用，拖动可调整排列。双点表示同一应用有多个窗口，点击图标可逐个切换。开启「离开后收起」，移开鼠标就能腾出桌面空间。[查看三档尺寸和设置](docs/images/v1.2.5/settings.png) · [使用方法](使用说明.md)
+悬停时图标轻轻抬起，旁边的图标随之让开。右键可固定应用，拖动调整顺序。点 Jino 回到首页，点时钟打开日历。专注期间，时钟会变成倒计时。[查看任务栏设置](docs/images/v1.2.6/settings.png) · [使用方法](使用说明.md)
 
-<p align="center"><img src="docs/images/v1.2.5/home.png" width="452" alt="黑色经典胶囊展开后的首页，包含音量、亮度、日历、设备与性能"></p>
+## 一眼看清新消息
+
+<p align="center"><img src="docs/images/v1.2.6/wechat.png" alt="微信提醒，绿色渐变正从胶囊左侧铺开"><br><img src="docs/images/v1.2.6/ding.png" alt="钉钉提醒，蓝色渐变正从胶囊左侧铺开"></p>
+
+开启消息光效后，颜色在约 1.6 秒内铺满胶囊。单条提醒仍停留约 7.75 秒，可以直接查看、标为已读或关闭。截图使用模拟消息。
+
+## 从首页开始
+
+<p align="center"><img src="docs/images/v1.2.6/home.png" width="452" alt="黑色经典胶囊展开后的首页，包含音量、亮度、日历、设备与性能"></p>
 
 新安装默认使用黑色经典胶囊，展开即见「信息概览」。在「设置 → 主页」里可以添加、移动和缩放组件，保存后应用。
 
@@ -40,7 +48,7 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 
 在「设置 → 主页」点「添加组件」，从[组件库](docs/images/v1.2.4/layout.png)里挑选天气、音乐、日历等内容，拖动排列，选中后调整大小。点「保存」应用布局，或点「取消」保留原样。旧版自定义布局会保留到首次保存新版布局。
 
-<p align="center"><img src="docs/images/v1.2.5/focus.png" width="48%" alt="专注计时与胶囊进度圈"> <img src="docs/images/v1.2.3/festival.png" width="48%" alt="瑞羊迎春皮肤下的专注卡片"></p>
+<p align="center"><img src="docs/images/v1.2.6/focus.png" width="48%" alt="专注计时与胶囊进度圈"> <img src="docs/images/v1.2.3/festival.png" width="48%" alt="瑞羊迎春皮肤下的专注卡片"></p>
 
 ## 本地工具与积分
 
@@ -56,7 +64,7 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 
 ## 听一首歌，看看窗外
 
-<p align="center"><img src="docs/images/v1.2.5/music.png" width="48%" alt="音乐封面、同步歌词和播放控制"> <img src="docs/images/v1.2.5/weather.png" width="48%" alt="小雨实况和五日预报示例"></p>
+<p align="center"><img src="docs/images/v1.2.6/music.png" width="48%" alt="音乐封面、同步歌词和播放控制"> <img src="docs/images/v1.2.6/weather.png" width="48%" alt="小雨实况和五日预报示例"></p>
 
 **音乐**　歌词长句在固定宽度内滚动，点歌词或律动条进入音乐卡片。网易云音乐的时间信息不完整时，小岛会尝试读取播放控件。[标有「估算」的进度条](docs/images/v1.2.4/estimate.png)仅供参考，点当前歌词可校准。内置字体补充彝、藏、泰、日、韩等文字的缺字。
 
@@ -86,7 +94,7 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 
 这是个人非盈利项目。图中为 Windows 客户端使用示例数据运行的界面。不同硬件、播放器和第三方接口的能力有差异。WorkBuddy 部分个人账户仍可能遇到 HTTP 403，真实余额自动同步有待验证。
 
-[使用说明](使用说明.md) · [隐私说明](PRIVACY.md) · [更新日志](CHANGELOG.md) · [校验文件](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.5/SHA256SUMS.txt)
+[使用说明](使用说明.md) · [隐私说明](PRIVACY.md) · [更新日志](CHANGELOG.md) · [校验文件](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.6/SHA256SUMS.txt)
 
 ## 源码
 

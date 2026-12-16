@@ -130,7 +130,14 @@ pub(crate) fn links(pins: &[PathBuf]) -> HashMap<PathBuf, PathBuf> {
 
 // Physical coordinates are essential on mixed-DPI displays with negative origins.
 // Only modify the taskbar owned by this UI thread. Leave Explorer untouched.
-pub(crate) fn place(x: i32, y: i32, width: i32, height: i32, exclude: bool) -> bool {
+pub(crate) fn place(
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    exclude: bool,
+    raised: bool,
+) -> Option<isize> {
     unsafe {
         let mut after = HWND::default();
         while let Ok(hwnd) = FindWindowExW(HWND::default(), after, None, w!("Jino · Dock")) {
@@ -156,17 +163,160 @@ pub(crate) fn place(x: i32, y: i32, width: i32, height: i32, exclude: bool) -> b
             {
                 let _ = SetWindowDisplayAffinity(hwnd, WDA_MONITOR);
             }
+            // The viewport can be backed by an opaque swapchain. Mask it
+            // before showing it so even its very first frame has curved ends.
+            if !clip(hwnd.0 as isize, [0, 0, width, height]) {
+                return None;
+            }
             return SetWindowPos(
                 hwnd,
-                HWND_TOPMOST,
+                if raised { HWND_TOPMOST } else { HWND_NOTOPMOST },
                 x,
                 y,
                 width,
                 height,
                 SWP_NOACTIVATE | SWP_SHOWWINDOW,
             )
-            .is_ok();
+            .is_ok()
+            .then_some(hwnd.0 as isize);
         }
-        false
+        None
+    }
+}
+
+/// Window regions are in physical pixels. SetWindowRgn takes ownership on success.
+pub(crate) fn clip(handle: isize, [l, t, r, b]: [i32; 4]) -> bool {
+    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn};
+    let diameter = (b - t).min(r - l);
+    if diameter <= 0 {
+        return false;
+    }
+    unsafe {
+        let h = HWND(handle as _);
+        if GetWindowThreadProcessId(h, None) != GetCurrentThreadId() {
+            return false;
+        }
+        let region = CreateRoundRectRgn(l, t, r + 1, b + 1, diameter, diameter);
+        if region.is_invalid() {
+            return false;
+        }
+        if SetWindowRgn(h, region, false) == 0 {
+            let _ = DeleteObject(region);
+            return false;
+        }
+        true
+    }
+}
+
+pub(crate) fn occupied([l, t, r, b]: [i32; 4]) -> bool {
+    use super::window_state::{rect, visible_desktop_window};
+    let Ok(handles) = super::avoid::avoidance_window_handles() else {
+        return false;
+    };
+    for h in handles {
+        unsafe {
+            if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() {
+                continue;
+            }
+            let Some(w) = rect(h) else { continue };
+            if w.left >= r || w.right <= l || w.top >= b || w.bottom <= t {
+                continue;
+            }
+            let app = info(h);
+            if app.app_window
+                && app.pid != std::process::id()
+                && !shell(h)
+                && GetWindowLongW(h, GWL_EXSTYLE) as u32 & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0)
+                    == 0
+                && visible_desktop_window(h)
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+// Only fixed Windows shell commands are sent on explicit clicks.
+#[derive(Clone, Copy)]
+pub(crate) enum ShellKey {
+    Start,
+    Search,
+    Desktop,
+}
+pub(crate) fn shortcut(command: ShellKey) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let keys: &[VIRTUAL_KEY] = match command {
+        ShellKey::Start => &[VK_LWIN],
+        ShellKey::Search => &[VK_LWIN, VK_S],
+        ShellKey::Desktop => &[VK_LWIN, VK_D],
+    };
+    unsafe {
+        if [VK_CONTROL, VK_MENU, VK_SHIFT, VK_RWIN]
+            .iter()
+            .chain(keys)
+            .any(|v| GetAsyncKeyState(v.0 as i32) < 0)
+        {
+            return false;
+        }
+        let mut inputs = Vec::with_capacity(keys.len() * 2);
+        for (&key, flags) in keys.iter().map(|k| (k, KEYEVENTF_EXTENDEDKEY)).chain(
+            keys.iter()
+                .rev()
+                .map(|k| (k, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP)),
+        ) {
+            let flags = if key == VK_LWIN {
+                flags
+            } else {
+                flags & KEYEVENTF_KEYUP
+            };
+            inputs.push(INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: key,
+                        dwFlags: flags,
+                        ..Default::default()
+                    },
+                },
+            });
+        }
+        let n = std::mem::size_of::<INPUT>() as i32;
+        let sent = SendInput(&inputs, n) as usize;
+        if sent < inputs.len() {
+            let down = sent.min(inputs.len() - sent);
+            if down > 0 {
+                let _ = SendInput(&inputs[inputs.len() - down..], n);
+            }
+            return false;
+        }
+        true
+    }
+}
+
+// Query only the mute bit. Never open a recording stream.
+pub(crate) fn microphone(toggle: bool) -> Option<bool> {
+    use windows::Win32::Media::Audio::{
+        eCapture, eConsole, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator,
+        MMDeviceEnumerator,
+    };
+    unsafe {
+        let init = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let result = (|| {
+            let list: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+            let endpoint = list.GetDefaultAudioEndpoint(eCapture, eConsole).ok()?;
+            let ctrl: IAudioEndpointVolume = endpoint.Activate(CLSCTX_ALL, None).ok()?;
+            let muted = ctrl.GetMute().ok()?.as_bool();
+            if toggle {
+                ctrl.SetMute(!muted, std::ptr::null()).ok()?;
+                return Some(ctrl.GetMute().ok()?.as_bool());
+            }
+            Some(muted)
+        })();
+        if init {
+            CoUninitialize();
+        }
+        result
     }
 }

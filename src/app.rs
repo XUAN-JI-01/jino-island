@@ -2414,7 +2414,6 @@ impl App {
 
 
     fn page_title(&self, page: usize, c: &Card) {
-        let base = 25.0;
         let (a, b, col) = match page {
             0 | CALENDAR_PAGE => return,
             PAYROLL_PAGE => (crate::tr!("实时","Live "),crate::tr!("工资","Pay"), crate::payroll::ACCENT),
@@ -2435,9 +2434,7 @@ impl App {
             _ => (crate::tr!("Jino的小岛", "Jino的小岛 "), crate::tr!("设置", "Settings"), theme::WHITE),
         };
         let key = self.tab_icon(&crate::dabai::Tab::Page(page));
-        crate::desk_ui::icon(c, key, 14., 12., 13., col);
-        let title = c.fit(&format!("{a}{b}"), 12., W::Semibold, 76.);
-        c.text(32., base, &title, 12., W::Semibold, theme::WHITE, H::Left);
+        c.section_heading(20.,18.,key,&format!("{a}{b}"),col);
     }
 
 

@@ -30,9 +30,7 @@ fn value(c: &Card, big: &str, small: &str) {
     );
 }
 fn meter(c: &Card, amount: f32, color: Color32) {
-    let used = amount.clamp(0.,1.) * 151.;
-    c.fill(44.,84.,151.,3.,1.5,crate::paint::alpha(color,0.18));
-    if used > 0. { c.fill(44.,84.,used,3.,1.5,color); }
+    c.measure_bar(44.,83.,151.,5.,10,amount,color);
 }
 fn dial(c:&Card,amount:f32,track:Color32,ink:Color32) {
     crate::paint::instrument_arc(c,(292.,78.),31.,4.5,132_f32.to_radians(),276_f32.to_radians(),amount,24,track,ink);
@@ -63,39 +61,11 @@ fn toggle_message(sit: bool, on: bool) -> (&'static str, &'static str) {
 impl App {
     pub(crate) fn health_tabs(&mut self, c: &Card, x: f32, animation: f32) {
         let selected = mix(theme::BLUE, theme::SIT_GREEN, animation);
-        let end =
-            x + c.text(
-                x,
-                25.,
-                crate::tr!("健康", "Health"),
-                size::TITLE,
-                W::Bold,
-                theme::WHITE,
-                H::Left,
-            ) + 1.5;
-        let origin =
-            end + c.text(
-                end,
-                25.,
-                crate::tr!("提醒", " reminders"),
-                size::TITLE,
-                W::Bold,
-                selected,
-                H::Left,
-            ) + 7.;
-        c.fill(origin, 11., 47., 16., 8., Color32::from_rgb(30, 30, 33));
-        c.fill(
-            origin + 1.5 + 22. * animation,
-            12.5,
-            22.,
-            13.,
-            6.5,
-            mix(
-                Color32::from_rgb(22, 62, 108),
-                Color32::from_rgb(26, 84, 54),
-                animation,
-            ),
-        );
+        let name=crate::tr!("健康提醒","Health");
+        let origin=x+c.text_w(name,12.5,W::Semibold)+9.;
+        c.centered_text(x,18.,name,12.5,W::Semibold,theme::WHITE,H::Left);
+        c.fill(origin,9.,47.,20.,10.,Color32::from_white_alpha(17));
+        c.fill(origin+1.5+22.*animation,10.5,22.,17.,8.5,paint::alpha(selected,0.23));
         for (idx, tip, amount, color) in [
             (
                 0,
@@ -136,7 +106,7 @@ impl App {
     pub(crate) fn page_water(&mut self, c: &Card, header: &Card, env: &Env) {
         let position = self.sit_view_t.pos.clamp(0., 1.);
         let accent = mix(theme::BLUE, theme::SIT_GREEN, position);
-        self.health_tabs(header, 15., position);
+        self.health_tabs(header, 20., position);
         let sit = self.sit_mode;
         let active = if sit {
             self.settings.sit_remind

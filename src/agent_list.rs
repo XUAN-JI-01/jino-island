@@ -159,7 +159,7 @@ pub(crate) fn row(ui:&mut egui::Ui,session:&Session,latest:&AgentReply,count:usi
     let status_text=format!("已回复 · {clock}");
     let status_width=ui.fonts(|f|f.layout_no_wrap(status_text.clone(),theme::font(10.,W::Regular),theme::GRAY).size().x);
     let sx=right-status_width;
-    label(ui,bounds(x,sx-15.,3.,25.),title,13.,W::Semibold,theme::WHITE);
+    label(ui,bounds(x,sx-15.,3.,25.),title,12.5,W::Semibold,theme::WHITE);
     ui.painter().circle_filled(egui::pos2(sx-6.,t+14.),2.4,theme::GRAY);
     label(ui,bounds(sx,right+1.,4.,24.),&status_text,10.,W::Regular,theme::GRAY);
     let source_width=ui.fonts(|f|f.layout_no_wrap(source.to_owned(),theme::font(11.,W::Semibold),theme::WHITE).size().x);

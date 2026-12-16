@@ -507,42 +507,21 @@ impl App {
     pub(crate) fn payroll_page(&mut self, c: &Card) {
         let s = &self.payroll.value;
         if !s.summary.is_empty() || s.phase.is_empty() {
-            crate::desk_ui::icon(c,"coins",333.,49.,27.,crate::paint::alpha(ACCENT,0.75));
-            c.centered_text(
-                44.0,
-                61.0,
-                "按工作时间估算今日收入",
-                16.0,
-                W::Semibold,
-                theme::WHITE,
-                H::Left,
-            );
-            c.centered_text(
-                44.0,
-                87.0,
-                if s.summary.is_empty() {
-                    "填写月薪与作息后开始计算。"
-                } else {
-                    &s.summary
-                },
-                11.0,
-                W::Regular,
-                theme::GRAY,
-                H::Left,
-            );
+            let detail = if s.summary.is_empty() {"填写月薪与作息后开始计算。"} else {&s.summary};
+            c.empty_state(77., "coins", ACCENT, "按工作时间估算今日收入", detail);
             let (button, b) = crate::paint::capsule(
                 c,
-                44.0,
-                109.0,
-                87.0,
-                24.0,
+                162.5,
+                111.,
+                94.,
+                26.,
                 "payroll-config",
                 theme::BTN,
                 theme::BTN_HOVER,
             );
             b.centered_text(
-                87.5,
-                121.0,
+                209.5,
+                124.,
                 "设置工资",
                 11.0,
                 W::Semibold,

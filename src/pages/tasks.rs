@@ -255,9 +255,18 @@ impl App {
         let order = self.todos.display_order(&env.today);
         let count = order.len();
         let (done, total) = self.todos.progress(&env.today);
+        let draft = self.editing.is_some() || self.adding;
+        if count == 0 && !draft {
+            let mid=209.5;
+            c.empty_state(77.,"list-checks",theme::SOFT_GREEN,crate::tr!("今天还没有安排","No tasks today"),"");
+            let (add,face) = strip(c,mid-47.,94.,"t-add",self.glassy(),true);
+            paint::plus(&face,mid-29.,109.,6.,theme::SOFT_GREEN,Color32::BLACK);
+            face.centered_text(mid+8.,109.,crate::tr!("添加待办","Add task"),11.5,W::Semibold,theme::WHITE,H::Center);
+            if add.clicked() { self.apply_task_action(Edit::Add,&env.today); }
+            return;
+        }
         if total > 0 {
-            c.fill(42.,83.,131.,3.,1.5,theme::TRACK);
-            if done > 0 { c.fill(42.,83.,131.*done as f32/total as f32,3.,1.5,theme::GREEN); }
+            c.measure_bar(42.,82.,144.,5.,total,done as f32/total as f32,theme::SOFT_GREEN);
         }
         let counter = c.scaled(60., 50., 1. + 0.25 * self.todo_pop.pos.abs().min(0.4));
         let width = counter.text(
@@ -298,18 +307,17 @@ impl App {
             H::Left,
         );
         let glass = self.glassy();
-        let draft = self.editing.is_some() || self.adding;
         let can_edit = count > 0 && !draft;
         let (add, add_card) = strip(c, 41., 74., "t-add", glass, true);
         paint::plus(&add_card, 56., 109., 6.2, theme::WHITE, Color32::BLACK);
-        add_card.text(
-            67.,
-            112.5,
-            crate::tr!("加一个", "Add"),
+        add_card.centered_text(
+            84.,
+            109.,
+            crate::tr!("添加", "Add"),
             size::BODY,
             W::Regular,
             theme::WHITE,
-            H::Left,
+            H::Center,
         );
         let (edit, edit_card) = strip(c, 121., 68., "t-edit", glass, can_edit);
         if self.todo_choosing {
@@ -317,43 +325,21 @@ impl App {
         } else {
             paint::pencil(&edit_card, 135., 109., 11., theme::WHITE);
         }
-        edit_card.text(
-            145.,
-            112.5,
+        edit_card.centered_text(
+            162.,
+            109.,
             if self.todo_choosing {
                 crate::tr!("取消", "Cancel")
             } else {
-                crate::tr!("改一下", "Edit")
+                crate::tr!("编辑", "Edit")
             },
             size::BODY,
             W::Regular,
             theme::WHITE,
-            H::Left,
+            H::Center,
         );
-        if glass {
-            paint::glass_chip(c, 196., 31., 181., 93., 12., 0.05);
-        } else {
-        }
         let mut action = None;
-        if count == 0 && !draft {
-            paint::checklist(
-                c,
-                286.5,
-                64.,
-                32.,
-                Color32::from_gray(150),
-                Color32::from_rgb(52, 54, 58),
-            );
-            c.text(
-                286.5,
-                99.,
-                crate::tr!("今天还没有安排", "No tasks today"),
-                size::SMALL,
-                W::Regular,
-                theme::GRAY,
-                H::Center,
-            );
-        } else {
+        {
             let offset = usize::from(draft);
             if draft {
                 editor_slot(c, self.editing.is_some());

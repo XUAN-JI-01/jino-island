@@ -186,42 +186,15 @@ pub(super) fn ring(
 
 /// Each interval has its own calibrated semicircle. The needle rotates from 0 to 100.
 pub(super) fn period_gauge(c: &Card, window: &quota::Window, hue: Color32, index: usize, count: usize) {
-    use crate::paint::{alpha, mix};
     let single = count == 1;
-    let (cx, cy, radius) = if single { (86., 117., 35.) } else { (80. + index as f32 * 82., 118., 27.) };
-    let pi = std::f32::consts::PI;
-    let polar = |fraction: f32, r: f32| {
-        let a = pi * (1. + fraction);
-        (cx + r * a.cos(), cy + r * a.sin())
-    };
-    let current = (window.remaining / 100.).clamp(0., 1.);
-    for band in 0..4 {
-        let from = band as f32 / 4.;
-        let to = from + 0.25;
-        let tone = mix(hue, theme::WHITE, 0.12 * band as f32);
-        c.arc(cx, cy, radius, pi*(1.+from)+0.026, pi*(1.+to)-0.026, 6., alpha(tone,0.32));
-        if current > from + 0.018 {
-            c.arc(cx,cy,radius,pi*(1.+from)+0.026,pi*(1.+current.min(to))-0.026,6.,tone);
-        }
-    }
-    for n in 0..=8 {
-        let t=n as f32/8.;
-        c.seg(polar(t, radius-5.), polar(t, radius-if n%2==0 {9.} else {7.}), 0.9, theme::GRAY);
-    }
-    let tip=polar(current,radius-5.);
-    let (dx,dy)=(tip.0-cx,tip.1-cy);
-    let norm=dx.hypot(dy).max(1.);
-    let (nx,ny)=(-dy/norm*1.7,dx/norm*1.7);
-    c.poly(&[(cx+nx,cy+ny),tip,(cx-nx,cy-ny)], theme::WHITE);
-    c.circle(cx,cy,2.6,hue);
-    let value=window.value_text();
-    if single {
-        let font=24.*(75./c.text_w(&value,24.,W::Semibold).max(1.)).min(1.);
-        c.centered_text(131.,90.,&value,font,W::Semibold,hue,H::Left);
-        c.centered_text(131.,113.,&c.fit(&window.display_label(),11.,W::Regular,75.),11.,W::Regular,theme::WHITE,H::Left);
-    } else {
-        c.centered_text(cx,78.,&c.fit(&window.display_label(),9.5,W::Regular,73.),9.5,W::Regular,theme::GRAY,H::Center);
-        let font=14.*(70./c.text_w(&value,14.,W::Semibold).max(1.)).min(1.);
-        c.centered_text(cx,128.,&value,font,W::Semibold,hue,H::Center);
-    }
+    let y = if single {89.} else {77. + index as f32 * 33.};
+    let tone = if index == 0 {hue} else {crate::paint::mix(hue, theme::WHITE, 0.12)};
+    let value = window.value_text();
+    let size = if single {27.} else {15.};
+    let limit = if single {98.} else {79.};
+    let font = size * (limit / c.text_w(&value,size,W::Bold).max(1.)).min(1.);
+    let label = c.fit(&window.display_label(),11.,W::Regular,153.-c.text_w(&value,font,W::Bold));
+    c.centered_text(44.,y,&value,font,W::Bold,tone,H::Left);
+    c.centered_text(202.,y,&label,11.,W::Regular,theme::GRAY,H::Right);
+    c.measure_bar(44.,y+if single{19.}else{11.},158.,if single{10.}else{5.},20,window.remaining/100.,tone);
 }

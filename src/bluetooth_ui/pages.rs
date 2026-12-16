@@ -62,33 +62,13 @@ impl App {
         self.wireless_enter_at.get_or_insert(self.t);
         let count = self.wireless_devices.len();
         if count == 0 {
-            crate::extras::device_icon(c, DeviceKind::Other, PW / 2. - 18., 51., 36.);
             let heading = if env.bt_ready {
                 crate::tr!("还没有连接的设备", "No connected devices")
             } else {
                 crate::tr!("正在读取无线设备", "Reading wireless devices")
             };
-            c.text(
-                PW / 2.,
-                112.,
-                heading,
-                13.,
-                W::Semibold,
-                theme::WHITE,
-                H::Center,
-            );
-            c.text(
-                PW / 2.,
-                135.,
-                crate::tr!(
-                    "连接蓝牙设备、USB 键盘或接收器",
-                    "Connect a Bluetooth device or a supported 2.4 GHz receiver"
-                ),
-                10.5,
-                W::Regular,
-                theme::DIM,
-                H::Center,
-            );
+            c.empty_state(93.,"bluetooth",theme::CYAN,heading,
+                crate::tr!("连接蓝牙设备、USB 键盘或接收器","Connect a Bluetooth device, USB keyboard or receiver"));
             self.wireless_focus = None;
             return;
         }
@@ -136,7 +116,7 @@ impl App {
             if over {
                 hit.on_hover_text(details_tip(d, meter.linked, self.settings.dabai.wireless_name(&d.id, &d.name)));
             }
-            let card = c.faded(if d.connected { 1. } else { 0.4 });
+            let card = c.faded(if d.connected { 1. } else { 0.68 });
             meter.ring(
                 &card,
                 center,
@@ -156,14 +136,19 @@ impl App {
                 tile.number.1,
                 H::Center,
             );
-            let fitted = captions.fit(self.settings.dabai.wireless_name(&d.id, d.compact_name()), tile.name.1, W::Regular, cell - 2.);
+            let title = self.settings.dabai.wireless_name(&d.id, d.compact_name());
+            let title = if d.kind==DeviceKind::Receiver24G && d.battery.is_none() {
+                title.strip_prefix("2.4G ").unwrap_or(title)
+            } else { title };
+            let size=(tile.name.1*(cell-1.)/captions.text_w(title,tile.name.1,W::Regular).max(1.)).clamp(9.,tile.name.1);
+            let fitted = captions.fit(title,size,W::Regular,cell-1.);
             captions.centered_text(
                 center,
                 tile.name.0 + rise,
                 &fitted,
-                tile.name.1,
+                size,
                 W::Regular,
-                if over { theme::WHITE } else { theme::DIM },
+                if over { theme::WHITE } else { theme::GRAY },
                 H::Center,
             );
             if opened {

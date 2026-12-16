@@ -107,8 +107,12 @@ impl App {
     }
 
     fn home_portrait(&mut self, c: &Card, mid: f32) -> egui::Response {
-        let rect = c.rect(mid - 110.0, 37.0, 220.0, 104.0);
-        let face_button = c.hit_drag(mid - 110.0, 37.0, 220.0, 104.0, "home-dabai")
+        self.home_portrait_in(c,[mid-110.,37.,220.,104.])
+    }
+
+    fn home_portrait_in(&mut self, c:&Card, [x,y,w,h]:[f32;4]) -> egui::Response {
+        let rect=c.rect(x,y,w,h);
+        let face_button=c.hit_drag(x,y,w,h,"home-dabai")
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         face_button.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, c.live, "与Jino互动"));
         let live = c.live && self.open;

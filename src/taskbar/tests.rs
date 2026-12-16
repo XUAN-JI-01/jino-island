@@ -70,8 +70,8 @@ fn compact_and_wide_layouts_have_a_whole_number_of_slots() {
                     assert_eq!(l.overflow, l.slots < count);
                     assert!(l.slots > 0 || count == 0);
                     let icon_end =
-                        54. + l.pitch * l.slots as f32 + if l.overflow { 42. } else { 0. };
-                    assert!(icon_end + 6. <= l.width - 49. - if l.clock { 66. } else { 0. });
+                        l.left + l.pitch * l.slots as f32 + if l.overflow { 42. } else { 0. };
+                    assert!(icon_end + 6. <= l.width - l.right + 6.);
                 }
             }
         }
@@ -90,7 +90,7 @@ fn dock_hits_and_drag_reorder_dispatch_only_the_intended_action() {
         items: group(&pins, vec![win(1, "B")], &Links::new(), true, &[]),
         ..Default::default()
     };
-    let layout = Layout::new(&Preferences::default(), 2, 500.);
+    let layout = Layout::new(&Preferences::default(), 2, 800.);
     let b = Rect::from_min_size(pos2(0., 0.), vec2(layout.width, layout.height));
     let mut frame = |x: f32, button: Option<(Button, bool)>| {
         let pos = pos2(x, b.center().y);
@@ -118,11 +118,15 @@ fn dock_hits_and_drag_reorder_dispatch_only_the_intended_action() {
                             ui,
                             b,
                             layout,
-                            Look {
-                                dark: true,
-                                classic: true,
-                                festival: false,
-                            },
+                            view::paint_capsule(
+                                ui,
+                                b,
+                                Look {
+                                    dark: true,
+                                    classic: true,
+                                    festival: false,
+                                },
+                            ),
                             1,
                             "09:41",
                             false,
@@ -136,20 +140,26 @@ fn dock_hits_and_drag_reorder_dispatch_only_the_intended_action() {
     frame(25., None);
     for (x, button, want) in [
         (25., Button::Primary, Action::Home),
-        (78., Button::Primary, Action::Launch(0)),
-        (126., Button::Secondary, Action::Pin(1)),
-        (190., Button::Primary, Action::Time),
-        (248., Button::Primary, Action::Settings),
+        (59., Button::Primary, Action::Start),
+        (91., Button::Primary, Action::Search),
+        (137., Button::Primary, Action::Launch(0)),
+        (180., Button::Secondary, Action::Pin(1)),
+        (224., Button::Primary, Action::Desktop),
+        (253., Button::Primary, Action::Tray),
+        (281., Button::Primary, Action::Microphone),
+        (313., Button::Primary, Action::Volume),
+        (layout.width - 86., Button::Primary, Action::Time),
+        (layout.width - 26., Button::Primary, Action::Settings),
     ] {
         frame(x, None);
         frame(x, Some((button, true)));
         assert_eq!(frame(x, Some((button, false))), Some(want));
     }
-    frame(78., None);
-    frame(78., Some((Button::Primary, true)));
-    frame(126., None);
+    frame(137., None);
+    frame(137., Some((Button::Primary, true)));
+    frame(180., None);
     assert_eq!(
-        frame(126., Some((Button::Primary, false))),
+        frame(180., Some((Button::Primary, false))),
         Some(Action::Move(0, 1))
     );
 }
@@ -186,5 +196,136 @@ fn dock_capsule_keeps_full_semicircles_at_every_size() {
                 )),
             "capsule height {height}"
         );
+    }
+}
+
+#[test]
+fn dodge_requires_edge_intent_then_maintains_drag() {
+    let mut d = motion::Dodge::default();
+    let now = Instant::now();
+    let step = |ms| now + Duration::from_millis(ms);
+    assert!(!d.hide(now, false, false, false, false));
+    assert!(d.hide(step(1), true, false, true, false));
+    assert!(d.hide(step(2), true, true, true, false));
+    assert!(!d.hide(step(104), true, true, true, false));
+    assert!(!d.hide(step(204), true, false, false, true));
+    assert!(!d.hide(step(304), true, false, false, false));
+    assert!(d.hide(step(705), true, false, false, false));
+    assert!(!d.hide(step(710), false, false, false, false));
+}
+#[test]
+fn crop_tracks_the_visible_bounds_across_scaling_and_docking() {
+    let b = Rect::from_min_size(pos2(0., 0.), vec2(620., 60.));
+    for bottom in [false, true] {
+        for i in 0..=40 {
+            let t = i as f32 / 40.;
+            let r = motion::bounds(b, t, bottom);
+            let [l, y, x, h] = motion::pixels(r, b, 930, 90);
+            assert!((l + x - 930).abs() <= 1 && x - l >= 102 && h - y >= 18);
+            assert!(if bottom { h == 90 } else { y == 0 });
+        }
+    }
+}
+
+#[test]
+fn hovering_apps_keeps_unread_badges_inside_the_capsule() {
+    let ctx = egui::Context::default();
+    crate::theme::load_fonts(&ctx);
+    egui_extras::install_image_loaders(&ctx);
+    let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let pins = [
+        r"explorer.exe",
+        r"System32\notepad.exe",
+        r"System32\calc.exe",
+        r"System32\mstsc.exe",
+        r"System32\taskmgr.exe",
+    ]
+    .map(|name| pin(&format!(r"{system}\{name}")));
+    let mut state = Runtime {
+        items: group(
+            &pins,
+            vec![
+                win(3, &pins[2].target.to_string_lossy()),
+                win(4, &pins[1].target.to_string_lossy()),
+            ],
+            &Links::new(),
+            true,
+            &[],
+        ),
+        badges: vec![0, 0, 3, 0, 0],
+        status: Status {
+            date: "2026-12-16".into(),
+            battery: Some(84),
+            mic: Some(false),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let dir = std::env::var_os("CAPSULE_DESK_SHOTS").map(PathBuf::from);
+    let l = Layout::with_power(&Preferences::default(), 5, 800., true);
+    let b = Rect::from_min_size(pos2(0., 0.), vec2(l.width, l.height));
+    let mut raster = crate::preview_raster::Raster::new(l.width as usize, l.height as usize);
+    for f in 0..55 {
+        let x = if (10..34).contains(&f) {
+            l.left + 2.5 * l.pitch
+        } else {
+            7.
+        };
+        let out = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(b),
+                time: Some(f as f64 / 60.),
+                events: vec![egui::Event::PointerMoved(pos2(x, b.center().y))],
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ctx, |ui| {
+                        let colors = view::paint_capsule(
+                            ui,
+                            b,
+                            Look {
+                                dark: true,
+                                classic: true,
+                                festival: false,
+                            },
+                        );
+                        let _ = state.draw(ui, b, l, colors, 3, "09:41", false, true);
+                    });
+            },
+        );
+        let badge = out
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.fill == egui::Color32::from_rgb(225, 55, 85) => {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .expect("missing unread count");
+        assert!(b.shrink(2.).contains_rect(badge));
+        if let Some(dir) = &dir {
+            raster.update_textures(&out.textures_delta);
+            if [9, 13, 19, 32, 40, 54].contains(&f) {
+                raster.buf.fill([0.20, 0.24, 0.32, 1.]);
+                raster.draw(
+                    &ctx.tessellate(out.shapes, out.pixels_per_point),
+                    out.pixels_per_point,
+                );
+                let mut rgba = Vec::new();
+                raster.to_rgba8(&mut rgba);
+                image::save_buffer(
+                    dir.join(format!("dock-lift-{f}.png")),
+                    &rgba,
+                    raster.w as u32,
+                    raster.h as u32,
+                    image::ColorType::Rgba8,
+                )
+                .unwrap();
+            }
+            raster.free_textures(&out.textures_delta);
+        }
     }
 }

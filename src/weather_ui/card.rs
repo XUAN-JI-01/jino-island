@@ -133,24 +133,7 @@ impl App {
                 crate::tr!("点右上「刷新」重试", "Click Refresh to try again"),
             )
         };
-        c.text(
-            209.5,
-            104.,
-            title,
-            13.,
-            W::Semibold,
-            theme::WHITE,
-            H::Center,
-        );
-        c.text(
-            209.5,
-            124.,
-            &c.fit(body, 10.5, W::Regular, 320.),
-            10.5,
-            W::Regular,
-            theme::GRAY,
-            H::Center,
-        );
+        c.empty_state(96.,"cloud-sun",theme::CYAN,title,body);
     }
     fn forecast_layers(&mut self, c: &Card, env: &Env) {
         let ctx = c.ui.ctx();

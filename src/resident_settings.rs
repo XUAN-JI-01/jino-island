@@ -26,7 +26,10 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(crate::tr!("常驻顺序", "Status item order"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button(crate::tr!("恢复默认", "Reset")).clicked() {
+                let name = crate::tr!("恢复默认", "Reset");
+                let response = crate::visual::action_button(ui, 80., name, None);
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), name));
+                if response.clicked() {
                     self.settings.resident_order.clear();
                     self.settings.save();
                     ui.ctx().request_repaint_of(egui::ViewportId::ROOT);

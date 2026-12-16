@@ -197,6 +197,31 @@ fn capsule_desk_native_hover_preemption_and_actions(){
 }
 
 #[test]
+fn capsule_desk_message_banner_stays_inside_during_expansion() {
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.settings.island_shape=crate::model::IslandShape::Pill;
+    h.app.settings.wechat_notifications=true;
+    h.app.settings.minimal=true;
+    for _ in 0..90 { h.frame(vec![]); }
+    let target=Target::Windows{app_id:String::new(),client:Some(crate::messenger::Messenger::Wechat),unread:None,chat:String::new()};
+    h.app.desk.add("微信","","",target,false);
+    let mut visible=0;
+    for _ in 0..50 {
+        h.frame(vec![]);
+        for s in &h.shapes {
+            if let egui::Shape::Text(t)=&s.shape {
+                if matches!(t.galley.text(),"查看"|"已读"|"关闭") {
+                    visible+=1;
+                    assert!(s.clip_rect.contains_rect(t.visual_bounding_rect()),"{} cropped during expansion",t.galley.text());
+                }
+            }
+        }
+    }
+    assert!(visible>=90);
+}
+
+#[test]
 fn capsule_desk_message_banner_privacy_read_and_close() {
     let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let mut h=H::new();h.app.settings.island_shape=crate::model::IslandShape::Pill;
@@ -287,12 +312,18 @@ fn capsule_desk_dabai_settings_window_pages() {
         (20,crate::settings_theme::SettingsTheme::Dark,vec!["实时工资","月薪"]),
         (10,crate::settings_theme::SettingsTheme::Light,vec!["页面管理","功能页面","展开时显示功能图标"])]{
         h.app.settings_tab=tab;h.app.settings.settings_theme=mode;h.app.settings.dabai.auto_edge=true;
+        // Do not let inertial scrolling from the previous page carry over
+        // to the next screenshot.
+        *events.lock().unwrap()=vec![egui::Event::PointerGone];
+        let mut seen = std::collections::HashSet::new();
         for i in 0..4{
             let world=h.ctx.run(Default::default(),|ctx|h.app.settings_ui(ctx,false));
             let child=output.lock().unwrap().take().unwrap();
             raster.update_textures(&world.textures_delta);raster.update_textures(&child.textures_delta);
             if i==3 {
-                for label in &labels {assert!(child.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains(label))),"settings tab {tab} missing {label}");}
+                for label in &labels {
+                    if child.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains(label))) {seen.insert(*label);}
+                }
                 if let Some(dir)=std::env::var_os("CAPSULE_DESK_SHOTS"){
                     raster.buf.fill([0.0,0.0,0.0,1.0]);raster.draw(&h.ctx.tessellate(child.shapes,child.pixels_per_point),child.pixels_per_point);
                     let mut rgba=Vec::new();raster.to_rgba8(&mut rgba);
@@ -301,6 +332,22 @@ fn capsule_desk_dabai_settings_window_pages() {
             }
             raster.free_textures(&world.textures_delta);raster.free_textures(&child.textures_delta);
         }
+        // The MCP panel precedes the session list. At 620 pt tall the latter
+        // and other long pages require scrolling; check every expected label.
+        for _ in 0..36 {
+            if seen.len()==labels.len() { break; }
+            *events.lock().unwrap()=vec![egui::Event::PointerMoved(egui::pos2(561.,541.)),egui::Event::MouseWheel {
+                unit:egui::MouseWheelUnit::Point,delta:egui::vec2(0.,-55.),modifiers:Default::default()
+            }];
+            let world=h.ctx.run(Default::default(),|ctx|h.app.settings_ui(ctx,false));
+            let frame=output.lock().unwrap().take().unwrap();
+            raster.update_textures(&world.textures_delta);raster.update_textures(&frame.textures_delta);
+            for label in &labels {
+                if frame.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains(label))) {seen.insert(*label);}
+            }
+            raster.free_textures(&world.textures_delta);raster.free_textures(&frame.textures_delta);
+        }
+        for label in &labels {assert!(seen.contains(label),"settings tab {tab} missing {label}, visible {seen:?}");}
         if tab==14 {
             let cursor=egui::pos2(560.0,540.0);
             let mut found=false;

@@ -232,23 +232,17 @@ impl App {
                 }
             }
             4 => {
-                c.centered_text(
-                    149.,
-                    53.,
-                    env.clock.get(..5).unwrap_or(&env.clock),
-                    21.,
-                    W::Bold,
-                    theme::WHITE,
-                    H::Center,
-                );
-                let small = c
-                    .shifted(201. - 209.5, 53.5 - 89.)
-                    .scaled(209.5, 89., 32. / 220.);
-                self.home_portrait(&small, 209.5);
+                let time=env.clock.get(..5).unwrap_or(&env.clock);
+                let size=(20.*58./c.text_w(time,20.,W::Bold).max(1.)).min(20.);
+                c.centered_text(142.5,53.,time,size,W::Bold,theme::WHITE,H::Center);
+                // Fit the same 15x10 grid as a resident face, with a full pixel
+                // gutter at 100% DPI, instead of scaling a wide portrait twice.
+                self.home_portrait_in(c,[174.,38.,45.,30.]);
             }
             5 => {
                 let m = &self.performance;
                 let cpu = m.latest.cpu.filter(|_| perf);
+                let no_data = if perf {crate::tr!("采样中","Loading")} else {crate::tr!("已关闭","Off")};
                 let blue = Color32::from_rgb(112, 180, 255);
                 c.fill(121., 87., 10., 10., 3., blue);
                 c.fill(123., 89., 6., 6., 1., Color32::from_rgb(32, 81, 142));
@@ -271,8 +265,8 @@ impl App {
                     c,
                     120.,
                     111.,
-                    &cpu.map_or_else(|| "—".into(), |v| format!("{v:.0}%")),
-                    17.,
+                    &cpu.map_or_else(|| no_data.into(), |v| format!("{v:.0}%")),
+                    if cpu.is_some() {17.} else {11.},
                     theme::WHITE,
                 );
                 if let Some(mhz) = m.latest.cpu_mhz.filter(|v| *v > 0. && perf) {
@@ -319,7 +313,7 @@ impl App {
                 c.centered_text(
                     208.,
                     144.,
-                    &value.map_or_else(|| "—".into(), |n| format!("{n:.0}%")),
+                    &value.map_or_else(|| if perf {crate::tr!("采样中","Loading")}else{crate::tr!("已关闭","Off")}.to_owned(), |n| format!("{n:.0}%")),
                     11.,
                     W::Bold,
                     color,
@@ -346,7 +340,7 @@ impl App {
                 c.centered_text(
                     249.,
                     142.5,
-                    &ratio.map_or_else(|| "—".into(), |v| format!("{:.0}%", v * 100.)),
+                    &ratio.map_or_else(|| crate::tr!("磁盘","Disk").into(), |v| format!("{:.0}%", v * 100.)),
                     9.,
                     W::Semibold,
                     GOLD,
@@ -355,7 +349,7 @@ impl App {
                 label(c, 272., 133., "可用空间", 9., theme::GRAY);
                 let bytes = usage.map(|(t, u)| t.saturating_sub(u) as f64 / 1073741824.);
                 let free = bytes.map_or_else(
-                    || "—".into(),
+                    || if perf {crate::tr!("待获取","Pending")}else{crate::tr!("已关闭","Off")}.to_owned(),
                     |n| {
                         if n >= 1024. {
                             format!("{:.1} TB", n / 1024.)

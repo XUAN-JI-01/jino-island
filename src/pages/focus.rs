@@ -42,7 +42,7 @@ fn countdown_track(c: &Card, fraction: f32, accent: Color32) {
         c.circle(cx, cy - r, weight * 0.5, color);
         c.circle(end.0, end.1, weight * 0.5, color);
     };
-    draw(length, Color32::from_gray(78));
+    draw(length, mix(theme::TRACK, accent, 0.16));
     if fraction > 0. {
         draw(length * fraction.min(1.), accent);
     }
@@ -99,8 +99,8 @@ impl App {
                 54.,
                 20.,
                 id,
-                Color32::from_gray(31),
-                Color32::from_gray(55),
+                theme::BTN,
+                theme::BTN_HOVER,
             );
             f.centered_text(
                 x + 27.,
@@ -140,22 +140,18 @@ impl App {
                 20.,
                 "f-focus",
                 crate::tr!("专注", "Focus"),
-                Color32::from_rgb(101, 58, 58),
+                red,
             ),
             (
                 Phase::Rest,
                 335.,
                 "f-rest",
                 crate::tr!("休息", "Break"),
-                Color32::from_rgb(58, 91, 53),
+                green,
             ),
         ] {
             let selected = kind == self.pomo.phase;
-            let base = if selected {
-                tint
-            } else {
-                mix(tint, Color32::BLACK, 0.18)
-            };
+            let base = paint::alpha(tint,if selected {0.27} else {0.10});
             let gpu = c.live && self.glass_controls_ready();
             let glass = self.glassy().then_some((gpu, 0.38, 0.24));
             let (action, f) = paint::material_capsule(
@@ -183,7 +179,7 @@ impl App {
                     64.,
                     25.,
                     12.5,
-                    paint::alpha(tint, if selected { 0.85 } else { 0.59 }),
+                    base,
                 );
                 paint::chrome_since(c, first);
             }
@@ -191,9 +187,9 @@ impl App {
                 x + 32.,
                 145.5,
                 title,
-                13.,
+                12.,
                 W::Semibold,
-                theme::WHITE,
+                if selected {theme::WHITE} else {mix(tint,theme::WHITE,0.46)},
                 H::Center,
             );
             if action.clicked() && !selected {

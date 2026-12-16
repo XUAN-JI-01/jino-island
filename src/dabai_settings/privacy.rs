@@ -4,7 +4,7 @@ use crate::{
     extras::{setting_row, setting_switch, settings_card, settings_label},
     settings_theme::Brush,
 };
-use eframe::egui::{self, Align, Align2, Color32, FontId, Layout, Sense, Stroke, Ui};
+use eframe::egui::{self, Align, Color32, Layout, Sense, Stroke, Ui};
 
 impl App {
     pub(crate) fn privacy_indicator_settings(&mut self, ui: &mut Ui) {
@@ -62,13 +62,6 @@ fn color_button(ui: &mut Ui, kind: IndicatorKind, colors: &mut IndicatorColors) 
     use egui::widgets::color_picker::{color_picker_color32, Alpha};
 
     let mut color = colors.color(kind);
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(85.0, 28.0), Sense::click());
-    let popup_id = response.id.with("color");
-    let response = response.on_hover_text(crate::tr!("设置{}颜色", "Change {} color"; kind.name()));
-    let style = ui.style().interact(&response);
-    ui.painter().rect(rect, 4.0, style.weak_bg_fill, style.bg_stroke, egui::StrokeKind::Inside);
-    let center = egui::pos2(rect.left() + 12.0, rect.center().y);
-    paint_dot(ui, center, color, 4.8);
     let custom;
     let name = if color == IndicatorColors::default().color(kind) {
         kind.default_color_name()
@@ -76,13 +69,13 @@ fn color_button(ui: &mut Ui, kind: IndicatorKind, colors: &mut IndicatorColors) 
         custom = format!("#{0:02X}{1:02X}{2:02X}", color.r(), color.g(), color.b());
         &custom
     };
+    let response = crate::visual::action_button(ui, 88., name, Some(color))
+        .on_hover_text(crate::tr!("设置{}颜色", "Change {} color"; kind.name()));
+    let popup_id = response.id.with("color");
     response.widget_info(|| {
         let label = crate::tr!("{}颜色，{}", "{} color, {}"; kind.name(), name);
         egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), label)
     });
-    ui.painter().text(egui::pos2(rect.left() + 23.0, center.y), Align2::LEFT_CENTER,
-        name, FontId::proportional(12.0), style.text_color());
-    crate::extras::settings_focus_ring(ui, &response);
     if response.clicked() {
         ui.memory_mut(|memory| memory.toggle_popup(popup_id));
     }

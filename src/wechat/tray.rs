@@ -224,6 +224,26 @@ pub(super) unsafe fn tray_overflow_button(
     }
     candidate
 }
+// Reuse the shell button lookup without entering any client-specific code.
+pub(crate) fn show_system_overflow() -> bool {
+    unsafe {
+        let initialized = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let clicked = (|| {
+            let bar = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).ok()?;
+            let pid = window_pid(bar);
+            if pid == 0 || window_pid(GetShellWindow()) != pid { return None; }
+            let ui: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).ok()?;
+            if let Ok(bounds) = ui.cast::<IUIAutomation2>() {
+                let _ = bounds.SetConnectionTimeout(1200);
+                let _ = bounds.SetTransactionTimeout(1200);
+            }
+            let button = tray_overflow_button(&ui, bar)?;
+            Some(click(&button))
+        })();
+        if initialized { CoUninitialize(); }
+        clicked.unwrap_or(false)
+    }
+}
 unsafe fn overflow(explorer: u32) -> Option<HWND> {
     [
         w!("TopLevelWindowForOverflowXamlIsland"),

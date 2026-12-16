@@ -54,9 +54,9 @@ fn empty_frame(c: &Card) {
         48.,
         347.,
         96.,
-        13.,
+        20.,
         1.,
-        Color32::from_white_alpha(106),
+        Color32::from_white_alpha(84),
         0.,
     );
 }
@@ -81,7 +81,7 @@ fn empty_text(c: &Card, title: &str, caption: &str) {
     );
 }
 fn clear_placeholder(c: &Card) {
-    c.fill(18., 10.5, 43., 17., 8.5, Color32::from_gray(28));
+    // Disabled actions are plain captions and carry no false hit affordance.
     c.centered_text(
         39.5,
         19.,
@@ -144,8 +144,8 @@ impl App {
             28.,
             22.,
             "shelf-add",
-            Color32::from_gray(28),
-            Color32::from_gray(55),
+            theme::BTN,
+            theme::BTN_HOVER,
         );
         f.seg((add - 4.5, 19.), (add + 4.5, 19.), 1.55, theme::WHITE);
         f.seg((add, 14.5), (add, 23.5), 1.55, theme::WHITE);
@@ -174,8 +174,8 @@ impl App {
                     95.,
                     30.,
                     0.,
-                    Color32::from_gray(200),
-                    Color32::from_gray(80),
+                    theme::CYAN,
+                    theme::BLUE_DEEP,
                 );
                 empty_text(
                     &empty,
@@ -444,30 +444,11 @@ impl App {
     fn clipboard_panel(&mut self, c: &Card, header: &Card, _commands: &mut Vec<Cmd>) {
         if !self.settings.clipboard_history {
             clear_placeholder(header);
-            empty_frame(c);
-            let shifted = c.shifted(0., 13.);
+            c.empty_state(82.,"clipboard-list",theme::YELLOW,
+                crate::tr!("剪贴板记录已关闭","Clipboard history is off"),
+                crate::tr!("开启后，最近复制的文字会出现在这里","Turn it on to see recently copied text"));
+            let shifted = c.shifted(0., 22.);
             let c = &shifted;
-            c.text(
-                209.5,
-                66.,
-                crate::tr!("剪贴板记录已关闭", "Clipboard history is off"),
-                12.,
-                W::Semibold,
-                theme::WHITE,
-                H::Center,
-            );
-            c.text(
-                209.5,
-                82.,
-                crate::tr!(
-                    "开启后，最近复制的文字会出现在这里",
-                    "Turn it on to see recently copied text"
-                ),
-                size::TINY,
-                W::Regular,
-                theme::GRAY,
-                H::Center,
-            );
             let (button, face) = capsule(
                 c,
                 179.5,
@@ -502,23 +483,9 @@ impl App {
         if count == 0 {
             drop(history);
             clear_placeholder(header);
-            empty_frame(c);
-            paint::clipboard_glyph(
-                c,
-                112.,
-                95.,
-                29.,
-                Color32::from_gray(200),
-                Color32::from_gray(80),
-            );
-            empty_text(
-                c,
+            c.empty_state(95.,"clipboard-list",theme::YELLOW,
                 crate::tr!("复制的文字会出现在这里", "Copied text appears here"),
-                crate::tr!(
-                    "记录保存在本机，重新打开仍可查看",
-                    "History is saved on this device"
-                ),
-            );
+                crate::tr!("记录保存在本机，重新打开仍可查看","History is saved on this device"));
             return;
         }
         let mut clearing = false;

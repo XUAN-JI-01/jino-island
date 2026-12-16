@@ -337,11 +337,12 @@ impl App {
                 H::Center,
             );
         }
-        // One continuous group for the factory connectivity stack. Custom
-        // layouts never inherit a frame across independently movable tiles.
-        let grouped = !edit && BASE[..4].iter().all(|t|tiles.contains(t));
-        if grouped {
-            c.fill(17.,35.,89.,92.,12.,theme::CARD);
+        // Preserve clear gutters when the user rearranges the overview.
+        if !edit && BASE[..10].iter().all(|t|tiles.contains(t)) {
+            let divider=Color32::from_white_alpha(35);
+            for (x,top,bottom) in [(109.,44.,121.),(222.,43.,160.),(342.,125.,158.)] {
+                c.seg((x,top),(x,bottom),0.8,divider);
+            }
         }
         let sel = self.dabai.home.board.selected;
         let drag = self.dabai.home.board.dragging;
@@ -412,9 +413,6 @@ impl App {
                         );
                     }
                 }
-            }
-            if !edit && !(grouped && i<4) && i!=10 {
-                c.fill(b.left(),b.top(),b.width(),b.height(),11.,theme::CARD);
             }
             let view = if edit { view.ghost() } else { view };
             if let Some(tab) = self.paint_overview_part(&view, env, cmds, i, rect(BASE[i])) {

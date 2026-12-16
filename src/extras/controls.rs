@@ -244,7 +244,7 @@ pub(crate) fn settings_segmented<T: Copy + PartialEq>(
                     }
                     ui.painter().galley(
                         pos2(
-                            center.x - galley.size().x * 0.5,
+                            center.x - galley.mesh_bounds.center().x,
                             center.y - galley.mesh_bounds.center().y,
                         ),
                         galley,

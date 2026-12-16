@@ -226,6 +226,7 @@ impl<'a> Meter<'a> {
             });
         let chip =
             self.d.kind == DeviceKind::Receiver24G && self.d.battery.is_none() && radius >= 15.;
+        let symbol = if chip { symbol.min(radius * 0.76) } else { symbol };
         let tint = if self.d.connected && (!self.d.stale_at(Instant::now()) || self.linked) {
             theme::WHITE
         } else {
@@ -235,30 +236,14 @@ impl<'a> Meter<'a> {
             c,
             self.d.icon_kind(),
             x + dx - symbol / 2.,
-            y - symbol / 2. - if chip { radius * 0.08 } else { 0. },
+            y - symbol / 2. - if chip { radius * 0.12 } else { 0. },
             symbol,
             tint,
         );
         if chip {
-            let k = if radius > 35. { 1.4 } else { 1. };
-            let ry = y + radius * 1.08 - 7. * k;
-            c.fill(
-                x - 14. * k - 2.,
-                ry - 7. * k - 2.,
-                28. * k + 4.,
-                14. * k + 4.,
-                7. * k + 2.,
-                Color32::BLACK,
-            );
-            c.fill(
-                x - 14. * k,
-                ry - 7. * k,
-                28. * k,
-                14. * k,
-                7. * k,
-                theme::LINK,
-            );
-            c.centered_text(x, ry, if crate::bt::nearlink(&self.d.name){crate::tr!("星闪","NL")}else{"2.4G"}, 9. * k, W::Bold, theme::WHITE, H::Center);
+            // Keep transport captions inside the clear centre of the ring.
+            let size = (radius * 0.34).clamp(7.5,11.);
+            c.centered_text(x, y+radius*0.52, if crate::bt::nearlink(&self.d.name){crate::tr!("星闪","NL")}else{"2.4G"}, size, W::Semibold, theme::LINK_SOFT, H::Center);
         }
     }
     pub(super) fn value(&self, c: &Card, x: f32, y: f32, size: f32, alignment: H) {
@@ -291,7 +276,7 @@ impl<'a> Meter<'a> {
                 anim::ease_out_cubic(self.enter)
             };
         let text = self.d.battery.map_or_else(
-            || "···".to_owned(),
+            || if self.d.connected {crate::tr!("读取中","Reading")} else {crate::tr!("离线","Offline")}.to_owned(),
             |_| percent(displayed.round() as u8, self.d.reading.as_ref()),
         );
         let weight = if self.d.battery.is_some() && !self.d.stale_at(Instant::now()) {

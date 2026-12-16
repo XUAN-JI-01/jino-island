@@ -57,3 +57,28 @@ pub(crate) fn edge(p: &Painter, b: Rect, r: f32, dark: bool, power: f32) {
         }
     }
 }
+
+/// Centre the visible glyphs, including mixed CJK and Latin runs. Space for a
+/// colour sample is part of the same group, not a second left-aligned column.
+pub(crate) fn action_button(ui: &mut egui::Ui, width: f32, label: &str, dot: Option<Color32>) -> egui::Response {
+    let (rect, r) = ui.allocate_exact_size(vec2(width, 30.), egui::Sense::click());
+    let style = ui.style().interact(&r);
+    let p = ui.painter();
+    p.rect(rect, 9., style.weak_bg_fill, style.bg_stroke, StrokeKind::Inside);
+    let prefix = if dot.is_some() { 16. } else { 0. };
+    let ink = ui.visuals().override_text_color.unwrap_or(style.text_color());
+    let layout = |size| p.layout_no_wrap(label.to_owned(), egui::FontId::proportional(size), ink);
+    let mut g = layout(12.5);
+    let room = width - 9. - prefix;
+    if g.mesh_bounds.width() > room {
+        g = layout(12.5 * room / g.mesh_bounds.width());
+    }
+    let center = rect.center();
+    if let Some(color) = dot {
+        p.circle(center - vec2((g.mesh_bounds.width() + prefix) * 0.5 - 5., 0.), 4.7, color,
+                 (0.75, Color32::from_white_alpha(95)));
+    }
+    p.galley(center + vec2(prefix * 0.5, 0.) - g.mesh_bounds.center().to_vec2(), g, ink);
+    crate::extras::settings_focus_ring(ui, &r);
+    r.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
