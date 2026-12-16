@@ -79,8 +79,8 @@ impl App {
         let button=c.hit(380.,4.,28.,28.,"page-settings").on_hover_text(crate::tr!("打开{}设置窗口","Open {} settings";self.navigation_page_name(self.page)));
         let (hover,push)=c.hover_t(&button);
         let scale=1.-0.10*push;
-        let ink=paint::mix(theme::GRAY,theme::WHITE,hover);
-        crate::desk_ui::icon(&c.scaled(394.,18.,scale),"settings",386.5,10.5,15.,ink);
+        let ink=paint::mix(Color32::from_rgb(187,195,207),theme::WHITE,hover);
+        crate::desk_ui::icon(&c.scaled(392.,15.5,scale),"settings",384.,7.5,16.,ink);
         if button.clicked(){self.open_page_settings(self.page);}
     }
 

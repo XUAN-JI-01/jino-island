@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 fn window_options() -> egui::ViewportBuilder {
     egui::ViewportBuilder::default()
-        .with_inner_size([690., 560.])
+        .with_inner_size([880., 680.])
         .with_min_inner_size([600., 450.])
         .with_window_level(egui::WindowLevel::Normal)
         .with_icon(crate::theme::app_icon())
@@ -159,7 +159,7 @@ impl App {
                     }
                     ui.add_space(8.);
                     self.settings_heading(ui);
-                    ui.add_space(6.);
+                    ui.add_space(10.);
                     self.settings_body(ui, autostart);
                 });
             self.avoidance.dialog(ctx, &mut self.settings);
@@ -188,7 +188,7 @@ impl App {
     fn settings_heading(&mut self, ui: &mut Ui) {
         let heading = |ui: &Ui, text: &str| {
             egui::RichText::new(text)
-                .size(24.)
+                .font(crate::theme::font(25.,crate::theme::W::Bold))
                 .strong()
                 .color(Brush::Text.get(ui.ctx()))
         };
@@ -278,6 +278,7 @@ impl App {
                 SETTINGS_TAB_APPEARANCE => self.appearance_preferences(ui),
                 SETTINGS_TAB_POSITION => self.position_preferences(ui),
                 SETTINGS_TAB_HOME => self.home_shortcut_settings(ui),
+                super::SETTINGS_TAB_DOCK => self.taskbar_settings(ui),
                 SETTINGS_TAB_PRIVACY => self.privacy_indicator_settings(ui),
                 _ => self.about_settings(ui),
             }

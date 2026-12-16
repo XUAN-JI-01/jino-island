@@ -1,0 +1,172 @@
+//! Enumeration runs on a worker. Window titles, contents and command lines are not collected.
+use super::window_state::{cloaked, info, process_image_path, shell};
+use crate::taskbar::Window;
+use std::{
+    collections::HashMap,
+    os::windows::ffi::OsStrExt,
+    path::{Path, PathBuf},
+};
+use windows::{
+    core::{w, Interface, PCWSTR},
+    Win32::{
+        Foundation::HWND,
+        System::{Com::*, Threading::GetCurrentThreadId},
+        UI::{
+            Shell::{IShellLinkW, ShellLink},
+            WindowsAndMessaging::*,
+        },
+    },
+};
+
+pub(crate) fn scan() -> Vec<Window> {
+    let mut paths = HashMap::new();
+    let mut rows = vec![];
+    let Ok(all) = super::avoid::avoidance_window_handles() else {
+        return rows;
+    };
+    for h in all {
+        unsafe {
+            if !IsWindowVisible(h).as_bool()
+                || GetWindowLongW(h, GWL_EXSTYLE) as u32 & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0)
+                    != 0
+            {
+                continue;
+            }
+            let w = info(h);
+            if !w.app_window
+                || w.pid == 0
+                || w.pid == std::process::id()
+                || shell(h)
+                || cloaked(h)
+                || GetWindowTextLengthW(h) == 0
+            {
+                continue;
+            }
+            let Some(path) = paths
+                .entry(w.pid)
+                .or_insert_with(|| process_image_path(w.pid))
+            else {
+                continue;
+            };
+            rows.push(Window {
+                handle: w.hwnd,
+                pid: w.pid,
+                path: PathBuf::from(path.as_str()),
+            });
+            if rows.len() >= 192 {
+                break;
+            }
+        }
+    }
+    rows
+}
+pub(crate) fn foreground() -> isize {
+    unsafe { GetForegroundWindow().0 as isize }
+}
+pub(crate) fn cursor() -> Option<(i32, i32)> {
+    let mut p = Default::default();
+    unsafe {
+        GetCursorPos(&mut p).ok()?;
+    }
+    Some((p.x, p.y))
+}
+pub(crate) fn activate(w: &Window, minimize: bool) -> bool {
+    unsafe {
+        let h = HWND(w.handle as _);
+        if !IsWindow(h).as_bool()
+            || info(h).pid != w.pid
+            || cloaked(h)
+            || !IsWindowVisible(h).as_bool()
+        {
+            return false;
+        }
+        if minimize && !IsIconic(h).as_bool() {
+            return ShowWindowAsync(h, SW_MINIMIZE).as_bool();
+        }
+        if IsIconic(h).as_bool() {
+            let _ = ShowWindowAsync(h, SW_RESTORE);
+        }
+        SetForegroundWindow(h).as_bool() || GetForegroundWindow() == h
+    }
+}
+
+// Resolve local, plain app links for grouping only. Preserve launch arguments by
+// always opening the original pinned shortcut, never its extracted target.
+pub(crate) fn links(pins: &[PathBuf]) -> HashMap<PathBuf, PathBuf> {
+    unsafe fn resolve(p: &Path) -> Option<PathBuf> {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        let file: IPersistFile = link.cast().ok()?;
+        let wide: Vec<u16> = p.as_os_str().encode_wide().chain([0]).collect();
+        file.Load(PCWSTR(wide.as_ptr()), STGM_READ).ok()?;
+        let mut buf = [0u16; 2048];
+        link.GetArguments(&mut buf).ok()?;
+        if buf[0] != 0 {
+            return None;
+        }
+        link.GetPath(&mut buf, std::ptr::null_mut(), 0).ok()?;
+        let n = buf.iter().position(|x| *x == 0)?;
+        let target = PathBuf::from(String::from_utf16(&buf[..n]).ok()?);
+        target.is_absolute().then_some(target)
+    }
+    let mut result = HashMap::new();
+    if pins.is_empty() {
+        return result;
+    }
+    unsafe {
+        if CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_err() {
+            return result;
+        }
+        for p in pins {
+            if !p.to_string_lossy().starts_with(r"\\") {
+                if let Some(target) = resolve(p) {
+                    result.insert(p.clone(), target);
+                }
+            }
+        }
+        CoUninitialize();
+    }
+    result
+}
+
+// Physical coordinates are essential on mixed-DPI displays with negative origins.
+// Only modify the taskbar owned by this UI thread. Leave Explorer untouched.
+pub(crate) fn place(x: i32, y: i32, width: i32, height: i32, exclude: bool) -> bool {
+    unsafe {
+        let mut after = HWND::default();
+        while let Ok(hwnd) = FindWindowExW(HWND::default(), after, None, w!("Jino · Dock")) {
+            after = hwnd;
+            if GetWindowThreadProcessId(hwnd, None) != GetCurrentThreadId() {
+                continue;
+            }
+            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            let desired = (ex | WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) & !WS_EX_APPWINDOW.0;
+            if desired != ex {
+                SetWindowLongW(hwnd, GWL_EXSTYLE, desired as _);
+            }
+            if SetWindowDisplayAffinity(
+                hwnd,
+                if exclude {
+                    WDA_EXCLUDEFROMCAPTURE
+                } else {
+                    WDA_NONE
+                },
+            )
+            .is_err()
+                && exclude
+            {
+                let _ = SetWindowDisplayAffinity(hwnd, WDA_MONITOR);
+            }
+            return SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                x,
+                y,
+                width,
+                height,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            )
+            .is_ok();
+        }
+        false
+    }
+}

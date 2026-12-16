@@ -81,7 +81,7 @@ pub(crate) fn setting_row_text(ui: &mut Ui, title: &str, desc: &str, width: f32)
         for (text, size, brush) in [(title, 14., Brush::Text), (desc, 12., Brush::SecondaryText)] {
             if !text.is_empty() {
                 ui.add(
-                    egui::Label::new(RichText::new(text).size(size).color(brush.get(ui.ctx())))
+                    egui::Label::new(RichText::new(text).font(crate::theme::font(size, if size>=14. {crate::theme::W::Semibold}else{crate::theme::W::Regular})).color(brush.get(ui.ctx())))
                         .wrap(),
                 );
             }
@@ -187,7 +187,7 @@ pub(crate) fn settings_segmented<T: Copy + PartialEq>(
     let original = *value;
     let track = settings_color(
         ui.ctx(),
-        Color32::from_rgb(28, 28, 30),
+        Color32::from_rgb(16, 19, 25),
         Color32::from_rgb(230, 233, 238),
     );
     egui::Frame::new()
@@ -217,7 +217,7 @@ pub(crate) fn settings_segmented<T: Copy + PartialEq>(
                     );
                     if checked || click.hovered() {
                         let color = if checked {
-                            settings_color(ui.ctx(), Color32::from_rgb(72, 72, 76), Color32::WHITE)
+                            settings_color(ui.ctx(), Color32::from_rgb(49, 59, 75), Color32::WHITE)
                         } else {
                             Brush::HoveredControl.get(ui.ctx())
                         };
@@ -361,7 +361,7 @@ pub(crate) fn settings_card(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
     let frame = egui::Frame {
         fill: Brush::Card.get(ui.ctx()),
         stroke: Stroke::new(1., Brush::CardBorder.get(ui.ctx())),
-        corner_radius: 4.into(),
+        corner_radius: crate::visual::GROUP_RADIUS.into(),
         inner_margin: egui::Margin::symmetric(16, 12),
         ..Default::default()
     };
@@ -452,7 +452,7 @@ pub(crate) fn settings_apply_style(ui: &mut Ui) {
         (&mut v.widgets.hovered, hover),
         (&mut v.widgets.active, hover),
     ] {
-        part.corner_radius = 4.into();
+        part.corner_radius = 8.into();
         part.weak_bg_fill = fill;
         part.bg_fill = fill;
         part.bg_stroke = border;
@@ -512,10 +512,10 @@ pub(crate) fn settings_modal_title(ui: &mut Ui, title: &str) -> bool {
     dismiss
 }
 pub(crate) fn settings_label(ui: &mut Ui, title: &str) {
-    ui.add_space(9.);
+    ui.add_space(12.);
     ui.label(
         RichText::new(title)
-            .size(11.5)
+            .font(crate::theme::font(12.5,crate::theme::W::Semibold))
             .color(Brush::SecondaryText.get(ui.ctx())),
     );
     ui.add_space(2.);

@@ -13,13 +13,13 @@ impl Card<'_> {
         let mut outline = None;
         if let Some(glass) = self.expanded_glass {
             if color == crate::theme::CARD {
-                fill = Color32::from_rgba_unmultiplied(18,17,16,if glass {48} else {241});
-                radius = r.max(9.).min(w.min(h)*0.5);
-                outline = Some(Color32::from_rgba_unmultiplied(219,204,180,if glass {23} else {29}));
+                fill = Color32::from_rgba_unmultiplied(23,27,34,if glass {48} else {241});
+                radius = r.max(12.).min(w.min(h)*0.5);
+                outline = Some(Color32::from_rgba_unmultiplied(181,206,235,if glass {23} else {24}));
             } else if color == crate::theme::BTN || color == crate::theme::BTN_HOVER {
                 let hovered = color == crate::theme::BTN_HOVER;
-                fill = if hovered {Color32::from_rgba_unmultiplied(72,67,62,if glass {105}else{235})}
-                    else {Color32::from_rgba_unmultiplied(47,44,41,if glass {88}else{230})};
+                fill = if hovered {Color32::from_rgba_unmultiplied(60,69,84,if glass {105}else{235})}
+                    else {Color32::from_rgba_unmultiplied(38,45,56,if glass {88}else{230})};
                 radius = r.max(6.).min(w.min(h)*0.5);
             }
         }

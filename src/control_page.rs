@@ -32,7 +32,7 @@ mod native {
     }
 }
 
-const ACCENT: Color32 = Color32::from_rgb(109, 194, 247);
+const ACCENT: Color32 = crate::visual::SIGNAL;
 const RADIO_POLL: Duration = Duration::from_secs(12);
 const BRIGHTNESS_POLL: Duration = Duration::from_secs(25);
 
@@ -356,7 +356,7 @@ fn radio_tile(
     } else {
         Color32::from_white_alpha(if shape.hovered() { 26 } else { 15 })
     };
-    if on || shape.hovered() { c.fill(x,y,169.,43.,11.,fill); }
+    c.fill(x,y,169.,43.,11.,if on || shape.hovered(){fill}else{theme::CARD});
     if shape.has_focus() || settings.has_focus() {
         c.stroke(x, y, 169.0, 43.0, 7.0, 1.0, ACCENT);
     }

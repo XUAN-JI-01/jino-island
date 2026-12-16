@@ -337,6 +337,12 @@ impl App {
                 H::Center,
             );
         }
+        // One continuous group for the factory connectivity stack. Custom
+        // layouts never inherit a frame across independently movable tiles.
+        let grouped = !edit && BASE[..4].iter().all(|t|tiles.contains(t));
+        if grouped {
+            c.fill(17.,35.,89.,92.,12.,theme::CARD);
+        }
         let sel = self.dabai.home.board.selected;
         let drag = self.dabai.home.board.dragging;
         let pos = c.ui.ctx().pointer_interact_pos().map(|p| c.to_local(p));
@@ -406,6 +412,9 @@ impl App {
                         );
                     }
                 }
+            }
+            if !edit && !(grouped && i<4) && i!=10 {
+                c.fill(b.left(),b.top(),b.width(),b.height(),11.,theme::CARD);
             }
             let view = if edit { view.ghost() } else { view };
             if let Some(tab) = self.paint_overview_part(&view, env, cmds, i, rect(BASE[i])) {

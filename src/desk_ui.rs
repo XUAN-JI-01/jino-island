@@ -20,19 +20,22 @@ pub(crate) fn icon(c:&Card,key:&str,x:f32,y:f32,size:f32,color:Color32){
         c.painter.image(texture.id,r,egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1.,1.)),color);
     }
 }
-fn icon_button(c:&Card,key:&str,label:&str,id:impl std::hash::Hash,x:f32,active:bool,tint:Color32)->bool{
+fn icon_button(c:&Card,key:&str,label:&str,id:impl std::hash::Hash,x:f32,active:bool)->bool{
     let b=c.hit(x,4.0,23.0,23.0,id).on_hover_text(label).on_hover_cursor(egui::CursorIcon::PointingHand);
     let motion=crate::bar_layout::animations_enabled() && c.ui.style().animation_time>0.;
     let duration=if motion {0.14} else {0.};
     let highlight=c.ui.ctx().animate_bool_with_time(b.id.with("highlight"),active||b.hovered(),duration);
     let press=c.ui.ctx().animate_bool_with_time(b.id.with("press"),b.is_pointer_button_down_on(),duration*0.5);
     let icon_card=c.scaled(x+11.5,15.5,1.-0.10*press);
-    if highlight>0.001 && key!="settings" {
-        let ink = if active {tint} else {theme::WHITE};
-        icon_card.fill(x,4.,23.,23.,7.,crate::paint::alpha(ink,highlight*if active {0.17} else {0.07}));
-        if active {icon_card.stroke(x,4.,23.,23.,7.,0.65,crate::paint::alpha(tint,highlight*0.30));}
+    let accent=crate::visual::SIGNAL;
+    if highlight>0.001 {
+        icon_card.fill(x+0.5,3.5,22.,22.,8.,crate::paint::alpha(if active{accent}else{theme::WHITE},highlight*if active{0.14}else{0.08}));
     }
-    icon(&icon_card,key,x+4.,8.,15.,if active{tint}else if key=="settings"{crate::paint::mix(theme::GRAY,theme::WHITE,highlight)}else{theme::WHITE});
+    if active {
+        icon_card.fill(x+7.5,24.5,8.,2.,1.,accent);
+    }
+    let muted=Color32::from_rgb(187,195,207);
+    icon(&icon_card,key,x+3.5,if active{6.5}else{7.5},16.,if active{accent}else{crate::paint::mix(muted,theme::WHITE,highlight)});
     c.live&&b.clicked()
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -306,14 +309,14 @@ impl App {
             let active=match tab{Tab::Home=>self.desk.view==View::Home, Tab::Controls=>self.desk.view==View::Controls,Tab::Agent=>self.desk.view==View::Agent,Tab::Messages=>self.desk.view==View::Messages || self.desk.view==View::Original && self.page()==5,
                 Tab::Clipboard=>self.desk.view==View::Clipboard,
                 Tab::Page(p)=>self.desk.view==View::Original&&self.page()==*p};
-            if icon_button(c,self.tab_icon(tab),self.tab_name(tab),("desk-tab",tab),x,active,self.tab_color(tab)){self.choose_tab(tab);}
+            if icon_button(c,self.tab_icon(tab),self.tab_name(tab),("desk-tab",tab),x,active){self.choose_tab(tab);}
             if matches!(tab,Tab::Messages)&&self.settings.dabai.unread_light&&self.desk.inbox.iter().any(|m|m.unread){
                 c.circle(x+19.0,8.0,2.2,self.settings.dabai.indicator_colors.color(crate::dabai::IndicatorKind::Unread));
             }
             if matches!(tab,Tab::Agent)&&!self.desk.approvals.is_empty(){c.circle(x+19.0,8.0,2.2,AMBER);}
         }
-        if tabs.len()>slots&&icon_button(c,"ellipsis","更多功能","desk-more",left+slots as f32*pitch,self.desk.overflow,ACCENT){self.desk.overflow=!self.desk.overflow;}
-        if self.desk.view!=View::Original && icon_button(c,"settings","设置","desk-settings",settings_x,false,theme::GRAY){
+        if tabs.len()>slots&&icon_button(c,"ellipsis","更多功能","desk-more",left+slots as f32*pitch,self.desk.overflow){self.desk.overflow=!self.desk.overflow;}
+        if self.desk.view!=View::Original && icon_button(c,"settings","设置","desk-settings",settings_x,false){
             match self.desk.view {
                 View::Home=>self.open_home_shortcut_settings(),
                 View::Clipboard=>{self.settings_tab=crate::extras::SETTINGS_TAB_CLIPBOARD;self.open_settings();},

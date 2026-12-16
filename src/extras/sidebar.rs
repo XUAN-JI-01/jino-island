@@ -6,61 +6,52 @@ use eframe::egui::{self, Color32, Rect, Ui};
 type Group = (&'static str, usize, usize, &'static str);
 fn sidebar_item(ui: &mut Ui, tab: usize, name: &str, selected: bool, height: f32) -> egui::Response {
     let width = ui.available_width();
-    let (row, hit) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
+    let (id, row) = ui.allocate_space(egui::vec2(width, height));
+    let clipped = ui.clip_rect().intersect(row).height() < row.height() - 1.;
+    let hit = ui.interact(row, id, if clipped { egui::Sense::hover() } else { egui::Sense::click() });
     hit.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), selected, name)
     });
     let ctx = ui.ctx();
+    if selected {
+        let key=egui::Id::new("jino-sidebar-visibility");
+        let state=(tab,ui.clip_rect().height().round() as i32);
+        let was=ctx.data(|d|d.get_temp::<(usize,i32)>(key));
+        if was!=Some(state) {
+            if clipped {ui.scroll_to_rect_animation(row.expand(3.),None,egui::style::ScrollAnimation::none());}
+            ctx.data_mut(|d|d.insert_temp(key,state));
+        }
+    }
+    if clipped && !selected {return hit;}
+
     let colors = crate::settings_theme::windows_colors(ctx);
     let contrast = colors.contrast;
-    let (ink, background) = match (contrast, selected, hit.hovered()) {
-        (Some(c), true, _) => (c.on_highlight, Some(c.highlight)),
-        (Some(c), false, hover) => (c.text, hover.then_some(c.surface)),
-        (_, true, _) => (
-            settings_color(ctx, Color32::WHITE, Color32::from_rgb(30, 34, 41)),
-            Some(settings_color(
-                ctx,
-                Color32::from_rgb(43, 43, 46),
-                Color32::from_rgb(214, 221, 232),
-            )),
-        ),
-        (_, false, hover) => (
-            settings_color(ctx, Color32::from_gray(229), Color32::from_gray(48)),
-            hover.then(|| {
-                settings_color(
-                    ctx,
-                    Color32::from_rgb(30, 30, 33),
-                    Color32::from_rgb(225, 230, 238),
-                )
-            }),
-        ),
+    let accent=crate::settings_theme::accent(ctx);
+    let (ink, background)=match (contrast,selected,hit.hovered()) {
+        (Some(c),true,_) => (c.on_highlight,Some(c.highlight)),
+        (Some(c),false,_) => (c.text,None),
+        (_,true,_) => (crate::settings_theme::on_accent(ctx),Some(accent)),
+        (_,false,true) => (Brush::Text.get(ctx),Some(Brush::Card.get(ctx))),
+        _ => (Brush::SecondaryText.get(ctx),None),
     };
-    let painter = ui.painter();
-    if let Some(fill) = background {
-        painter.rect_filled(row, 4., fill);
-    }
-    let cy = row.center().y;
-    if selected {
-        let bar = Rect::from_center_size(egui::pos2(row.left() + 2., cy), egui::vec2(3., 16.));
-        painter.rect_filled(
-            bar,
-            1.5,
-            contrast.map_or_else(|| crate::settings_theme::accent(ctx), |c| c.on_highlight),
-        );
-    }
-    let icon = Rect::from_center_size(egui::pos2(row.left() + 21., cy), egui::Vec2::splat(20.));
-    let text = row.shrink2(egui::vec2(5., 0.));
-    let glyph = settings_navigation::glyph_for_tab(tab);
-    if let Some(font) = contrast.and_then(|_| settings_navigation::symbol_font(ui, glyph, 18.)) {
-        painter.text(icon.center(), egui::Align2::CENTER_CENTER, glyph, font, ink);
+    let painter=ui.painter();
+    if let Some(fill)=background {painter.rect_filled(row,10.,fill);}
+    let cy=row.center().y;
+    let icon=Rect::from_center_size(egui::pos2(row.left()+21.,cy),egui::Vec2::splat(17.));
+    let text=row.shrink2(egui::vec2(5.,0.));
+    let glyph=settings_navigation::glyph_for_tab(tab);
+    if let Some(font)=settings_navigation::symbol_font(ui,glyph,16.) {
+        painter.text(icon.center(),egui::Align2::CENTER_CENTER,glyph,font,ink);
+    } else if tab==super::SETTINGS_TAB_DOCK {
+        crate::visual::glyph(ui,"panels-top-left",icon,ink);
     } else {
-        egui::Image::new(settings_fluent_icon(tab)).paint_at(ui, icon);
+        egui::Image::new(settings_fluent_icon(tab)).paint_at(ui,icon);
     }
     painter.with_clip_rect(text).text(
-        egui::pos2(row.left() + 40., cy),
+        egui::pos2(row.left() + 40., cy+0.5),
         egui::Align2::LEFT_CENTER,
         name,
-        egui::FontId::proportional(14.),
+        crate::theme::font(14.,if selected {crate::theme::W::Semibold} else {crate::theme::W::Regular}),
         ink,
     );
     settings_navigation::focus_ring(ui, &hit);
@@ -88,12 +79,8 @@ impl App {
         ui.add_space(gap);
     }
     pub(super) fn settings_sidebar(&mut self, ctx: &egui::Context) {
-        let width = (ctx.screen_rect().width() * 0.23).clamp(150., 224.);
-        let fill = settings_color(
-            ctx,
-            Color32::from_rgb(29, 29, 32),
-            Color32::from_rgb(237, 239, 243),
-        );
+        let width = (ctx.screen_rect().width() * 0.235).clamp(158., 228.);
+        let fill=Brush::Surface.get(ctx);
         egui::SidePanel::left("settings-sidebar")
             .resizable(false)
             .exact_width(width)
@@ -104,7 +91,16 @@ impl App {
             )
             .show(ctx, |ui| {
                 crate::settings_theme::paint_sidebar(ui);
-                ui.add_space(2.);
+                ui.horizontal(|ui| {
+                    ui.add_space(7.);
+                    let (r,_)=ui.allocate_exact_size(egui::vec2(32.,24.),egui::Sense::hover());
+                    let ink=Brush::Text.get(ui.ctx());
+                    let fill=crate::settings_theme::windows_colors(ctx).contrast.map_or(Brush::Control.get(ctx),|c|c.surface);
+                    ui.painter().rect_filled(r,11.,fill);
+                    crate::visual::eyes(ui.painter(),r.center(),ink,1.5);
+                    ui.label(egui::RichText::new(crate::tr!("小岛设置","Settings")).font(crate::theme::font(18.,crate::theme::W::Bold)).color(ink));
+                });
+                ui.add_space(9.);
                 let all = settings_groups();
                 let height = 36.;
                 let gap = 3.;
@@ -125,13 +121,13 @@ impl App {
                             );
                             ui.add_space(3.);
                         };
-                        for (section, padding) in [(&all[..5], 2.), (&all[5..8], 8.)] {
+                        for (section, padding) in [(&all[..5], 2.), (&all[5..9], 8.)] {
                             heading(ui, section[0].3, padding);
                             for group in section {
                                 self.native_nav(ui, group, height, gap);
                             }
                         }
-                        let features = &all[8..all.len() - super::SETTINGS_BOTTOM_ROWS];
+                        let features = &all[9..all.len() - super::SETTINGS_BOTTOM_ROWS];
                         heading(ui, features[0].3, 8.);
                         let mut seen = 0u32;
                         let mut feature = |app: &mut App, ui: &mut Ui, page: usize| {

@@ -23,6 +23,10 @@ impl App {
     pub(crate) fn page_music(&mut self, c: &Card, _env: &Env, commands: &mut Vec<Cmd>) {
         let track = !self.media.title.is_empty();
         let lyrics = track && self.show_lyrics && !self.music_lyrics_limited();
+        if track {
+            let width = (self.music_content_right(c)-22.).max(0.);
+            c.fill(31.,28.,width,59.,12.,theme::CARD);
+        }
         self.track_header(c, track, lyrics);
         if lyrics {
             self.lyric_column(c);
@@ -92,7 +96,7 @@ impl App {
         if self.glassy() {
             c.stroke(40., y, side, side, 10., 1.2, Color32::from_white_alpha(70));
         }
-        let (x,room,title,artist,font) = (94.,if lyrics{119.}else{self.music_content_right(c)-102.},54.,72.,13.);
+        let (x,room,title,artist,font) = (94.,if lyrics{119.}else{self.music_content_right(c)-102.},54.,72.,14.);
         for (s, baseline, sz, weight, ink) in [
             (&self.media.title, title, font, W::Bold, theme::WHITE),
             (
@@ -209,7 +213,7 @@ impl App {
             }
         }
         let hover = if seek { c.hover_t(&hit).0 } else { 0. };
-        let height = 3.5 + 1.5 * hover;
+        let height = 4.0 + 1.5 * hover;
         let top = y - height / 2.;
         if glass && has {
             paint::glass_groove(c, start, top, width, height);
@@ -259,8 +263,11 @@ impl App {
                     (width * fraction).max(height),
                     height,
                     height / 2.,
-                    theme::WHITE,
+                    if estimate.is_some(){theme::GRAY}else{crate::visual::SIGNAL},
                 );
+                if !gpu && estimate.is_none() && fraction>0.02 && fraction<0.98 {
+                    c.circle(x,y,3.3,theme::WHITE);
+                }
             }
             if !gpu && hover > 0.01 {
                 c.faded(hover).circle(x, y, 4.5, theme::WHITE);
@@ -427,7 +434,10 @@ impl App {
                     paint::chrome_since(c, start);
                 }
             }
-            let ink = if enabled { theme::WHITE } else { quiet };
+            let ink = if enabled && control==2 && !glass {
+                button.circle(x,CONTROLS,14.,crate::visual::SIGNAL);
+                Color32::from_rgb(12,22,34)
+            }else if enabled {theme::WHITE}else{quiet};
             match control {
                 1 | 3 => {
                     paint::skip(&button, x, CONTROLS, if control == 1 { -1. } else { 1. }, ink);

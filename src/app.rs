@@ -79,8 +79,8 @@ fn lyric_leading(row: &Layout) -> f32 {
 
 pub(crate) const HUD_TRACK_X: f32 = 14.0;
 pub(crate) const HUD_TRACK_W: f32 = 98.0;
-pub const BAR_W_MIN: f32 = 52.0; // 极简小条
-pub const BAR_H_MIN: f32 = 7.0;
+pub const BAR_W_MIN: f32 = 56.0; // 极简小条
+pub const BAR_H_MIN: f32 = 9.0;
 pub const FLARE: f32 = 17.6; // 顶部外翻肩宽
 pub const FLARE_H: f32 = 16.0; // 外翻收敛高度
 pub const RAD: f32 = 33.0; // 底部圆角
@@ -1742,7 +1742,7 @@ impl App {
         let pill = pill || self.floating_lens();
         let radius = if pill {
             let endcap=body.width().min(body.height())*0.5;
-            lerp(endcap,endcap.min(26.0 * 2.0 / 3.0),pc)
+            lerp(endcap,endcap.min(21.),pc)
         } else if minimal_pill { BAR_H_MIN / 2.0 } else { lerp(12.5, RAD * k.min(1.0) * 2.0 / 3.0, pc) };
         let flare_h = lerp(8.0, FLARE_H, pc);
         let thick = glass::thickness(PH);
@@ -1825,7 +1825,7 @@ impl App {
         if strip_settled {
             // The slim handle needs a visible edge even over a matching desktop color.
             let light = env.backdrop.map_or(self.liquid_light, |rgb| glass::rel_luminance(rgb) > 0.20);
-            let rim = if light { Color32::from_gray(41) } else { Color32::from_rgb(170,191,222) };
+            let rim = if light { Color32::from_gray(41) } else { Color32::from_rgb(141,175,206) };
             let cap = panel.width().min(panel.height()) / 2.;
             if env.fullscreen_hidden {
                 painter.rect_filled(panel, cap, if light { Color32::from_gray(223) } else { Color32::from_gray(65) });
@@ -1835,6 +1835,9 @@ impl App {
                 strip_repaint=crate::dabai_face::strip_eyes(&painter,panel,env.cursor.or_else(||ctx.pointer_hover_pos()),side,self.t,
                     bar::animations_enabled() && ctx.style().animation_time>0.,Color32::WHITE);
             }
+        }
+        if !quiet && pill && self.effective_skin()==model::Skin::Classic && body.height().min(body.width())>12. {
+            crate::visual::edge(&painter,body,radius,self.settings.settings_theme.dark(self.dabai.colors.dark),0.48);
         }
         self.seams(&painter, body, flare, flare_h, radius);
         let center_guide=self.paint_center_rim(&painter, body, panel, flare, flare_h, radius, env.screen);

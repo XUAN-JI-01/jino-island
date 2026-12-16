@@ -95,8 +95,9 @@ pub(crate) const SETTINGS_TAB_HOME: usize = 21;
 pub(crate) const SETTINGS_TAB_PRIVACY: usize = 22;
 pub(crate) const SETTINGS_TAB_MARKET: usize = 23;
 pub(crate) const SETTINGS_TAB_CLIPBOARD: usize = 24;
+pub(crate) const SETTINGS_TAB_DOCK: usize = 25;
 /// Each sidebar entry owns an inclusive range of stable route IDs.
-fn settings_groups()->[(&'static str,usize,usize,&'static str);22] {
+fn settings_groups()->[(&'static str,usize,usize,&'static str);23] {
     [
         (crate::tr!("通用", "General"),0,0,crate::tr!("外观与行为", "Appearance & behavior")),
         (crate::tr!("外观", "Appearance"),SETTINGS_TAB_APPEARANCE,SETTINGS_TAB_APPEARANCE,""),
@@ -104,6 +105,7 @@ fn settings_groups()->[(&'static str,usize,usize,&'static str);22] {
         (crate::tr!("隐私指示", "Privacy indicators"),SETTINGS_TAB_PRIVACY,SETTINGS_TAB_PRIVACY,""),
         (crate::tr!("页面管理", "Pages"),SETTINGS_TAB_PAGES,SETTINGS_TAB_PAGES,""),
         (crate::tr!("主页", "Home"),SETTINGS_TAB_HOME,SETTINGS_TAB_HOME,crate::tr!("工作台", "Workspace")),
+        (crate::tr!("悬浮任务栏","Floating dock"),SETTINGS_TAB_DOCK,SETTINGS_TAB_DOCK,""),
         ("AI Agent",19,19,""),
         (crate::tr!("消息提醒", "Notifications"),6,7,""),
         (crate::tr!("音乐", "Music"),1,1,crate::tr!("工具", "Tools")),

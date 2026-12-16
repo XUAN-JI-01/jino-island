@@ -9,6 +9,7 @@ mod toast_signals;
 mod toasts;
 #[path = "system/windows.rs"]
 mod window_state;
+pub(crate) mod task_windows;
 pub(crate) use avoid::{avoidance_executable, avoidance_windows, is_browser_process};
 pub(crate) use window_state::{foreground_app_identity, visible_desktop_window};
 pub use {

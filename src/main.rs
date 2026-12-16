@@ -646,6 +646,10 @@ impl eframe::App for Shell {
             }
         }
         for command in out.cmds {self.run_command(ctx,command,env.screen_locked);}
+        #[cfg(windows)]
+        if let Some(cmd) = self.app.taskbar_ui(ctx, &env, self.fullscreen) {
+            self.run_command(ctx,cmd,env.screen_locked);
+        }
         self.clock.recycle(&mut env);
 
         #[cfg(windows)] let autostart = self.autostart;

@@ -11,6 +11,7 @@ pub(super) fn symbol_font(ui: &egui::Ui, glyph: char, size: f32) -> Option<FontI
 
 pub(super) fn glyph_for_tab(tab: usize) -> char {
     match tab {
+        super::SETTINGS_TAB_DOCK => '\u{e7f4}',
         1 => '\u{e90b}',         // MusicInfo
         2 => '\u{f272}',         // Bullseye
         3 => '\u{eb42}',         // Drop
@@ -76,6 +77,7 @@ impl Navigation {
 fn keywords(tab: usize) -> &'static str {
     match tab {
         0 => "通用 general 语言 language 开机启动 autostart 深色 浅色 颜色模式 theme 模式",
+        super::SETTINGS_TAB_DOCK => "悬浮任务栏 应用程序 坞 快捷 启动 窗口 固定 图标 dock launcher taskbar",
         1 => "音乐 music 播放器 歌词 lyrics 网易云 media player",
         2 => "专注 focus 番茄 休息 pomodoro timer",
         3 => "健康 health 喝水 久坐 午休 提醒 hydration water sedentary",
@@ -109,7 +111,7 @@ fn result_title(tab: usize) -> &'static str {
     }
 }
 
-const SEARCH_TABS: [usize; 23] = [0, 13, 14, super::SETTINGS_TAB_PRIVACY, 10, super::SETTINGS_TAB_HOME, 19, 6, 7, 1, 2, 3, 4, 5, super::SETTINGS_TAB_CLIPBOARD, 8, 11, 20, 12, 15, 16, super::SETTINGS_TAB_MARKET, 9];
+const SEARCH_TABS: [usize; 24] = [0, 13, 14, super::SETTINGS_TAB_PRIVACY, 10, super::SETTINGS_TAB_HOME, super::SETTINGS_TAB_DOCK, 19, 6, 7, 1, 2, 3, 4, 5, super::SETTINGS_TAB_CLIPBOARD, 8, 11, 20, 12, 15, 16, super::SETTINGS_TAB_MARKET, 9];
 
 fn matches(query: &str, visible: impl Fn(usize) -> bool) -> Vec<usize> {
     let query = query.trim().to_lowercase();
@@ -151,7 +153,7 @@ pub(super) fn toolbar(app: &mut App, ui: &mut egui::Ui, opening: bool) -> bool {
             let width = ui.available_width().min(360.0);
             let fill = ui.visuals().extreme_bg_color;
             let border = ui.visuals().widgets.inactive.bg_stroke;
-            let frame = egui::Frame::new().fill(fill).stroke(border).corner_radius(4).inner_margin(egui::Margin::symmetric(8, 0));
+            let frame = egui::Frame::new().fill(fill).stroke(border).corner_radius(9).inner_margin(egui::Margin::symmetric(8, 0));
             let area = frame.show(ui, |ui| {
                 ui.allocate_ui_with_layout(egui::vec2((width - 18.0).max(90.0), 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;

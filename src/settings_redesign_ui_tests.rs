@@ -58,6 +58,17 @@ fn fluent_settings_keyboard_navigation_and_rendered_themes() {
         assert!(visible(&out, crate::tr!("查找设置", "Find a setting")));
         #[cfg(windows)]
         assert!(visible(&out, "\u{e721}"), "The search field should use the installed Segoe symbol");
+        if mode!="contrast" {
+            for (tab,name) in [(crate::extras::SETTINGS_TAB_DOCK,"dock"),(0,"general")]{
+                h.app.settings_tab=tab;
+                for _ in 0..4 {draw(&mut h,vec![],none,None);}
+                let frame=draw(&mut h,vec![],none,Some(&format!("jino-{name}-{mode}.png")));
+                assert!(visible(&frame,crate::extras::settings_tab_group_for_tests(tab)));
+                if tab==crate::extras::SETTINGS_TAB_DOCK {assert!(visible(&frame,crate::tr!("显示悬浮任务栏","Show floating dock")));}
+            }
+            h.app.settings_tab=2;
+            draw(&mut h,vec![],none,None);
+        }
         let ctrl = egui::Modifiers::CTRL;
         draw(&mut h, vec![key(egui::Key::F, ctrl)], ctrl, None);
         let results = draw(&mut h, vec![egui::Event::Text("即梦".into())], none, (mode=="dark").then_some("v30-settings-search.png"));
@@ -449,7 +460,7 @@ fn settings_every_tab_renders_with_modules_on_and_off(){
         let mut h=H::new();h.app.open_settings();h.ctx.set_embed_viewports(true);
         if !on {for page in 0..9 {if page!=crate::app::MUSIC_PAGE {h.app.settings.visible_pages[page]=false;}}}
         if on {h.app.set_page_visible(crate::app::PERFORMANCE_PAGE,true);}
-        for tab in (0..=16).chain([19, 20, crate::extras::SETTINGS_TAB_HOME, crate::extras::SETTINGS_TAB_PRIVACY, crate::extras::SETTINGS_TAB_MARKET]) {
+        for tab in (0..=16).chain([19, 20, crate::extras::SETTINGS_TAB_HOME, crate::extras::SETTINGS_TAB_PRIVACY, crate::extras::SETTINGS_TAB_MARKET, crate::extras::SETTINGS_TAB_DOCK,crate::extras::SETTINGS_TAB_CLIPBOARD]) {
             h.app.settings_tab=tab;
             for _ in 0..2 {let _=h.ctx.run(egui::RawInput::default(),|ctx|h.app.settings_ui(ctx,false));}
             assert_eq!(h.app.settings_tab,if tab==7 {6}else{tab},"旧邮箱入口应合并到通知来源，其他分页应保持不变 {tab}");

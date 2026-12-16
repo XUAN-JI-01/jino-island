@@ -13,6 +13,7 @@ pub(crate) use indicators::{IndicatorColors, IndicatorKind};
 #[derive(Clone,Debug,PartialEq,Serialize,Deserialize)]
 #[serde(default)]
 pub(crate) struct Preferences {
+    pub taskbar:crate::taskbar::Preferences,
     pub scenes:crate::payroll::SceneSettings,
     pub payroll:crate::payroll::Preferences,
     pub home_widgets: Vec<usize>,
@@ -39,7 +40,7 @@ pub(crate) struct Preferences {
     pub popup_wait:bool, pub popup_done:bool,pub reply_popup:bool, pub agent_sound:bool, pub island_approval:bool,
 }
 impl Default for Preferences {
-    fn default()->Self {Self{atmosphere:Default::default(),scenes:Default::default(),home_tile_sizes:Default::default(),home_tile_positions:Default::default(),home_widgets:vec![8,4,1,0],home_apps:crate::island_home::defaults(),home_enabled:true,controls_enabled:true,payroll:Default::default(),check_releases:false,message_sources:Vec::new(),inbox_qq:None,inbox_mail:true,workbuddy:true,kimi:true,doubao:true,jimeng_enabled:false,jimeng_hidden:false,jimeng_cli:String::new(),agent:true,claude:true,codex:true,quota:true,status_first:true,
+    fn default()->Self {Self{taskbar:Default::default(),atmosphere:Default::default(),scenes:Default::default(),home_tile_sizes:Default::default(),home_tile_positions:Default::default(),home_widgets:vec![8,4,1,0],home_apps:crate::island_home::defaults(),home_enabled:true,controls_enabled:true,payroll:Default::default(),check_releases:false,message_sources:Vec::new(),inbox_qq:None,inbox_mail:true,workbuddy:true,kimi:true,doubao:true,jimeng_enabled:false,jimeng_hidden:false,jimeng_cli:String::new(),agent:true,claude:true,codex:true,quota:true,status_first:true,
         wireless_aliases:Default::default(),brightness_target:None,auto_edge:false,edge_delay:30,dwell:0.35,click_only:false,idle_fold:Default::default(),
         keep_agent:true,keep_music:true,keep_timer:true,privacy_lights:true,toolbar:Vec::new(),camera_light:true,mic_light:true,location_light:true,unread_light:true,indicator_colors:IndicatorColors::default(),hidden_agent_quotas:Vec::new(),
         jimeng_pinned:false,local_activity:true,show_session_title:false,first_seen_sort:false,group_sessions:0,
@@ -59,6 +60,7 @@ impl Preferences {
 }
 #[derive(Default)]
 pub(crate) struct Runtime {
+    pub taskbar:crate::taskbar::Runtime,
     pub idle_fold:crate::idle_resident::State,
     director: director::Director,
     pub feedback: crate::app::feedback::Feedback,

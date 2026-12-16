@@ -93,11 +93,18 @@ impl App {
             self.pet.draw_listening(&lyric,face_rect,self.t);
         }
         let end=center+b;
+        // Reflect the current track inside its own slot. Never paint across
+        // the eyes or adjacent residents when the user changes the order.
+        if width>leading+LYRIC_TRAILING+48. && !self.new_year(){
+            let start=left+leading;
+            let room=width-leading;
+            lyric.fill(start,3.5,room,BAR_H-7.,(BAR_H-7.)*0.5,paint::alpha(crate::visual::SIGNAL,0.095));
+        }
         if width>leading+LYRIC_TRAILING{
-            self.resident_lyric_line(lyric.ui.ctx()).paint(&lyric,left+leading,end-LYRIC_TRAILING,BAR_H,
+            self.resident_lyric_line(lyric.ui.ctx()).paint(&lyric,left+leading+4.,end-LYRIC_TRAILING-4.,BAR_H,
                 bar::animations_enabled()&&lyric.ui.style().animation_time>0.);
         }
-        paint::playback_bars(&lyric,end-10.5,y,self.t,self.media.playing,theme::WHITE);
+        paint::playback_bars(&lyric,end-12.5,y,self.t,self.media.playing,if self.new_year(){theme::WHITE}else{crate::visual::SIGNAL});
         if !self.open && opacity>0.85 {
             let hit=lyric.hit(left,0.,width,BAR_H,"resident-music-open")
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -112,7 +119,7 @@ impl App {
         let from=center+row.x[bar::MUSIC].unwrap_or_default()+row.widths[bar::MUSIC]/2.-7.;
         let x=lerp(from,367.-self.header_music_shift(),m);
         let y=lerp(15.,18.,m);
-        if lyrics<0.997 {paint::playback_bars(&c.faded(1.-lyrics),x,y,self.t,self.media.playing,theme::WHITE);}
+        if lyrics<0.997 {paint::playback_bars(&c.faded(1.-lyrics),x,y,self.t,self.media.playing,if self.new_year(){theme::WHITE}else{crate::visual::SIGNAL});}
         if self.open&&reveal>0.6 || !self.open && p<0.05 && lyrics<0.003 {
             let action=c.hit(x-13.,y-14.,26.,28.,if self.open {"header-music"} else {"resident-music-open"})
                 .on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(crate::tr!("返回音乐播放页","Back to Music"));

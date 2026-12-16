@@ -28,6 +28,8 @@ mod local_sessions;
 #[cfg(windows)]
 mod windows_metadata;
 mod desk_icons;
+mod visual;
+mod taskbar;
 mod desk_ui;
 mod message_source;
 pub(crate) mod dabai;
