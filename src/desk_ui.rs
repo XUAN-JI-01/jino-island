@@ -14,13 +14,31 @@ const TABS:[&str;12]=["music-2","timer","heart-pulse","folder-input","list-check
 pub(crate) fn icon(c:&Card,key:&str,x:f32,y:f32,size:f32,color:Color32){
     let (name,bytes)=crate::desk_icons::svg(key);
     let r=c.rect(x,y,size,size);
-    // Rasterize once at a stable supersampled size. Pointer movement only changes the quad.
-    let px=((r.width()*c.ui.ctx().pixels_per_point()).ceil() as u32).clamp(32,128).next_power_of_two()*2;
-    let img=egui::Image::from_bytes(format!("bytes://desk/{name}-{px}.svg"),bytes);
-    let raster=egui::Vec2::splat(px as f32/c.ui.ctx().pixels_per_point());
-    if let Ok(egui::load::TexturePoll::Ready{texture})=img.fit_to_exact_size(raster).load_for_size(c.ui.ctx(),raster){
-        crate::skin_paint::mark_monochrome(texture.id);
-        c.painter.image(texture.id,r,egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1.,1.)),color);
+    // A single alpha-bound calculation per SVG. Never substitute a blank frame
+    // when a focus or scale transition crosses a raster threshold.
+    let ctx=c.ui.ctx();
+    let id=egui::Id::new(("aligned-svg",name));
+    let cached=ctx.data(|data|data.get_temp::<(egui::TextureHandle,egui::Rect)>(id));
+    let loaded=cached.or_else(||{
+        let image=egui_extras::image::load_svg_bytes_with_size(bytes,Some(egui::load::SizeHint::Width(128))).ok()?;
+        let [w,h]=image.size;
+        let mut lo=egui::vec2(w as f32,h as f32);let mut hi=egui::Vec2::ZERO;
+        for (i,_) in image.pixels.iter().enumerate().filter(|(_,p)|p.a()>=32){
+            let v=egui::vec2((i%w) as f32,(i/w) as f32);
+            lo=lo.min(v);hi=hi.max(v+egui::Vec2::splat(1.));
+        }
+        if hi.x<=lo.x || hi.y<=lo.y{return None;}
+        let dims=egui::vec2(w as f32,h as f32);
+        let uv=egui::Rect::from_min_max(((lo-egui::Vec2::splat(1.)).max(egui::Vec2::ZERO)/dims).to_pos2(),((hi+egui::Vec2::splat(1.)).min(dims)/dims).to_pos2());
+        let tex=ctx.load_texture(format!("desk-mask/{name}"),image,egui::TextureOptions::LINEAR);
+        ctx.data_mut(|d|d.insert_temp(id,(tex.clone(),uv)));
+        Some((tex,uv))
+    });
+    if let Some((tex,uv))=loaded{
+        let factor=0.86*r.width().min(r.height())/uv.width().max(uv.height());
+        let image=egui::Rect::from_center_size(r.center(),uv.size()*factor);
+        crate::skin_paint::mark_monochrome(tex.id());
+        c.painter.image(tex.id(),image,uv,color);
     }
 }
 pub(crate) fn icon_button(c:&Card,key:&str,label:&str,id:impl std::hash::Hash,x:f32,active:bool)->bool{

@@ -150,6 +150,7 @@ impl Surface {
 #[derive(Clone)]
 pub(super) enum Entry {
     Command(PathBuf,Choice),
+    Recent(PathBuf,PathBuf),
     Button(String, Option<PathBuf>),
     Window(Window),
 }
@@ -172,6 +173,7 @@ impl Entry {
     fn label(&self) -> String {
         match self {
             Self::Command(_,c)=>c.text().into(),
+            Self::Recent(_,p)=>p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned(),
             Self::Button(n, _) => n
                 .lines()
                 .next()
@@ -191,6 +193,7 @@ impl Entry {
     fn icon(&self) -> Option<&Path> {
         match self {
             Self::Command(p,_)=>Some(p),
+            Self::Recent(_,p)=>Some(p),
             Self::Button(_, p) => p.as_deref(),
             Self::Window(w) => Some(&w.path),
         }
@@ -257,6 +260,7 @@ pub(super) fn entries() -> Vec<Entry> {
 pub(super) struct Panel {
     pub(super) open: bool,
     pub(super) menu:Option<(String,i32)>,
+    bottom:bool,
     rows: Option<Vec<Entry>>,
     away: Option<Instant>,
     page: usize,
@@ -286,6 +290,13 @@ impl Panel {
         actions.push(Choice::Properties);
         if !row.windows.is_empty(){actions.push(Choice::Close);}
         self.rows=Some(actions.into_iter().map(|c|Entry::Command(row.app.target.clone(),c)).collect());
+    }
+    pub(super) fn add_recent(&mut self,target:&Path,docs:Vec<PathBuf>){
+        if self.menu.is_none(){return;}
+        let Some(entries)=self.rows.as_mut() else{return;};
+        if !matches!(entries.first(),Some(Entry::Command(path,Choice::Jump)) if path==target){return;}
+        entries.retain(|e|!matches!(e,Entry::Recent(..)));
+        entries.extend(docs.into_iter().take(4).map(|p|Entry::Recent(target.to_owned(),p)));
     }
     pub(super) fn begin(&mut self) {
         *self = Self {
@@ -317,7 +328,15 @@ impl Panel {
         look: Look,
         gpu: Gpu<'_>,
     ) -> Option<Entry> {
-        let [x, y, w, h] = position(self.menu.as_ref().map_or(anchor,|v|v.1), dy, dh, bottom, scale, work);
+        let [x, mut y, w, mut h] = position(self.menu.as_ref().map_or(anchor,|v|v.1), dy, dh, bottom, scale, work);
+        self.bottom=bottom;
+        if self.menu.is_some(){
+            let gap=(8.*scale) as i32;
+            let room=if bottom{dy-work.top}else{work.bottom-dy-dh};
+            let count=self.rows.as_ref().map_or(0,|rows|rows.len());
+            h=(((46.+count as f32*32.)*scale).round() as i32).min((room-2*gap).max(1));
+            y=if bottom{dy-h-gap}else{dy+dh+gap};
+        }
         let margin = (12. * scale) as i32;
         let inside = native::cursor().is_some_and(|(px, py)| {
             (x - margin..x + w + margin).contains(&px)
@@ -409,13 +428,21 @@ impl Panel {
             let top=b.center_top()+vec2(0.,18.);
             ui.painter().galley(top-g.mesh_bounds.center().to_vec2(),g,ink);
             let rows=self.rows.as_ref()?;
-            let pitch=((b.height()-42.)/rows.len().max(1) as f32).min(35.);
+            let pitch=((b.height()-42.)/rows.len().max(1) as f32).clamp(1.,32.);
+            // Add asynchronous destinations on the side away from the dock.
+            // This keeps every command under the same pointer during discovery.
+            let recent=rows.iter().filter(|e|matches!(e,Entry::Recent(..))).count();
             for (i,row) in rows.iter().enumerate(){
-                let center=b.center_top()+vec2(0.,34.+(i as f32+0.5)*pitch);
+                let k=if self.bottom{(i+recent)%rows.len()}else{i};
+                let center=b.center_top()+vec2(0.,36.+(k as f32+0.5)*pitch);
                 let r=Rect::from_center_size(center,vec2(b.width()-18.,pitch));
                 let hit=ui.interact(r,ui.id().with(("dock-command",i)),egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                 if hit.hovered(){ui.painter().rect_filled(r,8.,crate::paint::alpha(accent,0.21));}
-                view::ink_text(ui,center,&row.label(),12.,ink,W::Semibold);
+                let color=if matches!(row,Entry::Recent(..)){accent}else{ink};
+                let mut job=crate::paint::island_text(&row.label(),12.,color,W::Semibold);
+                job.wrap=egui::text::TextWrapping::truncate_at_width((r.width()-20.).max(1.));
+                let g=ui.painter().layout_job(job);
+                ui.painter().galley(center-g.mesh_bounds.center().to_vec2(),g,color);
                 if hit.clicked(){return Some(row.clone());}
             }
             return None;

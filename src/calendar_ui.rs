@@ -13,6 +13,7 @@ mod agenda;
 mod day;
 mod entries;
 mod grid;
+pub(crate) use grid::{date_cell,week_count};
 mod navigation;
 use entries::{
     calendar_now, calendar_today, entry_key, event_day, event_days, event_status, event_time,

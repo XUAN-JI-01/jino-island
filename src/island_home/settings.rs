@@ -21,7 +21,7 @@ impl App {
         };
         let (width, height) = (419., 152.);
         let avail = ui.available_width();
-        let scale = ((avail - 18.) / width).clamp(0.80, 1.20);
+        let scale = ((avail - 18.) / width).clamp(0.25, 1.0);
         egui::ScrollArea::horizontal()
             .id_salt("home-preview")
             .auto_shrink([false, true])

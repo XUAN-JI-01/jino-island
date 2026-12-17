@@ -16,57 +16,44 @@ fn gauge(c: &Card, x: f32, y: f32, r: f32, t: f32, ink: Color32) {
     c.capacity_ring(x,y,r,3.,t,ink);
 }
 fn calendar(c: &Card, d: NaiveDate) {
-    let first = d.with_day(1).unwrap();
-    let next = first
-        .checked_add_months(chrono::Months::new(1))
-        .unwrap_or(first);
-    let month_days = (next - first).num_days() as u32;
-    let wd=d.weekday().num_days_from_monday() as usize;
-    let accent=crate::calendar_ui::CALENDAR_ACCENT;
-    c.centered_text(258.,54.,&d.day().to_string(),24.,W::Bold,theme::WHITE,H::Center);
-    c.centered_text(258.,77.,["周一","周二","周三","周四","周五","周六","周日"][wd],10.5,W::Semibold,accent,H::Center);
-    c.centered_text(258.,94.,&format!("{}月",d.month()),10.,W::Regular,theme::GRAY,H::Center);
-    for (k, name) in ["一", "二", "三", "四", "五", "六", "日"]
-        .iter()
-        .enumerate()
-    {
-        c.centered_text(
-            302. + 14.5 * k as f32,
-            45.,
-            name,
-            7.5,
-            W::Regular,
-            theme::GRAY,
-            H::Center,
-        );
+    let grid=crate::calendar::month_grid(d);
+    let weeks=crate::calendar_ui::week_count(d);
+    let english=crate::locale::is_english();
+    let weekday=if english{["Mon","Tue","Wed","Thu","Fri","Sat","Sun"]}else{["周一","周二","周三","周四","周五","周六","周日"]};
+    c.centered_text(255.,57.,&d.day().to_string(),24.,W::Bold,theme::WHITE,H::Center);
+    c.centered_text(255.,78.,weekday[d.weekday().num_days_from_monday() as usize],10.5,W::Semibold,crate::calendar_ui::CALENDAR_ACCENT,H::Center);
+    c.centered_text(255.,94.,&d.format(if english{"%b"}else{"%-m月"}).to_string(),10.,W::Regular,theme::GRAY,H::Center);
+    let titles=if english{["M","T","W","T","F","S","S"]}else{["一","二","三","四","五","六","日"]};
+    let at=|col:usize|291.+16.35*col as f32;
+    for (i,t) in titles.iter().enumerate(){c.centered_text(at(i),44.,t,7.8,W::Regular,theme::GRAY,H::Center);}
+    let step=56./weeks as f32;
+    for (i,day) in grid.iter().enumerate().take(weeks*7) {
+        let y=50.+step*((i/7) as f32+0.5);
+        crate::calendar_ui::date_cell(c,at(i%7),y,(step*0.47).min(5.5),7.8,day.day(),*day==d,*day==d,day.month()==d.month(),false);
     }
-    let offset = first.weekday().num_days_from_monday();
-    let rows = (month_days + offset).div_ceil(7);
-    let step = 53. / (rows - 1) as f32;
-    for day in 1..=month_days {
-        let i = day + offset - 1;
-        let (x, y) = (
-            302. + 14.5 * (i % 7) as f32,
-            56. + (step * 0.86) * (i / 7) as f32,
-        );
-        if day == d.day() {
-            c.circle(x,y,(step*0.43).min(5.5),accent);
+}
+fn ram_panel(c:&Card,b:egui::Rect,m:&crate::performance::Reading,enabled:bool){
+    let compact=b.width()<150.;
+    let value=m.ram().filter(|_|enabled);
+    let x=b.left()+if compact{8.}else{11.};
+    let w=b.width()-2.*(x-b.left());
+    let y=b.top()+b.height()*0.31;
+    let title=if compact{crate::tr!("内存","RAM")}else{crate::tr!("内存占用","Memory")};
+    let pct=value.map_or_else(||if enabled{crate::tr!("采样中","…").into()}else{crate::tr!("已关闭","Off").into()},|v|format!("{v:.0}%"));
+    c.centered_text(x,y,title,10.,W::Semibold,theme::WHITE,H::Left);
+    c.centered_text(x+w,y,&pct,11.,W::Bold,AQUA,H::Right);
+    let bar=b.bottom()-if compact{8.}else{12.};
+    c.fill(x,bar,w,4.,2.,crate::paint::alpha(AQUA,0.18));
+    if let Some((_,total))=m.memory.filter(|(_,total)|*total>0 && enabled){
+        let mut left=x;
+        for (_,bytes,tint) in crate::performance_ui::memory_parts(m).0{
+            let len=(w*bytes as f32/total as f32).min((x+w-left).max(0.));
+            if len>1.{c.fill(left,bar,len-0.5,4.,2.,tint);}
+            left+=len;
         }
-        c.centered_text(
-            x,
-            y,
-            &day.to_string(),
-            7.9,
-            if day == d.day() { W::Bold } else { W::Regular },
-            if day == d.day() {
-                theme::WHITE
-            } else if day < d.day() {
-                theme::GRAY
-            } else {
-                theme::WHITE
-            },
-            H::Center,
-        );
+        let room=if compact{w}else{w-96.};
+        let data=crate::performance_ui::capacity(m.memory);
+        c.centered_text(b.center().x,if compact{b.center().y+4.}else{y},&c.fit(&data,9.,W::Semibold,room),9.,W::Semibold,theme::GRAY,H::Center);
     }
 }
 impl State {
@@ -246,41 +233,7 @@ impl App {
             }
             6 => {
                 let m = &self.performance;
-                let (title, value, color) = if let Some(n) = env.battery {
-                    (
-                        if env.charging {
-                            "正在充电"
-                        } else {
-                            "电池电量"
-                        },
-                        Some(n as f32),
-                        if n < 20 && !env.charging { CORAL } else { LEAF },
-                    )
-                } else {
-                    ("内存占用", m.latest.ram().filter(|_| perf), AQUA)
-                };
-                label(c, 28., head, title, 10., theme::WHITE);
-                c.centered_text(
-                    208.,
-                    head,
-                    &value.map_or_else(|| if perf {crate::tr!("采样中","Loading")}else{crate::tr!("已关闭","Off")}.to_owned(), |n| format!("{n:.0}%")),
-                    11.,
-                    W::Bold,
-                    color,
-                    H::Right,
-                );
-                c.fill(28., 155., 180., 5., 2.5, crate::paint::alpha(color, 0.18));
-                if let Some((_,total))=m.latest.memory.filter(|(_,total)|*total>0 && perf && env.battery.is_none()){
-                    let mut x=28.;
-                    for (_,bytes,tint) in crate::performance_ui::memory_parts(&m.latest).0 {
-                        let w=180.*bytes as f32/total as f32;
-                        if w>=1. {c.fill(x,155.,(w-0.6).max(0.5),5.,2.,tint);}
-                        x+=w;
-                    }
-                    c.centered_text(120.,head,&crate::performance_ui::capacity(m.latest.memory),9.,W::Semibold,theme::GRAY,H::Center);
-                } else if let Some(n) = value.filter(|n| *n > 0.) {
-                    c.fill(28., 155., (n * 1.8).clamp(2., 180.), 5., 2.5, color);
-                }
+                ram_panel(c,b,&m.latest,perf);
             }
             7 => {
                 if let Ok(date) = NaiveDate::parse_from_str(&env.today, "%Y-%m-%d") {
@@ -326,13 +279,27 @@ impl App {
                 );
             }
             9 => {
-                let device=self.wireless_devices.iter().filter(|d|d.connected && self.module_on(BLUETOOTH_PAGE) && !d.stale_at(std::time::Instant::now())).min_by_key(|d|d.battery.unwrap_or(255));
-                let name=device.map(|d|self.settings.dabai.wireless_name(&d.id,&d.name)).unwrap_or(crate::tr!("设备","Device"));
-                let value=device.and_then(|d|d.battery);
-                let tint=value.map_or(theme::GRAY, |n|if n<=20{CORAL}else{LEAF});
-                let x=b.center().x;
-                c.centered_text(x,head,&c.fit(name,9.,W::Semibold,b.width()-6.),9.,W::Semibold,theme::GRAY,H::Center);
-                c.centered_text(x,detail,&value.map_or_else(||"—".into(),|n|format!("{n}%")),12.,W::Bold,tint,H::Center);
+                let mut devices:Vec<_>=self.wireless_devices.iter().filter(|d|d.connected && self.module_on(BLUETOOTH_PAGE) && !d.stale_at(std::time::Instant::now()) && d.battery.is_some()).collect();
+                devices.sort_by_key(|d|d.battery);
+                if devices.len()>=2 {
+                    for (j,d) in devices.iter().take(2).enumerate(){
+                        let name=self.settings.dabai.wireless_name(&d.id,&d.name);
+                        let y=b.center().y+(j as f32-0.5)*17.;
+                        let n=d.battery.unwrap_or(0);
+                        let text=format!("{n}%");
+                        let w=b.width()-9.-c.text_w(&text,9.,W::Semibold);
+                        c.centered_text(b.left()+3.,y,&c.fit(name,8.,W::Regular,w),8.,W::Regular,theme::GRAY,H::Left);
+                        c.centered_text(b.right()-3.,y,&text,9.,W::Semibold,if n<=20{CORAL}else{LEAF},H::Right);
+                    }
+                }else{
+                    let device=devices.first();
+                    let name=device.map(|d|self.settings.dabai.wireless_name(&d.id,&d.name)).unwrap_or(crate::tr!("设备","Device"));
+                    let value=device.and_then(|d|d.battery);
+                    let tint=value.map_or(theme::GRAY, |n|if n<=20{CORAL}else{LEAF});
+                    let x=b.center().x;
+                    c.centered_text(x,head,&c.fit(name,9.,W::Semibold,b.width()-6.),9.,W::Semibold,theme::GRAY,H::Center);
+                    c.centered_text(x,detail,&value.map_or_else(||"—".into(),|n|format!("{n}%")),12.,W::Bold,tint,H::Center);
+                }
             }
             10 => {
                 let mid=b.center();
@@ -366,17 +333,18 @@ impl App {
                     icon(c,"gauge",b.left()+9.,b.center().y-7.,14.,AQUA);
                     label(c,b.left()+28.,b.center().y,crate::tr!("等待接入","Not linked"),10.,theme::GRAY);
                 }else{
-                    let n=readings.len().min(if i==15{3}else{2});
+                    let n=readings.len().min(if i==15{4}else{2});
                     let w=(b.width()-8.)/n as f32;
                     for (j,(name,amount,hint)) in readings.iter().take(n).enumerate(){
                         let x=b.left()+4.+w*(j as f32+0.5);
-                        c.centered_text(x,b.center().y-10.,&c.fit(name,9.,W::Regular,w-4.),9.,W::Regular,[AQUA,GOLD,theme::CYAN][j],H::Center);
+                        c.centered_text(x,b.center().y-10.,&c.fit(name,9.,W::Regular,w-4.),9.,W::Regular,[AQUA,GOLD,theme::CYAN,LEAF][j],H::Center);
                         let size=(15.*(w-4.)/c.text_w(amount,15.,W::Bold).max(1.)).clamp(9.,15.);
                         c.centered_text(x,b.center().y+8.,&c.fit(amount,size,W::Bold,w-4.),size,W::Bold,*hint,H::Center);
                     }
                 }
             }
-            20|21=>{
+            21=>ram_panel(c,b,&self.performance.latest,perf),
+            20=>{
                 let gpu=i==20;
                 let latest=&self.performance.latest;
                 let percent=if gpu{latest.gpu}else{latest.ram()};

@@ -133,6 +133,7 @@ fn button<'u>(c: &Card<'u>, b: Bounds, id: impl Hash, fill: Fill) -> (Response, 
             inner.fill(b.x, b.y, b.w, b.h, b.h / 2., mix(normal, lit, hover))
         }
     }
+    crate::visual::control_light(&inner,inner.rect(b.x,b.y,b.w,b.h),b.h*0.5);
     (response, inner)
 }
 pub fn capsule<'u>(

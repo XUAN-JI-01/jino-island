@@ -105,8 +105,9 @@ impl State {
                     );
                 }
             }
-            let (x,w)=(44.,55.);
-            c.fill(x, y - 5., w, 10., 5., crate::paint::alpha(theme::WHITE,0.12));
+            let (x,w)=(43.,58.);
+            let rail=c.clipped(x,y-7.,w,14.);
+            rail.fill(x,y-7.,w,14.,7.,crate::paint::alpha(theme::WHITE,0.082));
             let Some(v) = level else {
                 if c.hit(42., y - 9., 59., 18., ("home-unavailable", i))
                     .on_hover_text(format!("{} · 暂不可用", title))
@@ -138,22 +139,16 @@ impl State {
                 (((c.to_local(p).x - x) / w * 100.).round() as u8).clamp(minimum, 100)
             });
             let filled = w * shown as f32 / 100.;
-            if filled > 0. {
-                c.fill(
-                    x,
-                    y - 5.,
-                    filled.max(2.),
-                    10.,
-                    5.,
-                    if i == 0 && muted && point.is_none() {
-                        theme::GRAY
-                    } else {
-                    crate::paint::alpha(ink,0.76)
-                },
-                );
+            if filled>0.{
+                let tint=if i==0 && muted && point.is_none(){theme::GRAY}else{ink};
+                rail.clipped(x,y-7.,filled,14.).fill(x,y-7.,w,14.,7.,crate::paint::alpha(tint,0.81));
             }
+            let readout=format!("{shown}%");
+            let label=|face:&Card,color|face.centered_text(x+w*0.5,y,&readout,8.6,W::Bold,color,H::Center);
+            if filled>0. {label(&rail.clipped(x,y-7.,filled,14.),Color32::from_rgb(12,26,36));}
+            if filled<w {label(&rail.clipped(x+filled,y-7.,w-filled,14.),theme::WHITE);}
             if r.hovered() || point.is_some() {
-                c.circle(x + filled, y, 3.6, theme::WHITE);
+                rail.stroke(x+0.5,y-6.5,w-1.,13.,6.5,0.8,crate::paint::alpha(theme::WHITE,0.39));
             }
             if c.live && (r.drag_stopped() || r.clicked()) && point.is_some() {
                 if i == 0 {
@@ -162,6 +157,7 @@ impl State {
                     self.set_brightness(ctx, target, shown);
                 }
             }
+            crate::visual::control_light(c,c.rect(x,y-7.,w,14.),7.);
             r.on_hover_text(format!("{title}  {shown}%"));
         }
     }

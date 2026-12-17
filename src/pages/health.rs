@@ -247,7 +247,7 @@ impl App {
             theme::BLUE_DEEP,
             Color32::from_rgb(22, 92, 165),
         );
-        let icon=face.paired_label([74.,110.5],62.,10.,crate::tr!("喝一口","Drink"),size::BODY,Color32::from_rgb(220,236,255));
+        let icon=face.paired_label([74.,110.5],62.,12.*0.68,crate::tr!("喝一口","Drink"),size::BODY,Color32::from_rgb(220,236,255));
         paint::droplet(&face, icon, 110.5, 12., Color32::from_rgb(120, 200, 255));
         if drink.clicked() {
             self.drink_water();

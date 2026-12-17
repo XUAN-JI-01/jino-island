@@ -96,12 +96,19 @@ fn material(input: MaterialIn) -> vec4<f32> {
     let sample_pos = pixel + focus + ray.xy * (thickness / max(0.1, -ray.z)) + button.displacement;
     let spread = dpi * (1.95 + 1.25 * opening - 0.74 * incline);
     // The disc of a small aperture suppresses desktop subpixel fringing under text.
-    let aperture_a = vec2<f32>(0.91, 0.41) * spread;
-    let aperture_b = vec2<f32>(-0.41, 0.91) * spread;
+    // Scatter along the bevel tangent and across its normal. The footprint rotates
+    // continuously around the end caps and narrows at the centre of the plate.
+    let tangent_axis = vec2<f32>(-outward.y, outward.x);
+    let aperture_a = mix(vec2<f32>(0.91,0.41),tangent_axis,incline) * spread * (1.0 + incline * 0.67);
+    let aperture_b = mix(vec2<f32>(-0.41,0.91),outward,incline) * spread * (1.0 + incline * 0.30);
     var rgb = 0.32 * sample_backdrop(sample_pos) + 0.17 * (
         sample_backdrop(sample_pos + aperture_a) + sample_backdrop(sample_pos - aperture_a)
         + sample_backdrop(sample_pos + aperture_b) + sample_backdrop(sample_pos - aperture_b));
     if (incline > 0.02) {
+        let wide = 0.5 * (sample_backdrop(sample_pos + aperture_a*1.85 + aperture_b) +
+            sample_backdrop(sample_pos - aperture_a*1.85 - aperture_b));
+        let contrast = clamp(length(wide - rgb) * 1.6, 0.0, 1.0);
+        rgb = mix(rgb, wide, incline*(0.10 + 0.24*contrast));
         let spectrum = outward * (1.06 * dpi * incline * smoothstep(0.0, 1.6 * dpi, depth));
         rgb.r = mix(rgb.r, sample_backdrop(sample_pos - spectrum).r, 0.62);
         rgb.b = mix(rgb.b, sample_backdrop(sample_pos + spectrum).b, 0.62);

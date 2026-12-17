@@ -2,7 +2,7 @@ use super::*;
 const DAY_STEP: f32 = 25.;
 const FIRST_X: f32 = 219.;
 
-fn week_count(month: NaiveDate) -> usize {
+pub(crate) fn week_count(month: NaiveDate) -> usize {
     let grid = calendar::month_grid(month);
     grid.chunks_exact(7)
         .take_while(|week| week.iter().any(|d| d.month() == month.month()))
@@ -146,38 +146,7 @@ impl App {
                 step,
                 ("calendar-day", date),
             );
-            if date == active || button.hovered() {
-                c.circle(
-                    x,
-                    y,
-                    7.6,
-                    if date == active {
-                        CALENDAR_ACCENT
-                    } else {
-                        Color32::from_gray(36)
-                    },
-                );
-            }
-            if date == today && date != active {
-                c.ring_centered(x, y, 7.6, 0.8, CALENDAR_ACCENT);
-            }
-            let color = match (
-                date == active,
-                date.month() == self.calendar.view.month.month(),
-            ) {
-                (true, _) => theme::WHITE,
-                (false, true) => Color32::from_gray(219),
-                _ => Color32::from_gray(82),
-            };
-            c.centered_text(
-                x,
-                y,
-                &date.day().to_string(),
-                10.2,
-                W::Regular,
-                color,
-                H::Center,
-            );
+            date_cell(c,x,y,7.6,10.2,date.day(),date==active,date==today,date.month()==self.calendar.view.month.month(),button.hovered());
             markers[i].draw(c, x, y);
             if button
                 .on_hover_text(
@@ -307,3 +276,38 @@ fn month_rows_fit_the_displayed_month_including_year_changes() {
         assert!(grid[rows * 7..].iter().all(|date| date.month() != m));
     }
 }
+
+pub(crate) fn date_cell(c:&Card,x:f32,y:f32,radius:f32,size:f32,day:u32,selected:bool,today:bool,in_month:bool,hovered:bool){
+            if selected || hovered {
+                c.circle(
+                    x,
+                    y,
+                    radius,
+                    if selected {
+                        CALENDAR_ACCENT
+                    } else {
+                        Color32::from_gray(36)
+                    },
+                );
+            }
+            if today && !selected {
+                c.ring_centered(x, y, radius, 0.8, CALENDAR_ACCENT);
+            }
+            let color = match (
+                selected,
+                in_month,
+            ) {
+                (true, _) => theme::WHITE,
+                (false, true) => Color32::from_gray(219),
+                _ => Color32::from_gray(82),
+            };
+            c.centered_text(
+                x,
+                y,
+                &day.to_string(),
+                size,
+                W::Regular,
+                color,
+                H::Center,
+            );
+ }

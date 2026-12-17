@@ -1152,6 +1152,15 @@ impl App {
         self.system_idle.unwrap_or(self.t - self.last_input)
     }
 
+    pub(crate) fn open_dock_controls(&mut self){
+        self.notice=None;
+        self.choose_tab(&crate::dabai::Tab::Controls);
+        self.open=true;
+        self.forced_open_until=self.t+4.;
+        self.tune_morph(true);
+        self.w.target=PW;
+        self.h.target=self.expanded_height();
+    }
     pub fn show_page(&mut self,page:usize) {
         if !self.module_on(page) {
             self.open_page_settings(page);
@@ -1746,7 +1755,12 @@ impl App {
             let endcap=body.width().min(body.height())*0.5;
             lerp(endcap,endcap.min(21.),pc)
         } else if minimal_pill { BAR_H_MIN / 2.0 } else { lerp(12.5, RAD * k.min(1.0) * 2.0 / 3.0, pc) };
-        let flare_h = lerp(8.0, FLARE_H, pc);
+        let tension=if bar::animations_enabled() && !strip_settled {
+            let speed=(self.h.vel.abs()/1150.).min(1.);
+            speed*3.5+crate::visual::recoil(pc,self.h.vel,0.8)*5.5
+        }else{0.};
+        let radius=(radius+tension).min(body.size().min_elem()*0.5);
+        let flare_h = lerp(8.0, FLARE_H, pc)+tension*0.38;
         let thick = glass::thickness(PH);
         let native_liquid = self.effective_skin() == model::Skin::Liquid && !self.glassy();
         let glass_skin = self.effective_skin().is_glass() && !self.glassy() || native_liquid;
@@ -1838,12 +1852,12 @@ impl App {
                     bar::animations_enabled() && ctx.style().animation_time>0.,if !self.settings.dabai.atmosphere.strip_light && self.glassy() && self.liquid_light {Color32::from_gray(28)}else{theme::WHITE});
             }
         }
-        if !quiet && pill && self.effective_skin()==model::Skin::Classic && body.height().min(body.width())>12. {
+        if !quiet && pill && self.effective_skin()==model::Skin::Classic && body.height().min(body.width())>12. && self.h.vel.abs()<=12. {
             crate::visual::edge(&painter,body,radius,self.settings.settings_theme.dark(self.dabai.colors.dark),0.48);
         }
         self.seams(&painter, body, flare, flare_h, radius);
         let center_guide=self.paint_center_rim(&painter, body, panel, flare, flare_h, radius, env.screen);
-        if !strip_settled && !env.screen_locked && !env.fullscreen_hidden && self.dabai.colors.contrast.is_none() {
+        if !env.screen_locked && !env.fullscreen_hidden && self.dabai.colors.contrast.is_none() {
             crate::visual::pointer_light(&painter,body,radius,env.cursor.or_else(||ctx.pointer_hover_pos()));
         }
         let content_from=crate::skin_paint::shape_count(&ctx,layer);

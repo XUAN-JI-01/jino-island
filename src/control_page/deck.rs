@@ -107,6 +107,7 @@ pub(crate) fn pill(c: &Card, x: f32, y: f32, w: f32, h: f32, active: bool, hot: 
             },
         ),
     );
+    crate::visual::control_light(c,c.rect(x,y,w,h),h*0.5);
 }
 pub(super) fn radio_tile(c: &Card, index: usize, state: RadioState, busy: bool) -> Press {
     let (x, y) = (143., TOP + 60. * index as f32);

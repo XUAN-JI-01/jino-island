@@ -795,7 +795,7 @@ mod symbols;
 pub use files::{file_glyph, file_kind, FileKind};
 pub use symbols::{
     battery, bell, chair, check, checklist, coffee, droplet, gear, note, pencil, play_pause,
-    wave, playback_bars, plus, reset, skip, sliders, speaker, stopwatch, target, tray,
+    wave, wave_ink, plus, reset, skip, sliders, speaker, stopwatch, target, tray,
 };
 pub(crate) use symbols::{bell_swing, page_shortcut_icon};
 
@@ -886,6 +886,7 @@ impl Card<'_> {
         let r=12_f32.min(h/2.);
         let ink=if selected||hover{accent}else{theme::WHITE};
         self.fill(x,y,w,h,r,alpha(ink,if selected {0.17}else if hover{0.11}else{0.055}));
-        self.stroke(x,y,w,h,r,0.8,alpha(ink,if hover{0.5}else if selected{0.33}else{0.105}));
+        self.stroke(x,y,w,h,r,0.8,alpha(ink,if hover{0.28}else if selected{0.33}else{0.105}));
+        crate::visual::control_light(self,self.rect(x,y,w,h),r);
     }
 }

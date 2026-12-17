@@ -663,3 +663,7 @@ mod tests {
         assert!(brightness.iter().all(|d| !d.id.is_empty() && ids.insert(&d.id)));
     }
 }
+
+impl State {
+    pub(crate) fn dock_level(&self, target:Option<&str>)->Option<u8>{ self.brightness.levels(target).0 }
+}

@@ -162,6 +162,12 @@ impl App {
         ui.add_enabled_ui(active,|ui|{
             settings_label(ui,crate::tr!("歌词","Lyrics"));settings_card(ui,|ui|{
                 let s=&mut self.settings;
+            setting_row(ui,crate::tr!("灵动胶囊歌词","Capsule lyrics"),crate::tr!("在固定宽度内显示歌词，长句循环滚动。无同步歌词时显示歌名。点击律动条打开音乐卡片。","Show lyrics in a fixed space. Long lines scroll. Show the track title when synced lyrics are unavailable. Click the playback bars to open the music card."),&mut s.island_lyrics);ui.separator();
+                setting_row(ui,crate::tr!("灵动卡片歌词","Card lyrics"),crate::tr!("在播放器右侧同步滚动","Scroll synced lyrics beside playback controls"),&mut s.lyrics_enabled);self.show_lyrics=s.lyrics_enabled;
+                ui.separator();let mut seconds=f64::from(s.lyric_delay_ms)/ -1000.;
+                if setting_number(ui,crate::tr!("时间偏移","Timing Offset"),&mut seconds,-5.,5.,crate::tr!(" 秒"," sec"),0.1){s.lyric_delay_ms=(seconds* -1000.).round()as i32;}
+                settings_hint(ui,crate::tr!("歌词和歌声对不上时调整：正数提前，负数延后；默认提前 0.35 秒。","Use positive values to show lyrics sooner and negative values to delay them. Default: 0.35 seconds sooner."));
+                ui.separator();
             ui.horizontal_wrapped(|ui|{
                 ui.label(crate::tr!("律动条颜色","Visualizer"));
                 ui.selectable_value(&mut s.dabai.wave_flow,false,crate::tr!("单色","Solid"));
@@ -169,12 +175,6 @@ impl App {
                 if !s.dabai.wave_flow {ui.color_edit_button_srgb(&mut s.dabai.wave_rgb);}
                 if ui.button(crate::tr!("恢复白色","Reset to white")).clicked(){s.dabai.wave_rgb=[255;3];s.dabai.wave_flow=false;}
             });
-            ui.separator();
-            setting_row(ui,crate::tr!("灵动胶囊歌词","Capsule lyrics"),crate::tr!("在固定宽度内显示歌词，长句循环滚动。无同步歌词时显示歌名。点击律动条打开音乐卡片。","Show lyrics in a fixed space. Long lines scroll. Show the track title when synced lyrics are unavailable. Click the playback bars to open the music card."),&mut s.island_lyrics);ui.separator();
-                setting_row(ui,crate::tr!("灵动卡片歌词","Card lyrics"),crate::tr!("在播放器右侧同步滚动","Scroll synced lyrics beside playback controls"),&mut s.lyrics_enabled);self.show_lyrics=s.lyrics_enabled;
-                ui.separator();let mut seconds=f64::from(s.lyric_delay_ms)/ -1000.;
-                if setting_number(ui,crate::tr!("时间偏移","Timing Offset"),&mut seconds,-5.,5.,crate::tr!(" 秒"," sec"),0.1){s.lyric_delay_ms=(seconds* -1000.).round()as i32;}
-                settings_hint(ui,crate::tr!("歌词和歌声对不上时调整：正数提前，负数延后；默认提前 0.35 秒。","Use positive values to show lyrics sooner and negative values to delay them. Default: 0.35 seconds sooner."));
             });
         });
     }

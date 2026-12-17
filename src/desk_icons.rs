@@ -1,6 +1,9 @@
 // Lucide SVGs. The original license is included with the artwork.
 pub(crate) fn svg(key: &str) -> (&'static str, &'static [u8]) {
     match key {
+        "sun"=>("jino-bright",br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="white" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4"/></svg>"#),
+        "volume-2"=>("jino-volume",br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="white" d="M2 8h5l6-5v18l-6-5H2z"/><path d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14" stroke="white" stroke-width="2" stroke-linecap="round" fill="none"/></svg>"#),
+        "calculator"=>("jino-calc",br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="white" stroke-width="2" fill="none" stroke-linecap="round"><rect x="4" y="2" width="16" height="20" rx="3"/><path d="M8 7h8M8 12h.1m4 0h.1m4 0h.1M8 17h.1m4 0h.1m4 0h.1"/></svg>"#),
         "circle-x" => ("notice-dismiss_circle", include_bytes!("../assets/notice-fluent/dismiss_circle.svg")),
         "headphones" => ("notice-headphones", include_bytes!("../assets/notice-fluent/headphones.svg")),
         "smartphone" => ("notice-phone", include_bytes!("../assets/notice-fluent/phone.svg")),

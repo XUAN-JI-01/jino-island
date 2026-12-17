@@ -9784,6 +9784,13 @@ fn dashboard_card_review() {
         if i==20 || i==15 {
             h.media=crate::smtc::NowPlaying{title:if i==15 {"沿途的风"} else {"月亮照山川 (Live版)"}.into(),artist:"演示音乐".into(),duration:213.,position:66.,playing:true,..Default::default()};
         }
+        if i==20 {
+            let media=&h.media;
+            h.app.show_lyrics=true;
+            h.app.ly=crate::app::LyricsState{key:format!("{}|{}|{:.0}",media.title,media.artist,media.duration),
+                song:Some(crate::app::LyricSong{source:media.source.clone(),title:media.title.clone(),artist:media.artist.clone(),duration:media.duration,song_id:None}),
+                lyrics:Some(crate::lyrics::parse_lrc("[00:50]月色落在山脊上\n[01:00]小岛在晚风里摇晃\n[01:15]等远处的第一盏灯亮")),..Default::default()};
+        }
         h.app.show_page(3);h.app.choose_tab(&tab);h.app.forced_open_until=30.;
         let mut raster=feature_raster();
         shoot_feature(&mut h,&mut raster,&dest,&format!("dashboard-{i:02}"),85,None,"2026-12-08");

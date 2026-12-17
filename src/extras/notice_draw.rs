@@ -283,7 +283,9 @@ impl App {
         } else if let Some((event, _)) = &notice.meeting {
             self.meeting_banner(&view, notice, event);
         } else if let Some(hud) = notice.hud() {
-            self.system_banner(&view, notice, hud, panel.height() / 2.);
+            // The card may already include extra height for Jino's face.
+            // Use the panel's center in card coordinates exactly once.
+            self.system_banner(&view,notice,hud,(panel.center().y-view.origin.y)/view.s);
         } else {
             self.reminder_banner(&view, notice);
         }
@@ -449,7 +451,7 @@ impl App {
                     self.resident_lyric_line(c.ui.ctx()).paint(c,1.,HUD_W-37.,BAR_H,
                         crate::bar_layout::animations_enabled() && c.ui.style().animation_time>0.);
                 }
-                crate::paint::playback_bars(c,x,y,self.t,self.media.playing,theme::WHITE);
+                self.resident_wave(c,x,y);
                 let action=c.hit(0.,0.,HUD_W,BAR_H,"music-banner-open")
                     .on_hover_cursor(eframe::egui::CursorIcon::PointingHand)
                     .on_hover_text(crate::tr!("打开音乐卡片","Open music card"));

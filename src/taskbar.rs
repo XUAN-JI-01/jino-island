@@ -19,6 +19,8 @@ mod motion;
 #[cfg(windows)]
 mod tray;
 #[cfg(windows)]
+mod flyout;
+#[cfg(windows)]
 mod preview;
 #[cfg(all(windows, feature = "sdk-material"))]
 type Gpu<'a> = Option<&'a eframe::egui_wgpu::RenderState>;
@@ -34,12 +36,15 @@ pub(crate) struct Preferences {
     pub running: bool,
     pub fold: bool,
     pub size: u32,
+    pub spacing:u8,
     // Missing in old profiles. An empty list is an explicit user choice.
     pub pins: Option<Vec<Shortcut>>,
     pub clock: bool,
     pub smart: bool,
     pub system: bool,
     pub buttons:[bool;15],
+    pub stack: Option<Vec<Shortcut>>,
+    pub stack_column:bool,
     pub jump_lists:bool,
     pub win_numbers:bool,
     pub display:String,
@@ -53,12 +58,13 @@ impl Default for Preferences {
             enabled: false,
             running: true,
             fold: false,
-            size: 100,
+            size: 100, spacing:4,
             pins: None,
             clock: true,
             smart: true,
             system: true,
             buttons:[true,true,true,true,true,true,true,true,true,false,false,false,false,false,false],
+            stack:None,stack_column:false,
             jump_lists:true,win_numbers:false,display:"edge".into(),scope:0,dwell:280,hidden:false,
         }
     }
@@ -172,6 +178,16 @@ pub(crate) struct Runtime {
     reveal: f32,
     local_pointer:Option<egui::Pos2>,
     hover_app: Option<(usize, Rect)>,
+    tooltip: Option<(String,f64)>,
+    lift_rect: Option<Rect>,
+    name_rect: Option<Rect>,
+    top_edge: bool,
+    preview_open: bool,
+    wheel_level: Option<(u32,Instant)>,
+    meter: Option<(bool,u32,Instant)>,
+    brightness: Option<u8>,
+    stack_open: bool,
+
     badges: Vec<u16>,
     preview_loaded: bool,
     items: Vec<Item>,
@@ -190,6 +206,10 @@ struct Status {
     network:Option<bool>,
     language:Option<usize>,
     playing:bool,
+    music_volume:Option<u32>,
+    notices:usize,
+    level:Option<(bool,u32)>,
+    wave:([u8;3],bool),
 }
 #[cfg(windows)]
 enum Job {
@@ -198,6 +218,7 @@ enum Job {
     Tray,
     Invoke(String),
     Jump(Shortcut),
+    Documents(PathBuf,Option<Window>),
 }
 #[cfg(windows)]
 enum Reply {
@@ -206,13 +227,16 @@ enum Reply {
     Tray(Vec<tray::Entry>),
     Invoked(bool),
     Jumped(bool),
+    Recent(PathBuf,Vec<PathBuf>),
 }
 #[cfg(windows)]
 struct Live {
     tx: std::sync::mpsc::SyncSender<Job>,
     rx: std::sync::mpsc::Receiver<Reply>,
     region: Option<[i32; 4]>,
+    spill:[Option<[i32;4]>;2],
     hwnd: isize,
+    fly:flyout::Flyout,
     panel: tray::Panel,
     windows: preview::Preview,
     surface: tray::Surface,
@@ -258,6 +282,10 @@ impl Live {
                         }
                         Job::Microphone => Reply::Mute(native::microphone(true)),
                         Job::Tray => Reply::Tray(tray::entries()),
+                        Job::Documents(path,w)=>{
+                            let files=native::destinations(&path,w.as_ref());
+                            Reply::Recent(path,files)
+                        }
                         Job::Jump(app)=>Reply::Jumped(crate::wechat::show_task_menu(&app.label,&app.target)),
                         Job::Invoke(key) => Reply::Invoked(crate::wechat::invoke_dock_button(&key)),
                     };
@@ -278,7 +306,7 @@ impl Live {
             panel: Default::default(),
             windows: Default::default(),
             surface: Default::default(),
-            region: None,
+            fly:Default::default(),spill:[None;2],region: None,
             checked: None,
             dodge: Default::default(),
             spring: Default::default(),
@@ -292,7 +320,7 @@ impl Live {
 
 #[derive(Debug, PartialEq)]
 enum Action {
-    Launchpad,Files,Performance,Music,Menu(usize),
+    Launchpad,Files,Performance,Music,Menu(usize),SetVolume(u32),PlayerVolume(u32),Drop(usize,Vec<PathBuf>),
     Start,
     Search,
     Desktop,
@@ -417,8 +445,21 @@ impl App {
         if state.status.date != env.today {
             state.status.date.clone_from(&env.today);
         }
+        let bright=self.dabai.controls.dock_level(self.settings.dabai.brightness_target.as_deref());
+        if let (Some(old),Some(v))=(state.brightness,bright) {
+            if old!=v {state.meter=Some((true,v as u32,Instant::now()));}
+        }
+        if let (Some(old),Some(v))=(state.status.volume,env.volume) {
+            if old!=v {state.meter=Some((false,if v.1{0}else{v.0},Instant::now()));}
+        }
+        state.brightness=bright;
+        state.status.level=state.meter.filter(|m|m.2.elapsed().as_millis()<1500).map(|(sun,n,_)|(sun,n));
+        if state.status.level.is_some(){ctx.request_repaint_after(Duration::from_millis(45));}
+        state.status.wave=(self.settings.dabai.wave_rgb,self.settings.dabai.wave_flow);
+        state.status.notices=if self.settings.notifications && self.settings.dabai.unread_light {self.desk.inbox.iter().filter(|n|n.unread && !n.quiet).count()}else{0};
         state.status.volume = env.volume;
         state.status.playing=env.media.playing;
+        state.status.music_volume=self.music_volume_ui.map(|v|v.0);
         state.status.battery = env.battery;
         state.status.charging = env.charging;
         if state.live.is_none() {
@@ -449,6 +490,7 @@ impl App {
                         ));
                         return None;
                     }
+                    Reply::Recent(p,docs)=>if pref.jump_lists && live.panel.open{live.panel.add_recent(&p,docs);},
                     Reply::Jumped(false)=>{
                     self.say(crate::tr!("Windows 未提供此应用的跳转列表","Windows Jump List unavailable for this app"));
                     return None;
@@ -555,8 +597,8 @@ impl App {
         let mid = d.work.left + (d.work.right - d.work.left) / 2;
         let now = Instant::now();
         let half = (layout.width * scale / 2.).round() as i32;
-        let depth = ((layout.height + 9.) * scale).round() as i32;
-        let edge = (9. * scale).round() as i32;
+        let depth = ((layout.height + layout.gap) * scale).round() as i32;
+        let edge = (layout.gap * scale).round() as i32;
         let area = if bottom {
             [mid - half, baseline - depth, mid + half, baseline - edge]
         } else {
@@ -590,7 +632,8 @@ impl App {
         if !layout.system && live.panel.menu.is_none() {
             live.panel.close();
         }
-        let engaged = state.drag.is_some() || live.panel.open || live.windows.open();
+        state.stack_open=live.fly.open;
+        let engaged = state.stack_open || state.drag.is_some() || live.panel.open || live.windows.open();
         let over_frame = cursor.is_some_and(|(px, py)| {
             live.placement.zip(live.region).is_some_and(|((x,y,..),[l,t,r,b])| {
                 (x+l..x+r).contains(&px) && (y+t..y+b).contains(&py)
@@ -639,7 +682,7 @@ impl App {
         state.reveal = t;
         // Clip a stable native envelope instead of reallocating the swapchain
         // on every spring frame. Only the rounded visible region accepts input.
-        let room = if motion { motion::Stretch::room(layout, available) } else { Vec2::ZERO };
+        let room = motion::Stretch::room(layout, available);
         let focus = cursor.filter(|_| over_frame).map(|(px,_)| (px-mid) as f32 / scale + layout.width * 0.5);
         layout.stretch = live.hover.advance(ctx, layout, room, focus, engaged, motion && expanded && t >= 0.999);
         let size = if closed {
@@ -652,7 +695,7 @@ impl App {
             (size.y * scale).round() as i32,
         );
         let x = mid - w / 2;
-        let inset = (9. * scale).round() as i32;
+        let inset = (layout.gap * scale).round() as i32;
         let y = if bottom {
             baseline - h - inset
         } else {
@@ -673,7 +716,11 @@ impl App {
         let mut action = None;
         let mut close = false;
         let mut dock = [x, y, w, h];
+        state.top_edge=!bottom;
+        state.preview_open=live.windows.open() || live.panel.open || state.stack_open;
         state.hover_app = None;
+        state.lift_rect=None;
+        state.name_rect=None;
         ctx.show_viewport_immediate(id, viewport, |child, _| {
             if child.viewport_id() != id {
                 return;
@@ -708,9 +755,6 @@ impl App {
                     let bounds = motion::pixels(handle, canvas, w, h);
                     dock = [x + bounds[0], y + bounds[1], bounds[2]-bounds[0], bounds[3]-bounds[1]];
                     let live = state.live.as_mut().unwrap();
-                    if live.region != Some(bounds) && native::clip(live.hwnd, bounds) {
-                        live.region = Some(bounds);
-                    }
                     let look = live.surface.sync(
                         ui,
                         handle,
@@ -750,6 +794,12 @@ impl App {
                     } else {
                         action = state.draw(ui, b, layout, colors, foreground, &clock, timer, true);
                     }
+                    let live=state.live.as_mut().unwrap();
+                    let spill=[state.lift_rect,state.name_rect].map(|rect|rect.map(|r|motion::pixels(r.intersect(canvas),canvas,w,h)));
+                    if (live.region!=Some(bounds) || live.spill!=spill) && native::clip(live.hwnd,bounds,spill) {
+                        live.region=Some(bounds);
+                        live.spill=spill;
+                    }
                 });
         });
         if close {
@@ -762,7 +812,7 @@ impl App {
         if action.is_some() && action != Some(Action::Tray) {
             live.panel.close();
         }
-        if action.is_some() || live.panel.open || state.drag.is_some() || t < 0.999 {
+        if action.is_some() || live.panel.open || state.stack_open || state.drag.is_some() || t < 0.999 {
             live.windows.close();
         } else {
             let target = state.hover_app.map(|(idx, rect)| (idx, x + (rect.center().x * scale).round() as i32));
@@ -810,6 +860,11 @@ impl App {
                             self.say(crate::tr!("托盘正忙，请重试", "Tray busy. Try again."));
                         }
                     }
+                    tray::Entry::Recent(app,file)=>{
+                        if !pref.jump_lists{return None;}
+                        if file.is_dir(){return Some(Cmd::Open(file));}
+                        if !native::open_documents(&app,&[file]){self.say(crate::tr!("此项目已移动或应用不支持直接打开","Item moved or unavailable"));}
+                    }
                     tray::Entry::Window(win) => {
                         if !native::activate(&win, false) {
                             self.say(crate::tr!(
@@ -822,26 +877,63 @@ impl App {
                 return None;
             }
         }
+        if live.fly.open && action.is_none(){
+            let index=if live.fly.notices{8}else{3};
+            let anchor=dock[0]+(layout.stretch.local(layout.keys[index])*scale).round() as i32;
+            if let Some(pick)=live.fly.show(&suffix,ctx,anchor,dock,bottom,scale,d.work,key.4,look,gpu,pref,&self.desk,self.settings.notifications) {
+                match pick {
+                    flyout::Pick::File(path,middle)=>{
+                        if middle && path.is_dir(){
+                            if let Some(root)=std::env::var_os("SystemRoot"){
+                                if std::process::Command::new(PathBuf::from(root).join("explorer.exe")).arg("/n,").arg(&path).spawn().is_ok(){return None;}
+                            }
+                        }
+                        return Some(Cmd::Open(path));
+                    }
+                    flyout::Pick::Message(id)=>{self.open_dock_controls();self.choose_tab(&crate::dabai::Tab::Messages);self.desk.select_message(id);}
+                    flyout::Pick::Settings=>{self.settings_tab=crate::extras::SETTINGS_TAB_DOCK;self.open_settings();}
+                    flyout::Pick::Read=>self.desk.read_all_messages(),
+                    flyout::Pick::Windows=>{let _=native::shortcut(native::ShellKey::Notifications);}
+                }
+            }
+            return None;
+        }
         let action = action?;
+        if !matches!(action,Action::Files|Action::Notifications){live.fly.open=false;}
 
         ctx.request_repaint();
+        if matches!(action,Action::Start|Action::Launchpad|Action::Search) {
+            let launch=&mut self.dabai.search;
+            match action{Action::Start=>launch.start_panel(),Action::Launchpad=>launch.launchpad(),_=>launch.request()}
+            launch.dock_at(d.work,scale,bottom);
+            return None;
+        }
         match action {
             Action::Launchpad=>self.dabai.search.launchpad(),
-            Action::Files=>self.show_page(crate::app::SHELF_PAGE),
-            Action::Performance=>self.show_page(crate::app::PERFORMANCE_PAGE),
+            Action::Files|Action::Notifications=>live.fly.toggle(action==Action::Notifications),
+            Action::PlayerVolume(n)=>return Some(Cmd::MusicVolume(crate::smtc::Transport::SetVolume(n),env.media.source.clone())),
+            Action::Performance=>self.open_dock_controls(),
+            Action::SetVolume(v)=>return Some(Cmd::SetVolume(v)),
+            Action::Drop(i,files)=>{
+                let row=state.items.get(i)?;
+                if !native::open_documents(&row.app.target,&files) {self.say(crate::tr!("请拖到可打开文件的应用上","Drop onto a compatible application"));}
+            }
             Action::Music=>self.show_page(crate::app::MUSIC_PAGE),
             Action::Menu(i)=>{
-                live.panel.context(state.items.get(i)?,pref.jump_lists,native::cursor().map_or(mid,|v|v.0));
+                let row=state.items.get(i)?;
+                live.panel.context(row,pref.jump_lists,native::cursor().map_or(mid,|v|v.0));
+                if pref.jump_lists{let _=live.tx.try_send(Job::Documents(row.app.target.clone(),row.windows.first().cloned()));}
             }
             Action::Network => return Some(Cmd::Open("ms-availablenetworks:".into())),
             Action::Calendar => self.show_page(CALENDAR_PAGE),
             Action::Search => self.dabai.search.request(),
-            Action::Start | Action::Desktop | Action::Tasks | Action::Input | Action::Notifications => {
+            Action::Start=>self.dabai.search.start_panel(),
+            Action::Desktop | Action::Tasks | Action::Input => {
                 let key = match action {
-                    Action::Start => native::ShellKey::Start,
+
                     Action::Tasks => native::ShellKey::Tasks,
                     Action::Input => native::ShellKey::Input,
-                    Action::Notifications => native::ShellKey::Notifications,
+
                     _ => native::ShellKey::Desktop,
                 };
                 if !native::shortcut(key) {
@@ -946,6 +1038,9 @@ struct Layout {
     right: f32,
     system: bool,
     keys:[f32;15],
+    clock_x:f32,
+    magnify:f32,
+    gap:f32,
 }
 impl Layout {
     #[cfg(test)]
@@ -953,63 +1048,63 @@ impl Layout {
         Self::with_power(pref, count, available, false)
     }
     fn with_power(pref: &Preferences, count: usize, available: f32, power: bool) -> Self {
-        let zoom = (pref.size.clamp(80,140) as f32 / 100.).min((available/208.).max(0.5));
-        let available = available/zoom;
-        let pitch = 43.;
-        let height = 60.;
-        let reserve = if count == 0 { 0. } else { pitch + 42. };
-        let room = available - reserve;
-        // Position, paint and hit-test from the same enabled set. Reserve
-        // a complete app slot plus paging before admitting optional controls.
-        let mut left=10.;
-        let mut right=56.;
-        let mut keys=[0.;15];
-        let mut clock=pref.clock && room>=156.;
-        if clock {right+=80.;}
+        let (height,gap,magnify)=metrics(available+24.);
+        let zoom=(height/60.*pref.size.clamp(80,140) as f32/100.).min(available/208.);
+        let budget=available/zoom;
         let mut enabled=[false;15];
-        let width=|i|if i==13 {64.}else{32.};
-        let mut free=room-left-right-10.;
+        let clock=pref.clock && budget>=if count==0{116.}else{226.};
+        let mut free=budget-20.-if count>0 {90.}else{0.}-if clock{96.}else{0.};
         if pref.system {
             for i in [0,2,4,1,3,5,6,7,8,9,10,11,12,13,14] {
-                if pref.buttons[i] && (i!=13 || power) && free>=width(i){
-                    enabled[i]=true;free-=width(i);
-                }
+                let w=Self::key_width(i);
+                if pref.buttons[i] && (i!=13 || power) && free>=w {free-=w; enabled[i]=true;}
             }
         }
+        let mut keys=[0.;15];
+        let mut left=10.;
         for i in 0..3 {
-            if enabled[i] {keys[i]=left+16.;left+=32.;}
+            if enabled[i] { keys[i]=left+26.;left+=52.; }
         }
-        left+=10.;
-        for i in 3..15 {if enabled[i]{right+=width(i);}}
-        if left+right>room && clock {clock=false;right-=80.;}
-        let slots_for = |room: f32| (room / pitch).floor().clamp(1., 32.) as usize;
-        let overflow = count > slots_for(available - left - right);
-        let pager = if overflow { 42. } else { 0. };
-        let slots = if overflow {
-            slots_for(available - left - right - pager)
-        } else {
-            count
-        };
-        let total=left+right+pitch*slots as f32+pager;
-        let mut x=total-right+10.;
-        for i in [9,10,11,12,13,14,3,4,5,6,7,8]{
-            if i==8 && clock {x+=80.;}
-            if enabled[i] {keys[i]=x+width(i)*0.5;x+=width(i);}
+        let right=10.+(3..15).filter(|i|enabled[*i]).map(Self::key_width).sum::<f32>()+if clock{96.}else{0.};
+        let room=budget-left-right;
+        let preferred=48.+pref.spacing.clamp(2,40) as f32;
+        let pitch=if count==0{preferred}else{(room/count as f32).clamp(40.,preferred)};
+        let overflow=count>32 || pitch*count as f32>room+0.001;
+        let pager=if overflow {42.}else{0.};
+        let slots=if overflow {((room-pager)/pitch).floor().clamp(1.,32.) as usize}else{count};
+        let end=left+slots as f32*pitch+pager;
+        let mut x=end;
+        let mut clock_x=0.;
+        for i in [9,11,12,13,14,3,4,5,6,7,8,10] {
+            if i==8 && clock {clock_x=x+48.;x+=96.;}
+            if enabled[i]{let w=Self::key_width(i);keys[i]=x+w*0.5;x+=w;}
         }
-        Self {
-            stretch: Default::default(),
-            width: (left + right + pitch * slots as f32 + pager)*zoom,
-            height: height*zoom,
-            pitch: pitch*zoom,
-            zoom,
-            slots,
-            clock,
-            overflow,
-            left:left*zoom,
-            right:right*zoom,
-            system:enabled[4],
-            keys:keys.map(|x|x*zoom),
+        Self {stretch: Default::default(),width:(end+right)*zoom,height:60.*zoom,pitch:pitch*zoom,
+            zoom,slots,clock,overflow,left:left*zoom,right:right*zoom,system:enabled[4],
+            keys:keys.map(|x|x*zoom),clock_x:clock_x*zoom,magnify,gap:gap*pref.size.clamp(80,140) as f32/100.}
+    }
+    fn fit(mut self,area:egui::Vec2)->Self{
+        let ratio=(area.x/self.width).min(area.y/self.height).clamp(0.01,1.);
+        for v in [&mut self.width,&mut self.height,&mut self.left,&mut self.right,&mut self.zoom,&mut self.pitch,&mut self.clock_x,&mut self.gap]{
+            *v*=ratio;
         }
+        self.keys=self.keys.map(|x|x*ratio);
+        self
+    }
+    fn key_width(i:usize)->f32 {match i{13=>72.,10=>18.,_=>52.}}
+}
+fn metrics(width:f32)->(f32,f32,f32) {
+    if width<1280.{(52.,8.,1.50)}else if width<1680.{(60.,12.,1.70)}
+    else if width<2400.{(64.,12.,1.70)}else{(68.,16.,1.60)}
+}
+#[cfg(test)]
+mod scale_tests {
+    #[test]
+    fn dock_adaptive_dimensions() {
+        for (width,h,g,m) in [(1024.,52.,8.,1.5),(1440.,60.,12.,1.7),(1920.,64.,12.,1.7),(2560.,68.,16.,1.6)] {
+            assert_eq!(super::metrics(width),(h,g,m));
+        }
+
     }
 }
 

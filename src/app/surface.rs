@@ -56,7 +56,29 @@ impl App {
         let glass=skin==model::Skin::Liquid||skin.is_glass();
         if pill {
             let cap=radius.min(area.size().min_elem()*0.5);
-            p.rect_filled(area,cap,self.glass_fill());
+            if !glass && area.width()>56. && area.height()>20. && self.h.vel.abs()>12. && bar::animations_enabled() {
+                let (map,frame)=shape::EdgeMap::of(area,dock);
+                let half=frame.width()*0.5;
+                let phase=self.progress().clamp(0.,1.);
+                let mut mesh=egui::Mesh::default();
+                let color=self.glass_fill();
+                let steps=(frame.width()*0.6).ceil().clamp(56.,340.) as u32;
+                for i in 0..=steps {
+                    let x=frame.left()+frame.width()*i as f32/steps as f32;
+                    let d=(x-frame.center().x).abs();
+                    let end=(d-half+cap).max(0.);
+                    let inset=cap-(cap*cap-end*end).max(0.).sqrt();
+                    let from=frame.top()+inset;
+                    let wave=crate::visual::recoil(phase,self.h.vel,d/half);
+                    let bend=(wave.abs()*if wave>0.{3.8}else{1.7})*(1.-(d/half).powi(6));
+                    let to=(frame.bottom()-inset-bend).max(from);
+                    for (y,ink) in [(from-feather,Color32::TRANSPARENT),(from,color),(to,color),(to+feather,Color32::TRANSPARENT)]{
+                        mesh.colored_vertex(map.apply(egui::pos2(x,y)),ink);
+                    }
+                    if i>0{for j in 0..3{let a=i*4+j;mesh.add_triangle(a-4,a-3,a);mesh.add_triangle(a-3,a+1,a);}}
+                }
+                p.add(egui::Shape::mesh(mesh));
+            }else{p.rect_filled(area,cap,self.glass_fill());}
             if !glass||area.height()<10.{return;}
             if skin==model::Skin::GlassDark {
                 let rows=rounded_rows(area,0.,0.,cap);

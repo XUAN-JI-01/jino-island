@@ -138,33 +138,25 @@ fn dock_hits_and_drag_reorder_dispatch_only_the_intended_action() {
         );
         action
     };
-    frame(25., None);
+    let a=layout.left+layout.pitch*0.5;
+    let b=a+layout.pitch;
+    let keys=layout.keys;
+    frame(keys[0],None);
     for (x, button, want) in [
-        (27., Button::Primary, Action::Start),
-        (59., Button::Primary, Action::Launchpad),
-        (91., Button::Primary, Action::Search),
-        (137., Button::Primary, Action::Launch(0)),
-        (180., Button::Secondary, Action::Menu(1)),
-        (228., Button::Primary, Action::Files),
-        (260., Button::Primary, Action::Tray),
-        (292., Button::Primary, Action::Input),
-        (324., Button::Primary, Action::Performance),
-        (356., Button::Primary, Action::Music),
-        (layout.width - 118., Button::Primary, Action::Time),
-        (layout.width - 62., Button::Primary, Action::Notifications),
-        (layout.width - 26., Button::Primary, Action::Settings),
+        (keys[0],Button::Primary,Action::Start),(keys[1],Button::Primary,Action::Launchpad),
+        (keys[2],Button::Primary,Action::Search),(a,Button::Primary,Action::Launch(0)),
+        (b,Button::Secondary,Action::Menu(1)),(keys[3],Button::Primary,Action::Files),
+        (keys[4],Button::Primary,Action::Tray),(keys[5],Button::Primary,Action::Input),
+        (keys[6],Button::Primary,Action::Performance),(keys[7],Button::Primary,Action::Music),
+        (layout.clock_x,Button::Primary,Action::Time),(keys[8],Button::Primary,Action::Notifications),
+        (keys[0],Button::Secondary,Action::Settings),
     ] {
-        frame(x, None);
-        frame(x, Some((button, true)));
-        assert_eq!(frame(x, Some((button, false))), Some(want));
+        assert!(x>0.);
+        frame(x,None);frame(x,Some((button,true)));
+        assert_eq!(frame(x,Some((button,false))),Some(want));
     }
-    frame(137., None);
-    frame(137., Some((Button::Primary, true)));
-    frame(180., None);
-    assert_eq!(
-        frame(180., Some((Button::Primary, false))),
-        Some(Action::Move(0, 1))
-    );
+    frame(a,None);frame(a,Some((Button::Primary,true)));frame(b,None);
+    assert_eq!(frame(b,Some((Button::Primary,false))),Some(Action::Move(0,1)));
 }
 
 #[test]
@@ -194,10 +186,17 @@ fn dock_capsule_keeps_full_semicircles_at_every_size() {
         assert!(
             out.shapes
                 .iter()
-                .any(|s| matches!(&s.shape, egui::Shape::Rect(r)
-                    if r.rect == b && r.fill != Color32::TRANSPARENT &&
-                        r.corner_radius == egui::CornerRadius::same((height * 0.5) as u8)
-                )),
+                .any(|s| {
+                    let egui::Shape::Mesh(m)=&s.shape else{return false;};
+                    if m.vertices.len()<121 || !m.is_valid(){return false;}
+                    let axis=b.shrink2(vec2(height*0.5,0.));
+                    m.vertices[1..].iter().all(|v|{
+                        let x=v.pos.x.clamp(axis.left(),axis.right());
+                        let d=v.pos.distance(pos2(x,b.center().y));
+                        let fringe=if v.color==Color32::TRANSPARENT{0.55}else{-0.55};
+                        (d-height*0.5-fringe).abs()<0.002
+                    })
+                }),
             "capsule height {height}"
         );
     }
@@ -232,12 +231,12 @@ fn crop_tracks_the_visible_bounds_across_scaling_and_docking() {
 }
 
 #[test]
-fn hovering_apps_keeps_unread_badges_inside_the_capsule() {
+fn hovering_apps_keeps_unread_badges_on_the_visible_surface() {
     let ctx = egui::Context::default();
     crate::theme::load_fonts(&ctx);
     egui_extras::install_image_loaders(&ctx);
     let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-    let pins = [
+    let mut pins = [
         r"explorer.exe",
         r"System32\notepad.exe",
         r"System32\calc.exe",
@@ -245,6 +244,11 @@ fn hovering_apps_keeps_unread_badges_inside_the_capsule() {
         r"System32\taskmgr.exe",
     ]
     .map(|name| pin(&format!(r"{system}\{name}")));
+    for (app,name) in pins.iter_mut().zip(["文件资源管理器","记事本","计算器","远程桌面","任务管理器"]){
+        app.label=name.into();
+    }
+    let scale=1.5;
+    ctx.set_pixels_per_point(scale);
     let mut state = Runtime {
         items: group(
             &pins,
@@ -258,7 +262,9 @@ fn hovering_apps_keeps_unread_badges_inside_the_capsule() {
         ),
         badges: vec![0, 0, 3, 0, 0],
         status: Status {
-            date: "2026-12-16".into(),
+            date: "2026-12-17".into(),
+            wave:([255;3],false),
+            language:Some(4),playing:true,notices:2,
             battery: Some(84),
             mic: Some(false),
             ..Default::default()
@@ -266,16 +272,16 @@ fn hovering_apps_keeps_unread_badges_inside_the_capsule() {
         ..Default::default()
     };
     let dir = std::env::var_os("CAPSULE_DESK_SHOTS").map(PathBuf::from);
-    let mut l = Layout::with_power(&Preferences::default(), 5, 800., true);
-    let room = motion::Stretch::room(l, 960.);
+    let mut l = Layout::with_power(&Preferences::default(), 5, 1800., true);
+    let room = motion::Stretch::room(l, 1920.);
     let canvas = Rect::from_min_size(pos2(0., 0.), vec2(l.width, l.height) + room);
     let mut hover = motion::Hover::default();
     let mut b = canvas;
-    let mut raster = crate::preview_raster::Raster::new(canvas.width() as usize, canvas.height() as usize);
-    for f in 0..55 {
-        let x = if (10..34).contains(&f) {
+    let mut raster = crate::preview_raster::Raster::new((canvas.width()*scale).ceil() as usize, (canvas.height()*scale).ceil() as usize);
+    for f in 0..85 {
+        let x = if (10..58).contains(&f) {
             l.left + 2.5 * l.pitch
-        } else if f>=41 {
+        } else if f>=65 {
             26.
         } else {
             -12.
@@ -313,17 +319,17 @@ fn hovering_apps_keeps_unread_badges_inside_the_capsule() {
             .shapes
             .iter()
             .find_map(|s| match &s.shape {
-                egui::Shape::Rect(r) if r.fill == egui::Color32::from_rgb(225, 55, 85) => {
+                egui::Shape::Rect(r) if r.fill == egui::Color32::from_rgb(238, 55, 59) => {
                     Some(r.rect)
                 }
                 _ => None,
             })
             .expect("missing unread count");
-        assert!(b.shrink(2.).contains_rect(badge));
-        if f == 32 || f == 54 { assert!(b.width() > l.width + 25. && b.height() > l.height + 10.); }
+        assert!(canvas.contains_rect(badge) && (b.contains_rect(badge) || state.lift_rect.is_some_and(|r|r.contains_rect(badge))));
+        if f == 32 || f == 54 { assert!(b.width() > l.width + 25. && b.height()<=l.height+3.*l.zoom); }
         if let Some(dir) = &dir {
             raster.update_textures(&out.textures_delta);
-            if [9, 13, 19, 32, 40, 54].contains(&f) {
+            if [9, 13, 19, 32, 40, 54, 62, 82].contains(&f) {
                 raster.buf.fill([0.20, 0.24, 0.32, 1.]);
                 raster.draw(
                     &ctx.tessellate(out.shapes, out.pixels_per_point),
@@ -359,4 +365,23 @@ fn old_shortcuts_seed_the_dock_only_once() {
     new.taskbar.apps().push(pin("C"));
     assert_eq!(new.home_apps,old.home_apps);
     assert_eq!(new.taskbar.apps(),&vec![pin("C")]);
+}
+
+
+#[test]
+fn dock_spacing_and_preview_keep_whole_controls(){
+    for width in [300.,720.,1440.,1920.]{
+        for spacing in [2,4,17,40] {
+            for count in [0,1,4,12,45]{
+                let mut pref=Preferences{spacing,..Default::default()};
+                pref.buttons=[true;15];
+                let full=Layout::with_power(&pref,count,width,true);
+                let shot=full.fit(vec2(260.,84.));
+                assert_eq!(shot.slots,full.slots);
+                assert_eq!(shot.keys.map(|x|x>0.),full.keys.map(|x|x>0.));
+                assert!(full.width<=width+0.01 && shot.width<=260.01 && shot.height<=84.01);
+                assert!((full.width/full.height-shot.width/shot.height).abs()<0.001);
+            }
+        }
+    }
 }

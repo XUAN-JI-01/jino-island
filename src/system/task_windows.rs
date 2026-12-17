@@ -197,11 +197,14 @@ pub(crate) fn place(
 }
 
 /// Window regions are in physical pixels. SetWindowRgn takes ownership on success.
-pub(crate) fn clip(handle: isize, bounds: [i32; 4]) -> bool {
-    clip_round(handle, bounds, i32::MAX)
+pub(crate) fn clip(handle: isize, bounds: [i32; 4],spill:[Option<[i32;4]>;2]) -> bool {
+    clip_parts(handle,bounds,i32::MAX,spill)
 }
 fn clip_round(handle: isize, [l, t, r, b]: [i32; 4], max: i32) -> bool {
-    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn};
+    clip_parts(handle,[l,t,r,b],max,[None;2])
+}
+fn clip_parts(handle:isize,[l,t,r,b]:[i32;4],max:i32,spill:[Option<[i32;4]>;2])->bool {
+    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn,CombineRgn,RGN_OR};
     let diameter = (b - t).min(r - l).min(max);
     if diameter <= 0 {
         return false;
@@ -219,6 +222,14 @@ fn clip_round(handle: isize, [l, t, r, b]: [i32; 4], max: i32) -> bool {
         let region = CreateRoundRectRgn(l,t,r+1,b+1,(diameter-2*inset).max(1),(diameter-2*inset).max(1));
         if region.is_invalid() {
             return false;
+        }
+        for [x,y,u,v] in spill.into_iter().flatten() {
+            if x>=u || y>=v {continue;}
+            let layer=CreateRoundRectRgn(x,y,u+1,v+1,3,3);
+            if !layer.is_invalid(){
+                let _=CombineRgn(region,region,layer,RGN_OR);
+                let _=DeleteObject(layer);
+            }
         }
         if SetWindowRgn(h, region, false) == 0 {
             let _ = DeleteObject(region);
@@ -382,4 +393,74 @@ pub(crate) fn app_verb(path:&Path,admin:bool)->bool{
         ..Default::default()
     };
     unsafe {ShellExecuteExW(&mut args).is_ok()}
+}
+
+// Drop documents as individual, absolute arguments to the chosen desktop application.
+pub(crate) fn open_documents(app:&std::path::Path,files:&[std::path::PathBuf])->bool {
+    let mut resolved=None;
+    if app.extension().is_some_and(|s|s.eq_ignore_ascii_case("lnk")){
+        resolved=links(&[app.to_owned()]).remove(app);
+    }
+    let executable=resolved.as_deref().unwrap_or(app);
+    if !executable.is_absolute() || !executable.extension().is_some_and(|s|s.eq_ignore_ascii_case("exe"))
+        || files.is_empty() || files.iter().any(|p|!p.is_absolute() || !p.is_file()) {return false;}
+    let name=executable.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+    if ["cmd.exe","powershell.exe","pwsh.exe","wscript.exe","cscript.exe","rundll32.exe","mshta.exe","regsvr32.exe"].contains(&name.as_str()) {return false;}
+    std::process::Command::new(executable).args(files).spawn().is_ok()
+}
+
+// The Shell owns this list. Read it only while opening the application's menu.
+// No user activity database is scanned, copied or kept when the menu closes.
+pub(crate) fn destinations(path:&Path,win:Option<&Window>)->Vec<PathBuf>{
+    use windows::Win32::UI::Shell::{PropertiesSystem::*,Common::IObjectArray,IShellItem,IApplicationDocumentLists,
+        ApplicationDocumentLists,ADLT_RECENT,ADLT_FREQUENT,SIGDN_FILESYSPATH};
+    use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
+    unsafe fn take(value:windows::core::PWSTR)->Option<String>{
+        if value.is_null(){return None;}
+        unsafe{
+            let text=value.to_string().ok();
+            CoTaskMemFree(Some(value.0.cast()));
+            text
+        }
+    }
+    unsafe fn query(path:&Path,win:Option<&Window>)->Option<Vec<PathBuf>>{
+        unsafe{
+            let mut key=PROPERTYKEY::default();
+            PSGetPropertyKeyFromName(w!("System.AppUserModel.ID"),&mut key).ok()?;
+            let read=|store:IPropertyStore|->Option<String>{
+                let value=store.GetValue(&key).ok()?;
+                take(PropVariantToStringAlloc(&value).ok()?).filter(|s|!s.trim().is_empty())
+            };
+            let id=win.and_then(|w|{
+                let mut pid=0;
+                let h=HWND(w.handle as _);
+                GetWindowThreadProcessId(h,Some(&mut pid));
+                if w.pid!=pid || pid==0{return None;}
+                read(SHGetPropertyStoreForWindow(h).ok()?)
+            }).or_else(||{
+                let file=windows::core::HSTRING::from(path.as_os_str());
+                read(SHGetPropertyStoreFromParsingName(&file,None,GPS_DEFAULT).ok()?)
+            })?;
+            let shell:IApplicationDocumentLists=CoCreateInstance(&ApplicationDocumentLists,None,CLSCTX_INPROC_SERVER).ok()?;
+            shell.SetAppID(&windows::core::HSTRING::from(id)).ok()?;
+            let mut out=Vec::new();
+            for mode in [ADLT_RECENT,ADLT_FREQUENT]{
+                let Ok(arr)=shell.GetList::<IObjectArray>(mode,6) else{continue;};
+                for i in 0..arr.GetCount().unwrap_or(0).min(6){
+                    let Ok(item)=arr.GetAt::<IShellItem>(i) else{continue;};
+                    let Some(text)=item.GetDisplayName(SIGDN_FILESYSPATH).ok().and_then(|s|take(s)) else{continue;};
+                    let p=PathBuf::from(text);
+                    if p.is_absolute() && !out.contains(&p){out.push(p);}
+                    if out.len()>=4{return Some(out);}
+                }
+            }
+            Some(out)
+        }
+    }
+    unsafe{
+        if CoInitializeEx(None,COINIT_MULTITHREADED).is_err(){return Vec::new();}
+        let out=query(path,win).unwrap_or_default();
+        CoUninitialize();
+        out
+    }
 }

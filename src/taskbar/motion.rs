@@ -143,16 +143,16 @@ pub(super) struct Stretch {
 }
 impl Stretch {
     pub(super) fn room(l: Layout, available: f32) -> Vec2 {
-        vec2((available - l.width).clamp(0., 88. * l.zoom), 16. * l.zoom)
+        vec2((available - l.width).clamp(0., 106. * l.zoom), 78. * l.zoom)
     }
     fn new(l: Layout, room: Vec2, focus: f32, strength: f32) -> Self {
         let side = room.x * 0.5 * (strength*0.93).clamp(0.,1.);
         Self {
             focus: focus.clamp(0., l.width),
-            spread: side * 0.84,
-            pad: side * 0.16,
-            rise: room.y*(strength*0.93).clamp(-0.08,1.),
-            reach: l.pitch * 2.75,
+            spread: side * 0.93,
+            pad: side * 0.07,
+            rise: 2.*l.zoom*(strength*0.93).clamp(-0.08,1.),
+            reach: l.pitch * 2.45,
         }
     }
     fn offset(self, x: f32) -> f32 {

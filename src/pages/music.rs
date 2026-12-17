@@ -271,6 +271,10 @@ impl App {
                 c.faded(hover).circle(x, y, 4.5, theme::WHITE);
             }
         }
+        if glass && has && length>0. && estimate.is_none(){
+            c.ring_centered(x,y,4.8,1.2,Color32::from_black_alpha(164));
+            c.circle(x,y,3.7+hover*0.5,Color32::WHITE);
+        }
         if let Some(seconds) = user_value.filter(|_| hit.clicked() || hit.drag_stopped()) {
             self.music_seek_ui = Some((seconds, self.media.title.clone()));
             self.music_seek_quiet_until = self.t + 2.5;
@@ -551,7 +555,7 @@ impl App {
         let right = self.music_content_right(c);
         let left = self.music_split(c);
         let width = right - left;
-        let face = c.clipped(left, 30., width, 54.);
+        let face = c.clipped(left, 30., width, 62.);
         let Some(lyrics) = self.ly.lyrics.as_ref() else {
             let status = if self.ly.loading {
                 crate::tr!("正在查找歌词…", "Finding lyrics…")
@@ -563,10 +567,10 @@ impl App {
             };
             let x=left+width*0.5;
             let failed=self.ly.error.is_some();
-            face.centered_text(x,if failed {48.} else {57.},&face.fit(status,10.5,W::Regular,width-8.),10.5,W::Regular,theme::GRAY,H::Center);
+            face.centered_text(x,if failed {51.} else {61.},&face.fit(status,10.5,W::Regular,width-8.),10.5,W::Regular,theme::GRAY,H::Center);
             if failed {
-                face.centered_text(x,69.,crate::tr!("点击重试","Click to retry"),10.,W::Semibold,theme::CYAN,H::Center);
-                if c.hit(left, 30., width, 54., "lyrics-retry")
+                face.centered_text(x,72.,crate::tr!("点击重试","Click to retry"),10.,W::Semibold,theme::CYAN,H::Center);
+                if c.hit(left, 30., width, 62., "lyrics-retry")
                     .on_hover_text(crate::tr!("重新查询当前歌曲的歌词", "Look up lyrics again"))
                     .clicked()
                 {
@@ -604,7 +608,7 @@ impl App {
                 (10.5, W::Regular, theme::GRAY)
             };
             let row = face.faded((1. - 0.34 * distance.abs()).clamp(0., 1.));
-            let y=57.+18.*distance;
+            let y=61.+20.*distance;
             if selected {
                 let elapsed=self.lyric_position()-line.t;
                 let duration=lyrics.lines.get(i+1).map(|next|next.t-line.t).filter(|d|*d>0.);
@@ -615,8 +619,8 @@ impl App {
                 row.centered_text(left+width/2.,y,&fitted,size,weight,ink,H::Center);
             }
             if align && !line.text.trim().is_empty() {
-                let top = (48. + 18. * distance).max(30.);
-                let bottom = (66. + 18. * distance).min(84.);
+                let top = (y-10.).max(30.);
+                let bottom = (y+10.).min(92.);
                 if bottom > top && c.hit(left, top, width, bottom-top, ("lyrics-align", i))
                     .on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
                 {

@@ -60,6 +60,7 @@ impl App {
     fn animate_axes(&mut self, dt: f32, (bw, bh): (f32, f32), full: f32) {
         self.page_height.target = full;
         if self.open { self.h.target = full; }
+        let previous=(self.w.pos,self.h.pos);
         self.page_height.step(dt);
         self.h.step(dt);
         self.w.step(dt);
@@ -78,9 +79,11 @@ impl App {
         }
         if !self.open {
             // Let each axis cross the resting size. Absorb extreme travel on very small strips.
-            for (axis,min) in [(&mut self.w,bw),(&mut self.h,bh)]{
+            // Only catch an actual inward overshoot. A newly arriving HUD can
+            // raise the target above the entire old strip in a single frame.
+            for (axis,min,prior) in [(&mut self.w,bw,previous.0),(&mut self.h,bh,previous.1)]{
                 let floor=min-(min*0.095).min(9.);
-                if axis.pos<floor {axis.pos=floor;axis.vel=axis.vel.abs()*0.38;}
+                if prior>=floor && axis.pos<floor && axis.vel<0. {axis.pos=floor;axis.vel=axis.vel.abs()*0.38;}
             }
         }
         for dot in &mut self.dots { dot.step(dt); }

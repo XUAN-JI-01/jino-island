@@ -25,7 +25,7 @@ pub(crate) fn paint_setting_switch(
     let rail = Rect::from_center_size(center, vec2(SETTINGS_SWITCH_W, 20.));
     let muted = Brush::StrongControl.get(ctx);
     if value {
-        p.rect_filled(rail, 10., crate::settings_theme::accent(ctx));
+        p.rect_filled(rail, 10., crate::settings_theme::selection(ctx));
     } else {
         if let Some(palette) = prefs.contrast {
             p.rect_filled(rail, 10., palette.surface);
@@ -49,7 +49,7 @@ pub(crate) fn paint_setting_switch(
         Rect::from_center_size(at, thumb),
         7.,
         if value {
-            crate::settings_theme::on_accent(ctx)
+            crate::settings_theme::selected_ink(ctx)
         } else {
             muted
         },
@@ -450,10 +450,8 @@ pub(crate) fn settings_apply_style(ui: &mut Ui) {
         part.bg_stroke = border;
         part.fg_stroke.color = ink;
     }
-    v.selection.bg_fill = prefs
-        .contrast
-        .map_or(accent.gamma_multiply(0.26), |c| c.highlight);
-    v.selection.stroke.color = prefs.contrast.map_or(accent, |c| c.on_highlight);
+    v.selection.bg_fill=crate::settings_theme::selection(&ctx);
+    v.selection.stroke.color=crate::settings_theme::selected_ink(&ctx);
 }
 pub(crate) fn settings_modal_frame(ctx: &egui::Context) -> egui::Frame {
     egui::Frame {

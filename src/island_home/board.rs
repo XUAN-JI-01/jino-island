@@ -12,7 +12,7 @@ pub(super) const LABELS: [&str; 26] = [
     "音量",
     "时钟与 Jino",
     "处理器",
-    "电量与内存",
+    "内存占用",
     "日历",
     "存储",
     "设备",
@@ -615,11 +615,29 @@ impl App {
             }
         });
         let list=groups.iter().find(|(_,list)|list.contains(&id)).unwrap().1;
+        let scale=((ui.available_width()-22.)/278.).clamp(0.3,0.82);
+        // Each outline uses the same scale, including previously resized tiles.
         ui.horizontal_wrapped(|ui|{
-            for &item in list{
-                let added=current.iter().any(|t| t[0] as usize==item);
-                let title=if added{format!("{}  ✓",label(item))}else{label(item).to_string()};
-                if ui.selectable_label(item==id,title).clicked(){id=item;}
+            for &item in list {
+                let member=current.iter().find(|t| t[0] as usize==item);
+                let dims=rect(member.copied().unwrap_or(BASE[item])).size();
+                let label=if member.is_some(){format!("{}  ✓",label(item))}else{label(item).to_string()};
+                let w=(dims.x*scale+18.).max(108.);
+                let (slot,response)=ui.allocate_exact_size(vec2(w,dims.y*scale+50.),egui::Sense::click());
+                let selected=id==item;
+                let ink=ui.visuals().text_color();
+                let color=if selected{crate::settings_theme::selection(ui.ctx())}else{crate::paint::alpha(ink,if response.hovered(){0.12}else{0.05})};
+                ui.painter().rect_filled(slot,10.,color);
+                let ink=if selected{crate::settings_theme::selected_ink(ui.ctx())}else{ink};
+                let target=Rect::from_center_size(slot.center()-vec2(0.,16.),dims*scale);
+                ui.painter().rect_stroke(target,(target.height()/2.).min(8.),(1.,crate::paint::alpha(ink,0.7)),egui::StrokeKind::Inside);
+                for (text,y,font) in [(label,slot.bottom()-27.,11.),(format!("{:.0} × {:.0}",dims.x,dims.y),slot.bottom()-12.,10.)]{
+                    let mut job=crate::paint::island_text(&text,font,ink,W::Semibold);
+                    job.wrap=egui::text::TextWrapping::truncate_at_width(w-8.);
+                    let g=ui.painter().layout_job(job);
+                    ui.painter().galley(pos2(slot.center().x,y)-g.mesh_bounds.center().to_vec2(),g,ink);
+                }
+                if response.clicked(){id=item;}
             }
         });
         ui.ctx().data_mut(|d|d.insert_temp(key,id));
@@ -710,7 +728,7 @@ fn label(id: usize) -> &'static str {
             "Volume",
             "Clock & Jino",
             "Processor",
-            "Battery / RAM",
+            "Memory usage",
             "Calendar",
             "Storage",
             "Devices",
