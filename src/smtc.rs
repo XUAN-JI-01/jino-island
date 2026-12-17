@@ -23,6 +23,9 @@ pub(crate) mod player_process;
 mod player_seek;
 #[path = "public_players.rs"]
 mod public_players;
+pub(crate) fn is_cloud_music(source: &str) -> bool {
+    public_players::netease(source)
+}
 use artwork::decode_artwork;
 use artwork::ArtworkCache;
 #[cfg(windows)]

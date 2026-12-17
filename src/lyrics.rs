@@ -235,6 +235,43 @@ impl Query<'_> {
     }
 }
 
+// Prepare this *before* fetching lyrics. A new search already supplies
+// duration metadata. Only a pre-existing LRC or a direct ID skips that search.
+pub(crate) struct DurationRepair {
+    path: std::path::PathBuf,
+    id: Option<u64>,
+}
+
+impl DurationRepair {
+    pub(crate) fn prepare(source: &str, title: &str, artist: &str, duration: f64, id: Option<u64>) -> Option<Self> {
+        if !crate::smtc::is_cloud_music(source) || duration > 0. || title.trim().is_empty() || artist.trim().is_empty() {
+            return None;
+        }
+        let id = id.filter(|n| *n > 0);
+        let mut path = cache_path(title, artist, duration);
+        if let Some(n) = id {
+            path.set_file_name(format!("netease-{n}.lrc"));
+        }
+        (id.is_some() || path.is_file() || cache::negative_path(&path).is_file())
+            .then_some(Self { path, id })
+    }
+
+    pub(crate) fn resolve(self, source: &str, title: &str, artist: &str, last: f64) -> Option<f64> {
+        let started = Instant::now();
+        let result = catalog::lookup_duration(SERVICES[0]?, title, artist, self.id, last);
+        let status = match result {
+            Ok(Some(seconds)) => {
+                cache::attach_duration(&self.path, seconds);
+                "时长:已按曲目补全"
+            }
+            Ok(None) => "时长:没有唯一匹配",
+            Err(_) => "时长:曲目查询失败",
+        };
+        diagnostic(source, title, artist, status, started.elapsed());
+        result.ok().flatten()
+    }
+}
+
 pub fn fetch_for_source(
     source: &str,
     track: &str,
@@ -293,6 +330,13 @@ pub fn fetch_for_display_with(
         None => query.player(source).map(|lyrics| (lyrics, false)),
     };
     let summary = outcome(result.as_ref().map(|(lyrics, _)| lyrics));
+    if crate::smtc::is_cloud_music(source) && duration <= 0. {
+        trace(|| if result.as_ref().is_ok_and(|(l, _)| l.recording_seconds.is_some()) {
+            "时长:已从曲目或缓存读取".into()
+        } else {
+            "时长:歌词未附带".into()
+        });
+    }
     let steps = take_trace();
     if !cfg!(test) {
         diagnostic(

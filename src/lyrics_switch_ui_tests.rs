@@ -157,3 +157,81 @@ fn artist_filled_in_later_requeries_lyrics_with_the_full_credit(){
     assert_eq!(second,Some(("微风细雨".into(),"邓丽君".into())),"补上歌手后要按完整署名重新查询");
     finish(&mut h,release);
 }
+
+
+#[test]
+fn cloud_duration_without_playhead_survives_then_switches_cleanly() {
+    use crate::smtc::{LyricFallback, Published};
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = H::new();
+    lyrics_on(&mut h);
+    let (release, _) = busy(&mut h);
+    let mut m = song("cloudmusic.exe", "沿途的风", "演示音乐", 0.);
+    m.position = 0.;
+    m.published = Some(Published {
+        status: true, rate: 1., seek: true,
+        lyric_fallback: Some(LyricFallback::AwaitingLine),
+        ..Default::default()
+    });
+    h.app.show_page(crate::app::MUSIC_PAGE);
+    showing(&mut h, &m, "[00:01]测试第一句\n[00:12]测试第二句");
+    let (tx, rx) = std::sync::mpsc::channel();
+    h.app.ly.duration_rx = Some(rx);
+    tx.send(184.5).unwrap();
+    let visible = |h: &H, text: &str| h.shapes.iter().any(|s|
+        matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == text));
+    let seek_id = egui::Id::new(("card-drag", true, "m-seek"));
+    for index in 0..2 {
+        if index == 1 {
+            h.media.published.as_mut().unwrap().lyric_fallback = Some(LyricFallback::Estimated);
+            h.media.position = 14.;
+        }
+        h.hover(H::local(170., 70.), 0.8);
+        assert!(visible(&h, "03:04"), "total should be visible even without a position");
+        assert_eq!(visible(&h, "--:--"), index == 0);
+        assert_eq!(visible(&h, "估算"), index == 1);
+        assert!(!h.app.media.can_seek() && h.ctx.read_response(seek_id).is_none());
+        assert_eq!(h.app.media.duration, 0.);
+    }
+    h.media.duration = 200.;
+    h.frame(vec![]);
+    assert_eq!(h.app.music_duration_hint(), Some(200.));
+    let (late, rx) = std::sync::mpsc::channel();
+    h.app.ly.duration_rx = Some(rx);
+    h.media.title = "另一首歌".into();
+    h.media.duration = 0.;
+    h.frame(vec![]);
+    assert!(late.send(299.).is_err());
+    assert_eq!(h.app.music_duration_hint(), None);
+    assert!(!visible(&h, "03:04"));
+    finish(&mut h, release);
+}
+
+#[test]
+#[ignore = "Render synthetic CloudMusic timeline states from the first texture upload"]
+fn cloud_runtime_gallery() {
+    use crate::smtc::{LyricFallback, Published};
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let path = std::path::PathBuf::from(std::env::var_os("CAPSULE_DESK_SHOTS").unwrap());
+    for (timing, name) in [(LyricFallback::AwaitingLine, "duration-only"), (LyricFallback::Estimated, "duration-estimated")] {
+        let mut h = H::new();
+        h.app.opts.fetch_lyrics = false;
+        h.app.show_lyrics = true;
+        h.app.settings.visible_pages.fill(true);
+        h.app.settings.skin = crate::model::Skin::Classic;
+        h.media = song("cloudmusic.exe", "沿途的风", "演示音乐", 0.);
+        h.media.position = if timing == LyricFallback::Estimated { 66. } else { 0. };
+        h.media.volume = Some((62, false));
+        h.media.published = Some(Published {
+            status: true, rate: 1., window_controls: true,
+            lyric_fallback: Some(timing), ..Default::default()
+        });
+        h.app.media.clone_from(&h.media);
+        let mut text = crate::lyrics::parse_lrc("[00:50]月色落在山脊上\n[01:00]小岛在晚风里摇晃\n[01:15]等远处的第一盏灯亮");
+        text.recording_seconds = Some(184.5);
+        h.app.set_lyrics(&h.media.title, &h.media.artist, 0., text);
+        h.app.show_page(crate::app::MUSIC_PAGE);
+        h.app.forced_open_until = 30.;
+        shoot_feature(&mut h, &mut feature_raster(), &path, name, 85, None, "2026-12-17");
+    }
+}

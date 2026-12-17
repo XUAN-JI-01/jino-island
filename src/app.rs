@@ -672,6 +672,8 @@ pub(crate) struct LyricsState {
     pub manual_retry: bool,
     pub lyrics: Option<lyrics::Lyrics>,
     pub rx: Option<std::sync::mpsc::Receiver<Result<(lyrics::Lyrics,bool), lyrics::FetchError>>>,
+    pub duration_rx: Option<std::sync::mpsc::Receiver<f64>>,
+    pub recording_seconds: Option<f64>,
 }
 
 struct PositionDrag {
@@ -1295,6 +1297,20 @@ impl App {
         (position - self.settings.lyric_delay_ms as f64 / 1000.0) as f32
     }
 
+    /// Read-only duration for the current recording. Never mutate SMTC
+    /// capabilities, the lyric cache key or the player's seek bounds.
+    pub(crate) fn music_duration_hint(&self) -> Option<f64> {
+        if self.media.duration.is_finite() && self.media.duration > 0. {
+            return Some(self.media.duration);
+        }
+        if self.lyric_fallback().is_none() || !lyric_key_matches(&self.ly.key, &self.media) {
+            return None;
+        }
+        self.ly.recording_seconds
+            .or_else(|| self.ly.lyrics.as_ref()?.recording_seconds)
+            .filter(|s| (1.0..=86400.).contains(s))
+    }
+
     pub(crate) fn lyric_fallback(&self) -> Option<crate::smtc::LyricFallback> {
         self.media.published.and_then(|flags| flags.lyric_fallback)
     }
@@ -1333,7 +1349,7 @@ impl App {
         } else { 0.0 };
         if let Some((lyrics, index)) = self.current_island_lyrics() {
             if let Some((i, line)) = index.map(|i| (i, &lyrics.lines[i])).filter(|(_, l)| !l.text.trim().is_empty()) {
-                let end = lyrics.lines.get(i + 1).map_or(self.media.duration as f32, |next| next.t);
+                let end = lyrics.lines.get(i + 1).map_or_else(|| self.music_duration_hint().unwrap_or(0.) as f32, |next| next.t);
                 let elapsed = self.lyric_position() - line.t + between_reports;
                 return Line::layout(ctx, line.text.trim(), theme::WHITE, elapsed, (end > line.t).then_some(end - line.t));
             }
@@ -2545,6 +2561,9 @@ impl App {
         let (title, artist) = lyric_query_fields(media);
         let job=LyricsJob {source:media.source.clone(),title,artist,
             duration:media.duration,song_id:media.song_id,manual:self.ly.manual_retry};
+        // A credit refinement can retain the text but not the prior edition's runtime.
+        let mut keep = keep;
+        if let Some(text) = &mut keep { text.recording_seconds = None; }
         self.ly=LyricsState {key,loading:keep.is_none(),lyrics:keep,song:Some(LyricSong::of(media)),
             song_id:media.song_id,attempts,pending:Some(job),..Default::default()};
     }

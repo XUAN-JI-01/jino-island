@@ -1,10 +1,10 @@
 # Jino的小岛
 
-**Windows 10 / 11 x64 · V1.2.12 白色滑杆与展开动效 · XUAN-JI**
+**Windows 10 / 11 x64 · V1.2.13 网易云音乐时长修复 · XUAN-JI**
 
 Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。专注时，把它收成一条进度条。想调音量、看日历或打开常用应用，把鼠标移到那双点阵眼睛上就好。
 
-[下载安装包](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.12/Jino-Island-v1.2.12-windows-x64-Setup.exe)　[便携版 ZIP](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.12/Jino-Island-v1.2.12-windows-x64.zip)　[让 AI 帮我安装](docs/AI-INSTALL.md)　[设计规范](DESIGN.md)　[本版更新](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.2.12)
+[下载安装包](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.13/Jino-Island-v1.2.13-windows-x64-Setup.exe)　[便携版 ZIP](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.13/Jino-Island-v1.2.13-windows-x64.zip)　[让 AI 帮我安装](docs/AI-INSTALL.md)　[设计规范](DESIGN.md)　[本版更新](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.2.13)
 
 ## 单击切换，长按展开
 
@@ -94,7 +94,7 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 
 <p align="center"><img src="docs/images/v1.2.12/music.png" width="48%" alt="音乐封面、同步歌词和播放控制"> <img src="docs/images/v1.2.9/weather.png" width="48%" alt="七日预报和返回概览按钮"></p>
 
-**音乐**　歌词长句在固定宽度内滚动，点歌词或律动条进入音乐卡片。网易云音乐的时间信息不完整时，小岛会尝试读取播放控件。[标有「估算」的进度条](docs/images/v1.2.4/estimate.png)仅供参考，点当前歌词可校准。内置字体补充彝、藏、泰、日、韩等文字的缺字。
+**音乐**　歌词长句在固定宽度内滚动，点歌词或律动条进入音乐卡片。网易云音乐的时间信息不完整时，小岛会尝试读取播放控件。开启歌词后，旧歌词缓存缺少总时长时可在后台按曲目补全。只有总时长时会单独显示在右侧。[标有「估算」的进度条](docs/images/v1.2.13/estimated.png)仅供参考，点当前歌词可校准。内置字体补充彝、藏、泰、日、韩等文字的缺字。
 
 **天气**　展开先看实况和未来五天，点击五日预报区域查看[分时和七日预报](docs/images/v1.2.9/weather.png)。点「返回概览」或按 Esc 退出详情。天气图标来自 [Meteocons](https://github.com/basmilius/weather-icons)。和风天气支持预警提醒。可在天气设置里点「配置教程」查看十步图解。测试连接并选好城市后即可开启。组合模式用 Open-Meteo 获取常规天气，和风提供城市查询和预警。用量以和风控制台为准。
 
@@ -122,7 +122,7 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 
 这是个人非盈利项目。图中为 Windows 客户端使用示例数据运行的界面。不同硬件、播放器和第三方接口的能力有差异。WorkBuddy 部分个人账户仍可能遇到 HTTP 403，真实余额自动同步有待验证。
 
-[使用说明](使用说明.md) · [隐私说明](PRIVACY.md) · [更新日志](CHANGELOG.md) · [校验文件](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.12/SHA256SUMS.txt)
+[使用说明](使用说明.md) · [隐私说明](PRIVACY.md) · [更新日志](CHANGELOG.md) · [校验文件](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.13/SHA256SUMS.txt)
 
 ## 源码
 

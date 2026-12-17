@@ -179,53 +179,75 @@ where
     fallback.ok_or(failure)
 }
 
-// Reuse the search response already needed by the lyric request. Artwork,
-// approximate matches and the final lyric timestamp cannot identify a runtime.
-fn recording_seconds(rows: &[Value], title: &str, artist: &str, id: u64) -> Option<f64> {
-    if artist.trim().is_empty() {
+// Only the exact credit and recording can supply a runtime. A final
+// lyric can rule out a shorter recording, never establish the end time.
+fn recording_seconds(
+    rows: &[Value], title: &str, artist: &str, id: Option<u64>, last_line: f64,
+) -> Option<f64> {
+    let identity = song_identity(title, artist);
+    if identity.0.is_empty() || identity.1.is_empty() {
         return None;
     }
-    let mut matched = None;
     let mut span: Option<f64> = None;
     for row in rows {
-        let Some(name) = row["name"]
-            .as_str()
-            .filter(|n| normalized(n) == normalized(title))
-        else {
-            continue;
-        };
+        let Some(row_id) = row["id"].as_u64().filter(|n| *n > 0) else { continue };
+        if id.is_some_and(|known| row_id != known) { continue; }
+        let Some(name) = row["name"].as_str() else { continue };
         let Some(artists) = row["artists"].as_array().or_else(|| row["ar"].as_array()) else {
             continue;
         };
-        let singers = artists
-            .iter()
-            .filter_map(|a| a["name"].as_str())
-            .collect::<Vec<_>>()
-            .join("/");
-        if singers.is_empty() || !identity::same_song(title, artist, name, &singers) {
-            continue;
-        }
+        let credits = artists.iter().map(|a| a["name"].as_str()).collect::<Option<Vec<_>>>();
+        let Some(credits) = credits else { continue };
+        if identity != song_identity(name, &credits.join("/")) { continue; }
         let secs = row["duration"].as_f64().or_else(|| row["dt"].as_f64())? / 1000.;
-        if !(1.0..=86400.).contains(&secs) || span.is_some_and(|s| (s - secs).abs() > 1.) {
-            return None;
-        }
-        span = Some(secs);
-        if row["id"].as_u64() == Some(id) {
-            matched = Some(secs);
-        }
+        if !(1.0..=86400.).contains(&secs) { return None; }
+        if secs < last_line { continue; }
+        if span.is_some_and(|s| (s - secs).abs() > 1.) { return None; }
+        span.get_or_insert(secs);
     }
-    matched
+    span
+}
+
+fn netease_search(base: &str, keywords: &str) -> Result<Value, FetchError> {
+    let url = format!("{base}/api/search/get/web?s={}&type=1&limit=30", urlencode(keywords));
+    let response = request_json(&url, base)?;
+    if response["code"].as_i64() != Some(200) {
+        return Err(FetchError::Unavailable("网易云搜索未成功".into()));
+    }
+    Ok(response)
+}
+
+pub(super) fn lookup_duration(
+    base: &str, title: &str, artist: &str, id: Option<u64>, last_line: f64,
+) -> Result<Option<f64>, FetchError> {
+    let (value, path) = if let Some(n) = id {
+        (request_json(&format!("{base}/api/song/detail/?id={n}&ids=%5B{n}%5D"), base)?, "/songs")
+    } else {
+        let (song, singer) = identity::terms(title, artist);
+        (netease_search(base, &format!("{song} {singer}"))?, "/result/songs")
+    };
+    if value["code"].as_i64() != Some(200) {
+        return Err(FetchError::Unavailable("网易云曲目查询未成功".into()));
+    }
+    Ok(value.pointer(path).and_then(Value::as_array)
+        .and_then(|rows| recording_seconds(rows, title, artist, id, last_line)))
 }
 
 #[cfg(test)]
 #[test]
 fn netease_duration_requires_an_unambiguous_recording() {
     let mut rows = vec![serde_json::json!({"id":7,"name":"Song","ar":[{"name":"A"}],"dt":184500})];
-    assert_eq!(recording_seconds(&rows, "Song", "A", 7), Some(184.5));
-    assert_eq!(recording_seconds(&rows, "Song", "B", 7), None);
-    assert_eq!(recording_seconds(&rows, "Song", "A", 8), None);
+    assert_eq!(recording_seconds(&rows, "Song", "A", None, 140.), Some(184.5));
+    assert_eq!(recording_seconds(&rows, "Song", "B", None, 0.), None);
+    assert_eq!(recording_seconds(&rows, "Song", "A/B", None, 0.), None);
+    assert_eq!(recording_seconds(&rows, "Song (Live)", "A", None, 0.), None);
+    assert_eq!(recording_seconds(&rows, "Song", "A", Some(8), 0.), None);
     rows.push(serde_json::json!({"id":8,"name":"Song","artists":[{"name":"A"}],"duration":174000}));
-    assert_eq!(recording_seconds(&rows, "Song", "A", 7), None);
+    assert_eq!(recording_seconds(&rows, "Song", "A", None, 0.), None);
+    assert_eq!(recording_seconds(&rows, "Song", "A", None, 176.), Some(184.5));
+    assert_eq!(recording_seconds(&rows, "Song", "A", Some(8), 0.), Some(174.));
+    assert_eq!(recording_seconds(&rows, "Song", "A", Some(8), 176.), None);
+    assert_eq!(recording_seconds(&rows, "Song", "A", None, 185.), None);
 }
 
 pub(super) fn fetch_netease(base: &str, title: &str, artist: &str, duration: f64) -> Reply {
@@ -234,14 +256,9 @@ pub(super) fn fetch_netease(base: &str, title: &str, artist: &str, duration: f64
         .into_iter()
         .enumerate()
     {
-        let url = format!(
-            "{base}/api/search/get/web?s={}&type=1&limit=30",
-            urlencode(&keywords)
-        );
-        let response = match request_json(&url, base) {
-            Ok(value) if value["code"].as_i64() == Some(200) => value,
-            _ if i > 0 => break,
-            Ok(_) => return Err(FetchError::Unavailable("网易云搜索未成功".into())),
+        let response = match netease_search(base, &keywords) {
+            Ok(value) => value,
+            Err(_) if i > 0 => break,
             Err(error) => return Err(error),
         };
         let Some(rows) = response.pointer("/result/songs").and_then(Value::as_array) else {
@@ -251,11 +268,11 @@ pub(super) fn fetch_netease(base: &str, title: &str, artist: &str, duration: f64
         if !ids.is_empty() {
             return load_recordings(ids, |id| {
                 let mut lyrics = fetch_netease_song(base, id)?;
-                if lyrics.synced && duration <= 0. {
-                    lyrics.recording_seconds =
-                        recording_seconds(rows, title, artist, id).filter(|secs| {
-                            lyrics.lines.last().is_some_and(|l| f64::from(l.t) <= *secs)
-                        });
+                if duration <= 0. {
+                    let last = lyrics.lines.last().map_or(0., |l| f64::from(l.t));
+                    // A search suggestion is not a player-supplied song ID.
+                    lyrics.recording_seconds = recording_seconds(rows, title, artist, None, last)
+                        .filter(|_| recording_seconds(rows, title, artist, Some(id), last).is_some());
                 }
                 Ok(lyrics)
             });

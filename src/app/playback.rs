@@ -97,6 +97,16 @@ impl App {
     }
 
     fn receive_lyrics(&mut self) {
+        if let Some(rx) = &self.ly.duration_rx {
+            match rx.try_recv() {
+                Ok(seconds) => {
+                    self.ly.recording_seconds = Some(seconds);
+                    self.ly.duration_rx = None;
+                }
+                Err(TryRecvError::Disconnected) => self.ly.duration_rx = None,
+                Err(TryRecvError::Empty) => {}
+            }
+        }
         let Some(answer) = self.ly.rx.as_ref().map(|rx| rx.try_recv()) else { return; };
         let result = match answer {
             Err(TryRecvError::Empty) => return,
@@ -154,12 +164,32 @@ impl App {
         let Some(slot) = crate::resources::LYRICS.acquire() else { return; };
         let Some(query) = self.ly.pending.take() else { return; };
         let (sender, receiver) = mpsc::channel();
+        let (duration_tx, duration_rx) = mpsc::channel();
         self.ly_worker = slot.spawn(move || {
+            let repair = lyrics::DurationRepair::prepare(
+                &query.source, &query.title, &query.artist, query.duration, query.song_id,
+            );
             let answer = lyrics::fetch_for_display_with(&query.source, &query.title, &query.artist, query.duration, query.song_id, None, query.manual);
-            let _ = sender.send(answer);
+            let last = match &answer {
+                Ok((text, _)) if text.recording_seconds.is_none() =>
+                    Some(text.lines.last().map_or(0., |l| f64::from(l.t))),
+                Err(lyrics::FetchError::NotFound) => Some(0.),
+                _ => None,
+            };
+            // Publish the cached lines immediately. Both receivers belong to
+            // this track and are dropped together on a switch.
+            if sender.send(answer).is_err() { return; }
+            if let Some((repair, last)) = repair.zip(last) {
+                if let Some(seconds) = repair.resolve(&query.source, &query.title, &query.artist, last) {
+                    let _ = duration_tx.send(seconds);
+                }
+            }
         });
         match &self.ly_worker {
-            Some(_) => self.ly.rx = Some(receiver),
+            Some(_) => {
+                self.ly.rx = Some(receiver);
+                self.ly.duration_rx = Some(duration_rx);
+            }
             None => { self.ly.key.clear(); self.ly.loading = false; self.ly.rx = None; }
         }
     }

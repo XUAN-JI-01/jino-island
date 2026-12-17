@@ -38,7 +38,8 @@ impl Continuity {
         let mut position = None;
         let mut duration = media.duration;
         let unverified = (!media.has_timeline() && media.sampled_at.is_none()
-            && media.position > 0. && media.position < duration).then_some(media.position);
+            && media.position > 0. && media.position < 86400.
+            && (duration <= 0. || media.position < duration)).then_some(media.position);
         if media.has_timeline() {
             let elapsed = if media.playing {
                 now.saturating_duration_since(media.sampled_at.unwrap())
@@ -277,6 +278,20 @@ mod tests {
             assert!(!m.has_timeline() && !m.can_seek());
         }
     }
+    #[test]
+    fn netease_moving_position_without_end_stays_read_only() {
+        let mut state = Continuity::default();
+        let now = Instant::now();
+        for (sec, raw, expected) in [(0, 42., None), (1, 42., None), (2, 43., Some(43.)), (3, 0., Some(44.))] {
+            let mut media = song("A", true);
+            media.position = raw;
+            state.update(&mut media, now + Duration::from_secs(sec));
+            assert_eq!(media.sampled_at.map(|_| media.position), expected);
+            assert_eq!(media.duration, 0.);
+            assert!(!media.has_timeline() && !media.can_seek());
+        }
+    }
+
     #[test]
     fn only_observed_transitions_start_a_new_lyric_clock() {
         let mut state = Continuity::default();

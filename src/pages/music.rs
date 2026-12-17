@@ -119,11 +119,7 @@ impl App {
         self.lyric_fallback()?;
         if self.waiting_for_lyric_line() {return None;}
         let elapsed = self.ly.line_anchor.map_or(self.media.position, |(t, _)| t);
-        let total = if self.media.duration > 0. {
-            self.media.duration
-        } else {
-            self.ly.lyrics.as_ref()?.recording_seconds?
-        };
+        let total = self.music_duration_hint()?;
         (total.is_finite() && (0.0..total).contains(&elapsed)).then_some((elapsed, total))
     }
 
@@ -176,7 +172,9 @@ impl App {
             Color32::from_rgb(78, 78, 82)
         };
         c.centered_text(start, base, &mmss(playhead), font, W::Regular, color, H::Left);
-        let rest = if has && length <= 0. {
+        let rest = if estimate.is_some() {
+            mmss(length)
+        } else if has && length <= 0. {
             "--:--".into()
         } else {
             format!("-{}", mmss(length - playhead))
@@ -190,8 +188,8 @@ impl App {
             };
             c.centered_text(start + width * 0.5, base, label, 10., W::Regular, theme::GRAY, H::Center);
             hit.clone().on_hover_text(crate::tr!(
-                "未收到完整播放时间。进度仅供参考，可点击当前歌词校准。",
-                "No live timeline. Click the current lyric to align this estimate."
+                "右侧为总时长。当前进度为估算，可点击当前歌词校准。",
+                "Total duration is on the right. Click the current lyric to align the estimated position."
             ));
         }
         let glass = self.glassy();
@@ -286,18 +284,33 @@ impl App {
         let compatibility = self.lyric_fallback().is_some() || np.published.is_some_and(|p| p.window_controls);
         if compatibility {
             let synced = self.show_lyrics && self.ly.lyrics.as_ref().is_some_and(|l| l.synced);
-            let hint = if self.waiting_for_lyric_line() && synced {
-                crate::tr!("未收到播放位置 · 点当前歌词对齐", "Position unavailable · Click a lyric to align")
-            } else if !self.waiting_for_lyric_line() && synced {
-                crate::tr!("未收到总时长 · 点歌词可校准", "Duration unavailable · Click a lyric to align")
-            } else {
-                crate::tr!("未收到完整播放时间", "Waiting for playback time")
-            };
             let start = TIMELINE.0;
             let width = self.music_content_right(c) - start;
+            let base = TIMELINE.2 + 14. - 12.;
             c.fill(start, TIMELINE.2 - 12. - 1.75, width, 3.5, 1.75, theme::TRACK);
-            c.text(start + width * 0.5, 103., &c.fit(hint, 10.5, W::Regular, width), 10.5, W::Regular, theme::GRAY, H::Center);
-            if c.hit(start, 78., width, 29., "current-music-player")
+            let total = self.music_duration_hint();
+            let waiting = self.waiting_for_lyric_line();
+            let hint = if waiting && synced {
+                crate::tr!("点当前歌词对齐", "Click a lyric to align")
+            } else if waiting {
+                crate::tr!("未收到播放位置", "Waiting for position")
+            } else if synced && total.is_none() {
+                crate::tr!("估算 · 点歌词校准", "Estimated · Align lyrics")
+            } else {
+                crate::tr!("等待播放时间", "Waiting for timing")
+            };
+            let elapsed = self.ly.line_anchor.map_or(np.position, |(t, _)| t);
+            let position = if !waiting && self.lyric_fallback().is_some()
+                && total.is_none() && elapsed.is_finite() && elapsed >= 0. {
+                format!("≈{}", mmss(elapsed))
+            } else { "--:--".to_owned() };
+            let length = total.map_or_else(|| "--:--".to_owned(), mmss);
+            let gutter = c.text_w(&position, 11., W::Regular).max(c.text_w(&length, 11., W::Regular)) + 8.;
+            let middle = c.fit(hint, 10., W::Regular, (width - 2. * gutter).max(0.));
+            c.centered_text(start, base, &position, 11., W::Regular, theme::GRAY, H::Left);
+            c.centered_text(start + width * 0.5, base, &middle, 10., W::Regular, theme::GRAY, H::Center);
+            c.centered_text(start + width, base, &length, 11., W::Regular, theme::WHITE, H::Right);
+            if c.hit(start, 78., width, 33., "current-music-player")
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(crate::tr!("打开网易云音乐，查看播放器进度", "Open CloudMusic to check playback"))
                 .clicked()

@@ -93,6 +93,19 @@ pub(super) fn read_cache(path: &Path) -> Option<Lyrics> {
         .then_some(lyrics)
 }
 
+// Upgrade an old cache in place without re-serializing timestamps, tags
+// or translated lines. The ordinary reader still validates every hint.
+pub(super) fn attach_duration(path: &Path, seconds: f64) {
+    if !(1.0..=86400.).contains(&seconds) { return; }
+    let Some(raw) = read_limited(path, None) else { return };
+    let body = if raw.starts_with("[jino-duration:") {
+        raw.split_once('\n').map_or("", |(_, rest)| rest)
+    } else { &raw };
+    if !body.trim().is_empty() {
+        store(path, &format!("[jino-duration:{seconds}]\n{body}"));
+    }
+}
+
 pub(super) fn write_cache(path: &Path, lyrics: &Lyrics) {
     let mut raw = String::new();
     if let Some(span) = lyrics.recording_seconds {

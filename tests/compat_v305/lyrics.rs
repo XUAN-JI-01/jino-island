@@ -513,6 +513,46 @@ mod tests {
     }
 
     #[test]
+    fn cloud_duration_upgrades_old_lyrics_and_checks_ids() {
+        let path = std::env::temp_dir().join(format!("jino-repair-{}-{:?}.lrc",
+            std::process::id(), std::thread::current().id()));
+        let old = "[ar:Demo]\n[00:00.20]A\n[00:03.789]B\n";
+        std::fs::write(&path, old).unwrap();
+        let row = serde_json::json!({"id":27,"name":"Song","ar":[{"name":"Demo"}],"dt":184500});
+        let (base, worker) = serve(vec![
+            ("200 OK", serde_json::json!({"code":200,"result":{"songs":[row.clone()]}}).to_string()),
+            ("200 OK", serde_json::json!({"code":200,"songs":[row.clone()]}).to_string()),
+            ("200 OK", serde_json::json!({"code":200,"songs":[row]}).to_string()),
+        ]);
+        let seconds = catalog::lookup_duration(&base,"Song","Demo",None,3.789).unwrap().unwrap();
+        assert_eq!(seconds,184.5);
+        assert_eq!(catalog::lookup_duration(&base,"Song","Demo",Some(27),3.789).unwrap(),Some(seconds));
+        assert_eq!(catalog::lookup_duration(&base,"Song","Demo",Some(42),3.789).unwrap(),None);
+        worker.join().unwrap();
+        cache::attach_duration(&path, seconds);
+        cache::attach_duration(&path, seconds);
+        let upgraded = read_cache(&path).unwrap();
+        assert_eq!(upgraded.recording_seconds,Some(seconds));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(),format!("[jino-duration:184.5]\n{old}"));
+        assert!(DurationRepair::prepare("QQMusic.exe","Song","Demo",0.,Some(27)).is_none());
+        assert!(DurationRepair::prepare("cloudmusic.exe","Song","Demo",150.,Some(27)).is_none());
+        assert!(DurationRepair::prepare("cloudmusic.exe","Song","Demo",0.,Some(27)).is_some());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    #[ignore = "Live public NetEase catalogue fixture, no local playback data"]
+    fn live_cloud_runtime_fixture() {
+        let base = "https://music.163.com";
+        let artist = "冯沁苑(买辣椒也用券)";
+        let expected = Some(325.868);
+        for id in [None, Some(1330348068)] {
+            let total = catalog::lookup_duration(base, "起风了", artist, id, 310.).unwrap();
+            assert_eq!(total, expected);
+        }
+    }
+
+    #[test]
     fn cached_lyrics_preserve_timing_and_invalid_caches_are_ignored() {
         let path = std::env::temp_dir().join(format!(
             "daozai-lrc-cache-{}-{:?}.lrc",

@@ -71,15 +71,17 @@ fn read_time(
 
 fn cloud_parts(start: i64, end: i64, pos: Option<i64>, updated: i64) -> (f64, f64) {
     const SECOND: i64 = 10_000_000;
-    let Some(span) = end
-        .checked_sub(start)
-        .filter(|v| (SECOND..=86400 * SECOND).contains(v))
-    else {
-        return (0., 0.);
+    // CloudMusic may leave both bounds at zero while Position moves.
+    // These samples are only candidates for the read-only lyric clock.
+    let span = match end.checked_sub(start) {
+        Some(v) if (SECOND..=86400 * SECOND).contains(&v) => v,
+        Some(0) if start == 0 => 0,
+        _ => return (0., 0.),
     };
+    let limit = if span == 0 { 86400 * SECOND } else { span };
     let raw = pos
         .and_then(|v| v.checked_sub(start))
-        .filter(|v| updated == 0 && (1..span).contains(v))
+        .filter(|v| (updated == 0 || span == 0) && (1..limit).contains(v))
         .unwrap_or(0);
     (raw as f64 / SECOND as f64, span as f64 / SECOND as f64)
 }
@@ -103,6 +105,9 @@ fn netease_partial_session_is_bounded_and_matching_timeline_wins() {
     assert_eq!(cloud_parts(2 * S, 202 * S, Some(15 * S), 0), (13., 200.));
     assert_eq!(cloud_parts(0, 200 * S, Some(15 * S), 1), (0., 200.));
     assert_eq!(cloud_parts(0, 200 * S, Some(500 * S), 0), (0., 200.));
+    assert_eq!(cloud_parts(0, 0, Some(15 * S), 0), (15., 0.));
+    assert_eq!(cloud_parts(0, 0, Some(i64::MAX), 0), (0., 0.));
+    assert_eq!(cloud_parts(0, 0, Some(-1), 0), (0., 0.));
     assert_eq!(cloud_parts(i64::MIN, i64::MAX, None, 0), (0., 0.));
     let old = NowPlaying {
         source: "cloudmusic.exe".into(),
@@ -379,6 +384,7 @@ pub(crate) fn diagnostic_sessions() -> Result<Vec<serde_json::Value>, MediaQuery
                 .is_some_and(|s| !s.is_empty())
         };
         let mut row = serde_json::json!({"Source":source,"Status":state,"Type":kind,"HasDuration":duration,"HasTitle":has(Props::Title),"HasArtist":has(Props::Artist),"HasAlbum":has(Props::AlbumTitle),"HasThumbnail":meta.as_ref().is_ok_and(|p|p.Thumbnail().is_ok())});
+        row["HasPositivePosition"] = pos.is_some_and(|p| p > 0).into();
         row["PositionInRange"] = valid_pos.into();
         row["HasUpdateTime"] = stamp.is_some_and(|t| t>116444736000000000).into();
         if let Err(error) = meta {
