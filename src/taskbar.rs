@@ -25,6 +25,7 @@ type Gpu<'a> = Option<&'a eframe::egui_wgpu::RenderState>;
 #[cfg(all(windows, not(feature = "sdk-material")))]
 type Gpu<'a> = Option<&'a ()>;
 mod view;
+pub(crate) use view::screen_options;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -38,6 +39,13 @@ pub(crate) struct Preferences {
     pub clock: bool,
     pub smart: bool,
     pub system: bool,
+    pub buttons:[bool;15],
+    pub jump_lists:bool,
+    pub win_numbers:bool,
+    pub display:String,
+    pub scope:u8,
+    pub dwell:u32,
+    pub hidden:bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -50,6 +58,8 @@ impl Default for Preferences {
             clock: true,
             smart: true,
             system: true,
+            buttons:[true,true,true,true,true,true,true,true,true,false,false,false,false,false,false],
+            jump_lists:true,win_numbers:false,display:"edge".into(),scope:0,dwell:280,hidden:false,
         }
     }
 }
@@ -153,6 +163,9 @@ fn group(
 }
 #[derive(Default)]
 pub(crate) struct Runtime {
+    mirrors:HashMap<String,Runtime>,
+    following:String,
+    edge_since:Option<(String,Instant)>,
     icons: art::Icons,
     editor: crate::island_home::ShortcutEditor,
     status: Status,
@@ -164,7 +177,6 @@ pub(crate) struct Runtime {
     items: Vec<Item>,
     offset: usize,
     drag: Option<usize>,
-    confirm: Option<(PathBuf, Instant)>,
     #[cfg(windows)]
     live: Option<Live>,
 }
@@ -177,6 +189,7 @@ struct Status {
     mic: Option<bool>,
     network:Option<bool>,
     language:Option<usize>,
+    playing:bool,
 }
 #[cfg(windows)]
 enum Job {
@@ -184,6 +197,7 @@ enum Job {
     Microphone,
     Tray,
     Invoke(String),
+    Jump(Shortcut),
 }
 #[cfg(windows)]
 enum Reply {
@@ -191,6 +205,7 @@ enum Reply {
     Mute(Option<bool>),
     Tray(Vec<tray::Entry>),
     Invoked(bool),
+    Jumped(bool),
 }
 #[cfg(windows)]
 struct Live {
@@ -243,6 +258,7 @@ impl Live {
                         }
                         Job::Microphone => Reply::Mute(native::microphone(true)),
                         Job::Tray => Reply::Tray(tray::entries()),
+                        Job::Jump(app)=>Reply::Jumped(crate::wechat::show_task_menu(&app.label,&app.target)),
                         Job::Invoke(key) => Reply::Invoked(crate::wechat::invoke_dock_button(&key)),
                     };
                     if done.send(result).is_err() {
@@ -276,6 +292,7 @@ impl Live {
 
 #[derive(Debug, PartialEq)]
 enum Action {
+    Launchpad,Files,Performance,Music,Menu(usize),
     Start,
     Search,
     Desktop,
@@ -291,7 +308,6 @@ enum Action {
     Settings,
     Time,
     Launch(usize),
-    Pin(usize),
     Move(usize, usize),
 }
 impl App {
@@ -312,23 +328,73 @@ impl App {
         full: Option<crate::display_layout::Bounds>,
         gpu: Gpu<'_>,
     ) -> Option<Cmd> {
-        let pref = &self.settings.dabai.taskbar;
-        let display = crate::display_layout::selected(&self.displays, &self.settings.display_id);
-        if !pref.enabled
-            || env.screen_locked
-            || env.fullscreen_hidden
-            || display.is_none()
-            || crate::display_layout::hide_for_fullscreen(true, full, display.map(|d| d.bounds))
-        {
-            let preview =
-                self.settings_open && self.settings_tab == crate::extras::SETTINGS_TAB_DOCK;
-            if self.dabai.taskbar.live.is_some() || (!preview && self.dabai.taskbar.preview_loaded)
-            {
-                self.dabai.taskbar = Runtime::default();
+        let pref=&self.settings.dabai.taskbar;
+        let state=&mut self.dabai.taskbar;
+        let off=!pref.enabled || env.screen_locked || self.displays.is_empty();
+        if off {
+            crate::input::dock_count(0);
+            if state.live.is_some() || !state.mirrors.is_empty() || (state.preview_loaded && !(self.settings_open && self.settings_tab==crate::extras::SETTINGS_TAB_DOCK)) {
+                *state=Runtime::default();
             }
             return None;
         }
-        let d = display?;
+        if pref.display=="edge" {
+            let hover=native::cursor().and_then(|(x,y)|self.displays.iter().find(|d|{
+                let b=d.bounds;
+                (b.left..b.right).contains(&x) && ((b.bottom-5..b.bottom).contains(&y) || (d.work.bottom-5..d.work.bottom).contains(&y))
+            }));
+            if let Some(d)=hover.filter(|d|d.id!=state.following && !crate::display_layout::hide_for_fullscreen(true,full,Some(d.bounds))) {
+                let now=Instant::now();
+                if !state.edge_since.as_ref().is_some_and(|(id,_)|id==&d.id){state.edge_since=Some((d.id.clone(),now));}
+                if state.edge_since.as_ref().unwrap().1.elapsed()>=Duration::from_millis(pref.dwell.clamp(80,1500) as u64){
+                    state.following=d.id.clone();
+                    state.edge_since=None;
+                }
+            }else{state.edge_since=None;}
+            if self.displays.len()>1 {ctx.request_repaint_after(Duration::from_millis(48));}
+        }
+        let target=match pref.display.as_str(){
+            "edge" if state.following.is_empty()=>&self.settings.display_id,
+            "edge"=>&state.following,
+            "island"=>&self.settings.display_id,
+            "all"=> "",
+            s=>s
+        };
+        let main=crate::display_layout::selected(&self.displays,target)?.clone();
+        let others:Vec<_>=self.displays.iter().filter(|d|pref.display=="all" && d.id!=main.id).cloned().collect();
+        let mut mirrors=std::mem::take(&mut state.mirrors);
+        mirrors.retain(|id,_|others.iter().any(|d|&d.id==id));
+        let visible=|d:&crate::display_layout::Display| !(env.fullscreen_hidden && full.is_none()) && !crate::display_layout::hide_for_fullscreen(true,full,Some(d.bounds));
+        let keys=pref.win_numbers && full.is_none() && visible(&main);
+        crate::input::dock_count(if keys {state.items.len().min(9)}else{0});
+        let number=crate::input::dock_key().filter(|_|keys);
+        if keys {ctx.request_repaint_after(Duration::from_millis(40));}
+        if let Some(i)=number {
+            if let Some(row)=state.items.get(i) {
+                let current=native::foreground();
+                if let Some(w)=row.windows.get(row.windows.iter().position(|w|w.handle==current).map_or(0,|n|(n+1)%row.windows.len())){
+                    native::activate(w,row.windows.len()==1 && w.handle==current);
+                }else{self.pending.push(Cmd::Open(row.app.target.clone()));}
+            }
+        }
+        let mut result=if visible(&main){self.dock_on(ctx,env,&main,gpu)}else{self.dabai.taskbar.live=None;None};
+        for d in others {
+            if !visible(&d) {mirrors.remove(&d.id);continue;}
+            let mirror=mirrors.entry(d.id.clone()).or_default();
+            std::mem::swap(mirror,&mut self.dabai.taskbar);
+            let next=self.dock_on(ctx,env,&d,gpu);
+            std::mem::swap(mirror,&mut self.dabai.taskbar);
+            if let Some(cmd)=next {if result.is_some(){self.pending.push(cmd);}else{result=Some(cmd);}}
+        }
+        self.dabai.taskbar.mirrors=mirrors;
+        result
+    }
+
+    #[cfg(windows)]
+    fn dock_on(&mut self,ctx:&egui::Context,env:&Env,d:&crate::display_layout::Display,gpu:Gpu<'_>)->Option<Cmd>{
+        let pref=&self.settings.dabai.taskbar;
+        let suffix=if pref.display=="all" && !d.primary {format!(" · {:?}",egui::Id::new(&d.id))}else{String::new()};
+        let title=format!("Jino · Dock{suffix}");
         let pins = pref.pins.as_deref().unwrap_or_default();
         let dark = self.settings.settings_theme.dark(self.dabai.colors.dark);
         let festival = self.new_year();
@@ -352,6 +418,7 @@ impl App {
             state.status.date.clone_from(&env.today);
         }
         state.status.volume = env.volume;
+        state.status.playing=env.media.playing;
         state.status.battery = env.battery;
         state.status.charging = env.charging;
         if state.live.is_none() {
@@ -382,10 +449,17 @@ impl App {
                         ));
                         return None;
                     }
-                    Reply::Invoked(true) => {}
+                    Reply::Jumped(false)=>{
+                    self.say(crate::tr!("Windows 未提供此应用的跳转列表","Windows Jump List unavailable for this app"));
+                    return None;
+                }
+                Reply::Invoked(true)|Reply::Jumped(true) => {}
                 }
             }
-            if let Some((windows, links)) = incoming {
+            if let Some((mut windows, links)) = incoming {
+                if pref.scope==2 || (pref.scope==1 && !d.primary) {
+                    windows.retain(|w|native::on_display(w,d.bounds));
+                }
                 state.items = group(pins, windows, &links, pref.running, &state.items);
                 state.icons.retain(
                     &state
@@ -403,13 +477,7 @@ impl App {
                 state.offset = 0;
             }
         }
-        if state
-            .confirm
-            .as_ref()
-            .is_some_and(|(_, at)| at.elapsed() >= Duration::from_secs(4))
-        {
-            state.confirm = None;
-        }
+
         let delay = if changed {
             Duration::from_millis(180)
         } else {
@@ -494,7 +562,7 @@ impl App {
         } else {
             [mid - half, baseline + edge, mid + half, baseline + depth]
         };
-        let smart = pref.smart && !pref.fold;
+        let smart = pref.hidden || (pref.smart && !pref.fold);
         let covered = if smart {
             if changed
                 || live.checked.is_none_or(|(at, last, _)| {
@@ -519,10 +587,10 @@ impl App {
                 },
             )
         });
-        if !layout.system {
+        if !layout.system && live.panel.menu.is_none() {
             live.panel.close();
         }
-        let engaged = state.drag.is_some() || state.confirm.is_some() || live.panel.open || live.windows.open();
+        let engaged = state.drag.is_some() || live.panel.open || live.windows.open();
         let over_frame = cursor.is_some_and(|(px, py)| {
             live.placement.zip(live.region).is_some_and(|((x,y,..),[l,t,r,b])| {
                 (x+l..x+r).contains(&px) && (y+t..y+b).contains(&py)
@@ -533,7 +601,7 @@ impl App {
         });
         let at_edge = pointer
             .is_some_and(|(dx, dist)| dx < layout.width / 2. && (-2.0..=6.0).contains(&dist));
-        let hidden = live.dodge.hide(now, covered, at_edge, active, engaged);
+        let hidden = live.dodge.hide(now, pref.hidden || covered, at_edge, active, engaged);
         if !pref.fold
             || engaged
             || (active
@@ -557,7 +625,7 @@ impl App {
         let expanded = !(folded || hidden);
         let motion = crate::bar_layout::animations_enabled() && ctx.style().animation_time > 0.;
         let t = live.spring.advance(ctx, expanded, motion);
-        let closed = !expanded && t <= 0.001;
+        let closed = !expanded && t == 0.;
         if closed && hidden {
             // Omitting the child viewport removes its HWND and input surface.
             live.windows.close();
@@ -567,7 +635,7 @@ impl App {
             live.region = None;
             return None;
         }
-        let raised = !smart || (covered && !hidden);
+        let raised = !smart || ((pref.hidden || covered) && !hidden);
         state.reveal = t;
         // Clip a stable native envelope instead of reallocating the swapchain
         // on every spring frame. Only the rounded visible region accepts input.
@@ -592,7 +660,7 @@ impl App {
         };
         let key = (x, y, w, h, self.settings.exclude_from_capture, raised);
         let viewport = egui::ViewportBuilder::default()
-            .with_title("Jino · Dock")
+            .with_title(&title)
             .with_taskbar(false)
             .with_decorations(false)
             .with_resizable(false)
@@ -601,7 +669,7 @@ impl App {
             .with_visible(false)
             .with_inner_size(size)
             .with_position([x as f32 / scale, y as f32 / scale]);
-        let id = egui::ViewportId::from_hash_of("jino-floating-dock");
+        let id = egui::ViewportId::from_hash_of(("jino-floating-dock",&suffix));
         let mut action = None;
         let mut close = false;
         let mut dock = [x, y, w, h];
@@ -613,7 +681,7 @@ impl App {
             close = child.input(|i| i.viewport().close_requested());
             let live = state.live.as_mut().unwrap();
             if live.placement != Some(key) {
-                let Some(handle) = native::place(x, y, w, h, key.4, raised, None) else {
+                let Some(handle) = native::place(&title,x, y, w, h, key.4, raised, None) else {
                     child.request_repaint_after(Duration::from_millis(150));
                     return;
                 };
@@ -636,7 +704,7 @@ impl App {
                     state.local_pointer=native::cursor().map(|(px,py)| b.min+vec2((px-x) as f32,(py-y) as f32)/scale)
                         .filter(|p|b.contains(*p));
                     let b = layout.stretch.rect(canvas, layout, bottom);
-                    let handle = motion::bounds(b, t, bottom);
+                    let handle = motion::bounds(b,t,bottom).intersect(canvas);
                     let bounds = motion::pixels(handle, canvas, w, h);
                     dock = [x + bounds[0], y + bounds[1], bounds[2]-bounds[0], bounds[3]-bounds[1]];
                     let live = state.live.as_mut().unwrap();
@@ -694,11 +762,12 @@ impl App {
         if action.is_some() && action != Some(Action::Tray) {
             live.panel.close();
         }
-        if action.is_some() || live.panel.open || state.drag.is_some() || state.confirm.is_some() || t < 0.999 {
+        if action.is_some() || live.panel.open || state.drag.is_some() || t < 0.999 {
             live.windows.close();
         } else {
             let target = state.hover_app.map(|(idx, rect)| (idx, x + (rect.center().x * scale).round() as i32));
             if let Some(selected) = live.windows.show(
+                &suffix,
                 ctx, &state.items, target, dock, bottom, scale, d.work, key.4, look, gpu,
             ) {
                 if !native::activate(&selected, false) {
@@ -709,12 +778,33 @@ impl App {
             }
         }
         if live.panel.open {
-            let anchor = dock[0] + (layout.stretch.local(layout.width - layout.right + 51.*layout.zoom) * scale).round() as i32;
+            let anchor = dock[0] + (layout.stretch.local(layout.keys[4]) * scale).round() as i32;
             if let Some(entry) = live
                 .panel
-                .show(ctx, anchor, dock[1], dock[3], bottom, scale, d.work, key.4, look, gpu)
+                .show(&suffix,ctx, anchor, dock[1], dock[3], bottom, scale, d.work, key.4, look, gpu)
             {
                 match entry {
+                    tray::Entry::Command(target,choice)=>{
+                        use tray::Choice;
+                        let i=state.items.iter().position(|row|row.app.target==target)?;
+                        let row=&state.items[i];
+                        match choice {
+                            Choice::Jump=>{
+                                if live.tx.try_send(Job::Jump(row.app.clone())).is_err(){self.say(crate::tr!("系统正忙","System busy"));}
+                            }
+                            Choice::Launch=>return Some(Cmd::Open(target)),
+                            Choice::Admin|Choice::Properties=>{
+                                if !native::app_verb(&target,choice==Choice::Admin){self.say(crate::tr!("操作取消或不可用","Cancelled or unavailable"));}
+                            }
+                            Choice::Close=>{for w in &row.windows {native::request_close(w);}live.sampled=None;}
+                            Choice::Pin|Choice::Unpin=>{
+                                let apps=self.settings.dabai.taskbar.apps();
+                                if choice==Choice::Pin && !apps.iter().any(|a|a.target==target){state.editor.add(apps,vec![target]);}
+                                else if choice==Choice::Unpin {apps.retain(|a|a.target!=target);}
+                                self.settings.save();
+                            }
+                        }
+                    }
                     tray::Entry::Button(name, _) => {
                         if live.tx.try_send(Job::Invoke(name)).is_err() {
                             self.say(crate::tr!("托盘正忙，请重试", "Tray busy. Try again."));
@@ -733,11 +823,16 @@ impl App {
             }
         }
         let action = action?;
-        if !matches!(action, Action::Pin(_)) {
-            state.confirm = None;
-        }
+
         ctx.request_repaint();
         match action {
+            Action::Launchpad=>self.dabai.search.launchpad(),
+            Action::Files=>self.show_page(crate::app::SHELF_PAGE),
+            Action::Performance=>self.show_page(crate::app::PERFORMANCE_PAGE),
+            Action::Music=>self.show_page(crate::app::MUSIC_PAGE),
+            Action::Menu(i)=>{
+                live.panel.context(state.items.get(i)?,pref.jump_lists,native::cursor().map_or(mid,|v|v.0));
+            }
             Action::Network => return Some(Cmd::Open("ms-availablenetworks:".into())),
             Action::Calendar => self.show_page(CALENDAR_PAGE),
             Action::Search => self.dabai.search.request(),
@@ -804,24 +899,7 @@ impl App {
                     ));
                 }
             }
-            Action::Pin(i) => {
-                let row = state.items.get(i)?;
-                if let Some(pin) = row.pin {
-                    if !state.confirm.take().is_some_and(|(path, when)| {
-                        path == row.app.target && when.elapsed() < Duration::from_secs(4)
-                    }) {
-                        state.confirm = Some((row.app.target.clone(), Instant::now()));
-                        return None;
-                    }
-                    let apps=self.settings.dabai.taskbar.apps();
-                    if apps.get(pin).is_none_or(|a|a.target!=row.app.target) {return None;}
-                    apps.remove(pin);
-                } else {
-                    let target = row.app.target.clone();
-                    state.editor.add(self.settings.dabai.taskbar.apps(),vec![target]);
-                }
-                self.settings.save();
-            }
+
             Action::Move(a, b) => {
                 let apps = self.settings.dabai.taskbar.apps();
                 if a != b && a < apps.len() && b < apps.len() {
@@ -867,9 +945,7 @@ struct Layout {
     left: f32,
     right: f32,
     system: bool,
-    launcher: bool,
-    extended:bool,
-    power: bool,
+    keys:[f32;15],
 }
 impl Layout {
     #[cfg(test)]
@@ -883,16 +959,29 @@ impl Layout {
         let height = 60.;
         let reserve = if count == 0 { 0. } else { pitch + 42. };
         let room = available - reserve;
-        let launcher = pref.system && room >= 172.;
-        let extended=launcher && room>=if power {579.}else{517.};
-        let left = if extended {116.} else if launcher { 84. } else { 18. };
-        let clock = pref.clock && room >= left + 56. + 80.;
-        let side = if extended {if power {280.}else{218.}}else if power {154.}else{122.};
-        let mut right = 56. + if clock { 80. } else { 0. };
-        let system = launcher && room >= left + right + side;
-        if system {
-            right += side;
+        // Position, paint and hit-test from the same enabled set. Reserve
+        // a complete app slot plus paging before admitting optional controls.
+        let mut left=10.;
+        let mut right=56.;
+        let mut keys=[0.;15];
+        let mut clock=pref.clock && room>=156.;
+        if clock {right+=80.;}
+        let mut enabled=[false;15];
+        let width=|i|if i==13 {64.}else{32.};
+        let mut free=room-left-right-10.;
+        if pref.system {
+            for i in [0,2,4,1,3,5,6,7,8,9,10,11,12,13,14] {
+                if pref.buttons[i] && (i!=13 || power) && free>=width(i){
+                    enabled[i]=true;free-=width(i);
+                }
+            }
         }
+        for i in 0..3 {
+            if enabled[i] {keys[i]=left+16.;left+=32.;}
+        }
+        left+=10.;
+        for i in 3..15 {if enabled[i]{right+=width(i);}}
+        if left+right>room && clock {clock=false;right-=80.;}
         let slots_for = |room: f32| (room / pitch).floor().clamp(1., 32.) as usize;
         let overflow = count > slots_for(available - left - right);
         let pager = if overflow { 42. } else { 0. };
@@ -901,6 +990,12 @@ impl Layout {
         } else {
             count
         };
+        let total=left+right+pitch*slots as f32+pager;
+        let mut x=total-right+10.;
+        for i in [9,10,11,12,13,14,3,4,5,6,7,8]{
+            if i==8 && clock {x+=80.;}
+            if enabled[i] {keys[i]=x+width(i)*0.5;x+=width(i);}
+        }
         Self {
             stretch: Default::default(),
             width: (left + right + pitch * slots as f32 + pager)*zoom,
@@ -912,10 +1007,8 @@ impl Layout {
             overflow,
             left:left*zoom,
             right:right*zoom,
-            system,
-            launcher,
-            extended,
-            power,
+            system:enabled[4],
+            keys:keys.map(|x|x*zoom),
         }
     }
 }

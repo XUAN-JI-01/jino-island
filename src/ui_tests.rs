@@ -535,7 +535,7 @@ fn weather_refresh_keeps_music_and_settings_shortcuts_separate(){
     h.app.show_page(8);h.hover(H::local(300.0,60.0),1.0);
     let rect=|name|h.ctx.read_response(egui::Id::new(("card",true,name))).unwrap().rect;
     let refresh=rect("weather-refresh");
-    assert!(!refresh.intersects(rect("header-music")));
+    assert!(h.ctx.read_response(egui::Id::new(("card",true,"header-music"))).is_none());
     assert!(!refresh.intersects(rect("page-settings")));
 }
 
@@ -3299,11 +3299,11 @@ fn hold_open_header_controls_do_not_overlap_during_page_transitions() {
         for _ in 0..40 {
             h.frame(vec![]);
             if let Some(pin)=rect(&h,"hold-open") {
-                let music=rect(&h,"header-music").unwrap();
+                assert!(rect(&h,"header-music").is_none());
                 let gear=rect(&h,"page-settings").unwrap();
-                assert!(!pin.intersects(music) && !pin.intersects(gear));
+                assert!(!pin.intersects(gear));
                 if let Some(action)=rect(&h,action) {
-                    assert!(!action.intersects(music) && !action.intersects(pin));
+                    assert!(!action.intersects(pin));
                 }
             }
         }
@@ -3312,7 +3312,7 @@ fn hold_open_header_controls_do_not_overlap_during_page_transitions() {
             assert!(h.ctx.read_response(egui::Id::new(("card",true,("shelf-tab",1usize)))).is_none());
             h.click(rect(&h,"hold-open").unwrap().center());
             h.app.show_page(3);h.frame(vec![]);
-            assert!(!rect(&h,"shelf-add").unwrap().intersects(rect(&h,"header-music").unwrap()));
+            assert!(rect(&h,"shelf-add").is_some() && rect(&h,"header-music").is_none());
         }
     }
     h.media.volume=Some((50,false));
@@ -3323,11 +3323,11 @@ fn hold_open_header_controls_do_not_overlap_during_page_transitions() {
     h.click(rect(&h,"hold-open").unwrap().center());
     h.hover(H::local(367.0,18.0),0.5);
     assert!(rect(&h,"hold-open").is_none());
-    assert!((rect(&h,"header-music").unwrap().center().x-H::local(crate::paint::island_frame::WAVE,19.).x).abs()<1.0);
+    assert!(rect(&h,"header-music").is_none());
 }
 
 #[test]
-fn music_header_shortcut_returns_from_every_page_without_controlling_playback() {
+fn music_header_shortcut_is_absent_from_every_card() {
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     for playing in [true,false] {
         let mut h=H::new();h.app.settings.page_order=[5,2,0,1,3,4,6,7,8,9,10,11];
@@ -3335,8 +3335,8 @@ fn music_header_shortcut_returns_from_every_page_without_controlling_playback() 
         h.app.settings.visible_pages.fill(true);
         for page in 1..crate::app::PAGE_NAMES.len() {
             h.app.show_page(page);h.hover(H::local(300.0,60.0),0.8);h.cmds.clear();
-            h.click_card_control("header-music");
-            assert_eq!(h.app.page,0,"播放状态 {playing} 时应从页面 {page} 直达音乐页");
+            assert!(h.ctx.read_response(egui::Id::new(("card",true,"header-music"))).is_none());
+            assert_eq!(h.app.page,page);
             assert!(h.app.open);assert!(!h.app.settings_open);assert_eq!(h.app.media.playing,playing);
             assert!(h.cmds.iter().all(|cmd|!matches!(cmd,crate::app::Cmd::Media(_)|crate::app::Cmd::MusicVolume(..))),"返回音乐页不能改变播放或音量");
         }
@@ -3350,14 +3350,14 @@ fn music_header_shortcut_disappears_when_module_is_disabled() {
     h.media=crate::smtc::NowPlaying{title:"Track".into(),artist:"Artist".into(),playing:true,duration:120.0,..Default::default()};
     h.app.show_page(4);h.hover(H::local(300.0,60.0),0.8);
     let shortcut=egui::Id::new(("card",true,"header-music"));
-    assert!(h.ctx.read_response(shortcut).is_some());
+    assert!(h.ctx.read_response(shortcut).is_none());
     h.app.set_page_visible(MUSIC_PAGE,false);h.hover(H::local(300.0,60.0),0.8);
     assert!(h.ctx.read_response(shortcut).is_none(),"关闭后应隐藏音乐快捷入口");
     assert!(!h.app.side_items().contains(&crate::side_dock::SideItem::Music));
     assert_eq!(h.app.page,4);assert!(!h.app.settings_open);
     h.app.set_page_visible(MUSIC_PAGE,true);h.hover(H::local(300.0,60.0),0.8);
-    h.click_card_control("header-music");
-    assert_eq!(h.app.page,MUSIC_PAGE);
+    assert!(h.ctx.read_response(shortcut).is_none());
+    assert_eq!(h.app.page,4);
 }
 
 #[test]
@@ -6760,11 +6760,13 @@ fn header_grip_has_uniform_fill_at_fractional_dpi() {
     let bounds=crate::display_layout::Bounds{left:0,top:0,right:1920,bottom:1080};
     let mut h=H::new();
     let ppp=1.75;
-    island_drag_header(&mut h,bounds,ppp);
+    let point=island_drag_header(&mut h,bounds,ppp);
+    for _ in 0..80 {island_drag_frame(&mut h,bounds,ppp,Some(point+Vec2::new(0.,12.)),None);}
+    let handle=h.ctx.read_response(egui::Id::new(("card-drag",true,"island-position"))).unwrap().rect;
     let grip=h.shapes.iter().find(|s|matches!(&s.shape,egui::Shape::Rect(r)
-        if (r.rect.height()-2.6).abs()<0.01 && (r.rect.top()-7.5).abs()<0.01)).expect("拖动短条应可见");
+        if (r.rect.height()-2.).abs()<0.03 && (r.rect.center().x-handle.center().x).abs()<0.1 && r.rect.bottom()<=handle.top()+0.1 && r.rect.width()>=7.)).expect("悬停后拖动短条应可见");
     let egui::Shape::Rect(r)=&grip.shape else {unreachable!()};
-    let mut raster=crate::preview_raster::Raster::new((r.rect.right()*ppp).ceil() as usize+1,32);
+    let mut raster=crate::preview_raster::Raster::new((r.rect.right()*ppp).ceil() as usize+1,(r.rect.bottom()*ppp).ceil() as usize+2);
     raster.draw(&h.ctx.tessellate(vec![grip.clone()],ppp),ppp);
     let row=(r.rect.center().y*ppp).floor() as usize*raster.w;
     let expected=r.fill.r() as f32/255.0;
@@ -9763,6 +9765,17 @@ fn dashboard_card_review() {
         .map(|(i,label)|crate::weather::Day{label:label.into(),date:format!("2026-12-{:02}",i+1),high:[19.,20.,18.,16.,15.,17.,18.][i],low:[12.,13.,11.,10.,9.,10.,11.][i],code:[2,1,3,61,3,2,1][i],rain:[5,5,15,70,20,5,5][i]}).collect();
             h.app.weather.snapshot=Some(crate::weather::Snapshot{place:"杭州".into(),temp:19.,day:true,code:0,feels:Some(18.),humidity:Some(57),wind:Some(12.),high:Some(19.),low:Some(12.),days,sunrise:Some("06:52".into()),sunset:Some("18:11".into()),..Default::default()});
         }
+        if i==16 {
+            h.app.dabai.controls=crate::control_page::State::preview(true,true,&[("display","显示器",Some(67),false)],true);
+            h.system_volume=Some((38,false));
+            h.app.performance.latest.cpu=Some(37.);
+            h.app.performance.latest.cpu_mhz=Some(3200.);
+            h.app.performance.latest.memory=Some((11<<30,32<<30));
+            for n in [12.,29.,41.,81.,46.,22.,31.,59.,47.,37.]{let mut sample=h.app.performance.latest.clone();sample.cpu=Some(n);
+                h.app.performance.history.push_back((std::time::Instant::now(),sample));}
+            h.app.dabai.home.storage=Some((h.t,256<<30,177<<30));
+            h.bt=vec![crate::bt::Device{id:"demo".into(),name:"键盘".into(),connected:true,battery:Some(81),kind:crate::bt::DeviceKind::Keyboard,..Default::default()}];
+        }
         if i==15 || i==22 || i==23 {
             h.app.dabai.controls=crate::control_page::State::preview(true,false,&[("display","显示器",Some(67),false)],true);
             h.system_volume=Some((38,false));
@@ -9780,7 +9793,7 @@ fn dashboard_card_review() {
 #[test]
 fn home_grid_grows_sideways_and_widgets_open_their_page() {
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
-    let mut h=H::new();
+    let mut h=H::new();h.app.settings.dabai.atmosphere.overview=Some(false);
     h.app.settings.dabai.atmosphere.overview=Some(false);
     h.app.settings.visible_pages.fill(true);
     h.app.settings.dabai.home_widgets=vec![8,4,1,0];
@@ -9815,7 +9828,7 @@ fn release_home_and_quota_gallery() {
     let dir=std::path::PathBuf::from(std::env::var_os("CAPSULE_DESK_SHOTS").unwrap());
     for (name,tab,skin) in [("home-controls",Tab::Home,Skin::Classic),("home-glass",Tab::Home,Skin::GlassDark),
         ("home-liquid",Tab::Home,Skin::Liquid),("wallet",Tab::Page(6),Skin::Classic),("timer",Tab::Page(1),Skin::Classic)] {
-        let mut h=H::new();
+        let mut h=H::new();h.app.settings.dabai.atmosphere.overview=Some(false);
         h.app.settings.visible_pages.fill(true);
         h.app.settings.skin=skin;
         h.app.settings.settings_theme=crate::settings_theme::SettingsTheme::Dark;
@@ -9853,7 +9866,7 @@ fn release_home_and_quota_gallery() {
 fn home_actions_work_in_place_and_resizing_never_runs_an_action() {
     use crate::app::{Cmd,FOCUS_PAGE,MUSIC_PAGE,SHELF_PAGE,TODO_PAGE,WATER_PAGE};
     let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
-    let mut h=H::new();
+    let mut h=H::new();h.app.settings.dabai.atmosphere.overview=Some(false);
     h.app.settings.visible_pages.fill(true);
     h.media=crate::smtc::NowPlaying {title:"演示曲目".into(),artist:"演示歌手".into(),playback_type:crate::smtc::MediaKind::Music,duration:213.,position:38.,playing:true,..Default::default()};
     h.app.todos.items=vec![crate::model::TodoItem::new("待办演示")];
@@ -9882,7 +9895,7 @@ fn home_actions_work_in_place_and_resizing_never_runs_an_action() {
 fn home_regions_follow_custom_sizes_and_use_the_free_row() {
     use crate::app::{FOCUS_PAGE, MUSIC_PAGE, WEATHER_PAGE};
     let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
-    let mut h=H::new();
+    let mut h=H::new();h.app.settings.dabai.atmosphere.overview=Some(false);
     h.app.settings.visible_pages.fill(true);
     h.app.settings.dabai.home_widgets=vec![WEATHER_PAGE,FOCUS_PAGE,MUSIC_PAGE];
     h.app.settings.dabai.home_tile_sizes.clear();
@@ -9912,7 +9925,7 @@ fn every_home_module_uses_its_own_tile_and_opens_the_matching_view() {
     use crate::dabai::Tab;
     use crate::capsule_desk::View;
     let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
-    let mut h=H::new();
+    let mut h=H::new();h.app.settings.dabai.atmosphere.overview=Some(false);
     h.app.settings.visible_pages.fill(true);
     h.app.settings.notifications=true;
     h.app.settings.clipboard_history=true;
@@ -9948,7 +9961,7 @@ fn adaptive_home_screenshots() {
         ("home-compact",Skin::GlassDark,false,vec![8,1,0]),
         ("home-work",Skin::GlassDark,false,vec![11,7,6,10,20,21,22]),
     ] {
-        let mut h=H::new();
+        let mut h=H::new();h.app.settings.dabai.atmosphere.overview=Some(false);
         h.app.settings.visible_pages.fill(true);
         h.app.settings.skin=skin;
         h.app.settings.settings_theme=if light {crate::settings_theme::SettingsTheme::Light} else {crate::settings_theme::SettingsTheme::Dark};
@@ -10382,9 +10395,10 @@ fn settings_gallery(){
     let viewport_height = std::env::var("DAOZAI_SETTINGS_HEIGHT").ok().and_then(|v| v.parse::<f32>().ok());
     let hgt = viewport_height.unwrap_or(2400.0).clamp(450.0, 4000.0);
     let w = width;
-    let scale=1.5f32;
+    let scale=std::env::var("DAOZAI_SETTINGS_DPI").ok().and_then(|v|v.parse::<f32>().ok()).unwrap_or(1.5).clamp(1.,2.);
     for (mode,dark) in [(SettingsTheme::Dark,true),(SettingsTheme::Light,false)] {
-        for tab in [0usize,13,14,10,crate::extras::SETTINGS_TAB_HOME,1,2,3,4,6,7,8,11,12,9] {
+        let tabs=if std::env::var_os("DAOZAI_LAYOUT_REVIEW").is_some(){vec![10,21,25]}else{vec![0usize,13,14,10,21,25,1,2,3,4,6,7,8,11,12,9]};
+        for tab in tabs {
             let mut h=H::new();h.app.open_settings();h.ctx.set_embed_viewports(false);
             h.quota_accounts(2);
             h.app.settings.settings_theme=mode;h.app.settings_tab=tab;

@@ -34,6 +34,7 @@ impl App {
         use crate::capsule_desk::View;
         self.desk_header(root);
         if self.desk.overflow{self.desk_more(root);return false;}
+        let fixed=root.clone();
         let progress = self.desk.view_entered.map_or(1., |start| ((self.t-start)/0.16).clamp(0.,1.) as f32);
         let entering = progress < 1. && crate::bar_layout::animations_enabled() && root.ui.style().animation_time > 0.;
         let body = if entering {
@@ -55,7 +56,7 @@ impl App {
                 self.nav(&page);
             }
             View::Original=>{
-                self.settings_gear(root);
+                self.settings_gear(&fixed);
                 let page=root.shifted(0.,crate::desk_ui::HEADER);
                 let moving=if self.subpage==Some(self.page){
                     self.subpage_header(&page);
@@ -71,14 +72,10 @@ impl App {
     }
 
     fn settings_gear(&mut self,c:&Card) {
-        let chrome=if self.side(){c.edge_control(380.,4.,28.,28.)}else{Some(c.clone())};
+        let chrome=if self.side(){c.edge_control(380.,4.,23.,23.)}else{Some(c.clone())};
         let Some(c)=chrome else{return;};
-        let button=c.hit(380.,4.,28.,28.,"page-settings").on_hover_text(crate::tr!("打开{}设置窗口","Open {} settings";self.navigation_page_name(self.page)));
-        let (hover,push)=c.hover_t(&button);
-        let scale=1.-0.10*push;
-        let ink=paint::mix(Color32::from_rgb(187,195,207),theme::WHITE,hover);
-        crate::desk_ui::icon(&c.scaled(392.,15.5,scale),"settings",384.,7.5,16.,ink);
-        if button.clicked(){self.open_page_settings(self.page);}
+        let label=crate::tr!("打开{}设置窗口","Open {} settings";self.navigation_page_name(self.page));
+        if crate::desk_ui::icon_button(&c,"settings",&label,"page-settings",380.,false){self.open_page_settings(self.page);}
     }
 
     fn subpage_header(&mut self,c:&Card) {

@@ -1734,8 +1734,9 @@ impl App {
         // the attachments to actual drawable pixels and to the selected monitor in local points.
         let available=ui.clip_rect().intersect(self.screen.unwrap_or(ui.max_rect()));
         let occupied=messenger_rect.map_or(body,|badge|body.union(badge));
-        let intro=self.dabai.privacy.intro.update(ui,privacy,self.t);
-        let indicators=crate::activity_indicators::arrange(panel,occupied,available,dock,form,unread,privacy,source_amount,message_sources.len(),intro);
+        let (privacy,intro)=self.dabai.privacy.intro.update(ui,privacy,self.t,quiet);
+        let mut indicators=crate::activity_indicators::arrange(panel,occupied,available,dock,form,unread,privacy,source_amount,message_sources.len(),intro);
+        self.dabai.privacy.intro.apply(&mut indicators,self.t);
         let sources=&indicators.sources;
         self.indicator_hover_areas=indicators.hover_areas(panel);
         let flare = if minimal_pill || pill { 0.0 } else { lerp(5.0, FLARE, pc) };
@@ -1842,6 +1843,9 @@ impl App {
         }
         self.seams(&painter, body, flare, flare_h, radius);
         let center_guide=self.paint_center_rim(&painter, body, panel, flare, flare_h, radius, env.screen);
+        if !strip_settled && !env.screen_locked && !env.fullscreen_hidden && self.dabai.colors.contrast.is_none() {
+            crate::visual::pointer_light(&painter,body,radius,env.cursor.or_else(||ctx.pointer_hover_pos()));
+        }
         let content_from=crate::skin_paint::shape_count(&ctx,layer);
 
         // 内容只随形体「揭开」：不缩放，按面板裁剪，到 55% 才开始淡入
@@ -2439,7 +2443,7 @@ impl App {
             1 => self.page_focus(c, header, env),
             2 => self.page_water(c, header, env),
             3 => self.page_shelf(c, header, env, cmds),
-            4 => {self.page_todo(c, env, cmds);
+            4 => {self.page_todo(c,header, env, cmds);
             }
             5 => self.page_mail(c, env, cmds),
             6 => self.page_quota(c,actions),

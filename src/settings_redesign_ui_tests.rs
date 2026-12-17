@@ -56,8 +56,15 @@ fn fluent_settings_keyboard_navigation_and_rendered_themes() {
         let out = draw(&mut h, vec![], none, Some(&format!("v30-settings-{mode}.png")));
         let visible = |out: &egui::FullOutput, label: &str| out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text()==label && s.clip_rect.contains_rect(t.visual_bounding_rect())));
         assert!(visible(&out, crate::tr!("查找设置", "Find a setting")));
-        #[cfg(windows)]
-        assert!(visible(&out, "\u{e721}"), "The search field should use the installed Segoe symbol");
+        let hint=out.shapes.iter().find_map(|s|match &s.shape {
+            egui::Shape::Text(t) if t.galley.text()==crate::tr!("查找设置","Find a setting")=>Some(t.visual_bounding_rect()),
+            _=>None,
+        }).unwrap();
+        let field=out.shapes.iter().find_map(|s|match &s.shape {
+            egui::Shape::Rect(r) if r.rect.contains_rect(hint) && r.rect.height()<=38. && r.rect.width()>160.=>Some(r.rect),
+            _=>None,
+        }).expect("search field");
+        assert!((field.center().y-hint.center().y).abs()<=1.,"{hint:?} {field:?}");
         if mode!="contrast" {
             for (tab,name) in [(crate::extras::SETTINGS_TAB_DOCK,"dock"),(0,"general")]{
                 h.app.settings_tab=tab;
@@ -217,7 +224,7 @@ fn settings_old_tab_numbers_open_merged_pages(){
     assert_eq!(group(crate::extras::SETTINGS_TAB_CLIPBOARD),"剪贴板");
     assert_eq!(group(6),"消息提醒");assert_eq!(group(7),"消息提醒");assert_eq!(group(8),"日程");
     assert_eq!(group(0),"通用");assert_eq!(group(13),"外观");assert_eq!(group(14),"位置");
-    assert_eq!(group(10),"页面管理");assert_eq!(group(9),"关于");
+    assert_eq!(group(10),"灵动岛");assert_eq!(group(9),"关于");
 }
 
 #[test]
@@ -321,7 +328,8 @@ fn home_shortcut_settings_gear_edit_order_remove_and_reopen() {
     assert_eq!(h.app.settings.dabai.home_apps[0].target, other);
     assert_eq!(crate::model::Settings::load().dabai.home_apps[0].target, other);
     h.frame(vec![]);
-    let [first, second] = ["便笺", "Sketch"].map(|name| page_management_text_rects(&h, name).next().unwrap());
+    let [first,second]=[0usize,1].map(|i|h.ctx.read_response(egui::Id::new(("card",true,("home-app",i)))).unwrap().interact_rect);
+    assert!(["便笺","Sketch"].iter().all(|name|page_management_text_rects(&h,name).next().is_none()));
     assert!(first.right() < second.left(), "Home should show the saved order immediately");
     draw_page_management(&mut h, vec![]);
     click_action(&mut h, "\u{e70f}", "✎", 0);
@@ -336,7 +344,7 @@ fn home_shortcut_settings_gear_edit_order_remove_and_reopen() {
     assert_eq!((&stored[0].target, stored[0].label.as_str()), (&other, "写作"));
     h.app.settings_open = false;
     for _ in 0..3 { h.frame(vec![]); }
-    h.click_text("写作");
+    h.click_card_control(("home-app",0usize));
     assert!(h.cmds.iter().any(|c|matches!(c,crate::app::Cmd::Open(path) if path==&other)));
     h.app.settings.dabai.home_apps.clear();
     h.frame(vec![]);

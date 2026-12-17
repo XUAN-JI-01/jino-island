@@ -90,13 +90,13 @@ pub(super) fn paint_surface(ui: &Ui, b: Rect, look: Look, radius: f32) -> (Color
         let mut mesh=egui::Mesh::default();
         let r=radius.min(b.height()*0.5).min(b.width()*0.5);
         let tint=if dark{Color32::WHITE}else{Color32::from_rgb(102,137,180)};
-        let steps=(r/px).ceil().clamp(12.,64.) as usize;
+        let steps=(r*2.0/px).ceil().clamp(24.,120.) as usize;
         for (corner,(x,y)) in [(b.right()-r,b.top()+r),(b.right()-r,b.bottom()-r),(b.left()+r,b.bottom()-r),(b.left()+r,b.top()+r)].into_iter().enumerate(){
             for i in 0..=steps {
                 let a=(corner as f32-1.+i as f32/steps as f32)*std::f32::consts::FRAC_PI_2;
                 let n=vec2(a.cos(),a.sin());
                 let amount=(0.68-0.22*n.y)*if look.liquid {0.82}else{0.48};
-                for (inset,opacity) in [(0.,0.),(px,1.),(1.55*px,0.58),(2.6*px,0.14),(4.*px,0.)] {
+                for (inset,opacity) in [(0.,0.),(1.3*px,0.74),(2.*px,0.45),(3.*px,0.11),(4.*px,0.)] {
                     mesh.colored_vertex(pos2(x,y)+n*(r-inset).max(0.),crate::paint::alpha(tint,opacity*amount));
                 }
             }
@@ -189,59 +189,10 @@ impl Runtime {
                 action = Some(cmd);
             }
         };
-        if l.launcher {
-            control(
-                26.*z,
-                34.,
-                Action::Start,
-                crate::tr!("开始菜单", "Start menu"),
-            );
-            control(59.*z, 30., Action::Search, crate::tr!("搜索", "Search"));
-            if l.extended {control(91.*z,30.,Action::Tasks,crate::tr!("任务视图","Task view"));}
-            divider(ui, at(l.left - 6.*z).x, y, ink);
+        for (i,(cmd,label)) in dock_buttons().into_iter().enumerate(){
+            if l.keys[i]>0. {control(l.keys[i],if i==13 {62.}else{30.},cmd,label);}
         }
-        if l.system {
-            let right = l.width - l.right;
-            control(
-                right + 22.*z,
-                30.,
-                Action::Desktop,
-                crate::tr!("显示桌面", "Show desktop"),
-            );
-            control(
-                right + 51.*z,
-                26.,
-                Action::Tray,
-                crate::tr!("小岛托盘", "Island tray"),
-            );
-            control(
-                right + 79.*z,
-                30.,
-                Action::Microphone,
-                crate::tr!("麦克风静音", "Mute microphone"),
-            );
-            if l.extended {
-                control(right+110.*z,30.,Action::Volume,crate::tr!("扬声器静音","Mute speakers"));
-                control(right+141.*z,30.,Action::Network,crate::tr!("网络","Network"));
-                control(right+172.*z,30.,Action::Input,crate::tr!("切换输入法","Switch input language"));
-                control(right+203.*z,30.,Action::Notifications,crate::tr!("通知中心","Notifications"));
-                if l.power {control(right+250.*z,62.,Action::Power,crate::tr!("电源和电池","Power and battery"));}
-            } else if l.power {
-                control(
-                    right + 126.*z,
-                    62.,
-                    Action::Power,
-                    crate::tr!("电源和电池", "Power and battery"),
-                );
-            } else {
-                control(
-                    right + 111.*z,
-                    30.,
-                    Action::Volume,
-                    crate::tr!("扬声器静音", "Mute speakers"),
-                );
-            }
-        }
+        if l.left>20.*z {divider(ui,at(l.left-6.*z).x,y,ink);}
         drop(control);
         let n = self.items.len();
         let max_offset = n.saturating_sub(l.slots);
@@ -334,6 +285,9 @@ impl Runtime {
             let center = pos2(hit.center().x, y - lift);
             let tile = Rect::from_center_size(center, Vec2::splat(size + 3.));
             let icon = Rect::from_center_size(center, Vec2::splat(size));
+            if !selected && self.badges.get(k).copied().unwrap_or(0)>0 {
+                p.rect_filled(tile.expand(1.),9.*z,crate::paint::alpha(accent,0.25));
+            }
             if !self.icons.paint(ui,&row.app.target,icon,32.*z,
                 t.abs()<0.001 && (pitch-l.pitch).abs()<0.001 && bounce==0. && (arrival==0. || arrival==1.)) {
                 let key = match row
@@ -352,21 +306,9 @@ impl Runtime {
                 };
                 visual::glyph(ui, key, icon.shrink(4.), ink);
             }
-            if live
-                && self
-                    .confirm
-                    .as_ref()
-                    .is_some_and(|(path, _)| path == &row.app.target)
-            {
-                let badge = pos2(
-                    (icon.right() - 3.).min(hit.right() - 7.),
-                    (icon.top() + 3.).max(b.top() + 10.),
-                );
-                p.circle_filled(badge, 7., Color32::from_rgb(224, 65, 81));
-                p.hline(badge.x - 3. ..=badge.x + 3., badge.y, (1.6, Color32::WHITE));
-            }
+
             let count = self.badges.get(k).copied().unwrap_or(0);
-            if count > 0 && self.confirm.is_none() {
+            if count > 0 {
                 let digits = if count > 99 {
                     "99+".into()
                 } else {
@@ -410,7 +352,7 @@ impl Runtime {
                     action = Some(Action::Launch(k));
                 }
                 if resp.secondary_clicked() {
-                    action = Some(Action::Pin(k));
+                    action = Some(Action::Menu(k));
                 }
                 if resp.drag_started() {
                     self.drag = row.pin;
@@ -421,7 +363,7 @@ impl Runtime {
                         p.rect_stroke(tile, pitch * 0.28, (1.5, accent), egui::StrokeKind::Inside);
                     }
                 }
-                resp.on_hover_cursor(CursorIcon::PointingHand);
+                resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(&row.app.label);
             }
         }
         if live && self.drag.is_some() {
@@ -432,7 +374,7 @@ impl Runtime {
                 }
             }
         }
-        let right = l.width - 46.*z;
+        let right = l.width - 46.*z-if l.keys[8]>0. {32.*z}else{0.};
         if icon_hit(
             ui,
             end_button(at(l.width - END_INSET*z),z),
@@ -454,9 +396,7 @@ impl Runtime {
                 if timer { accent } else { ink },
                 W::Bold,
             );
-            let detail = if live && self.confirm.is_some() {
-                crate::tr!("再按移除", "Unpin?").to_owned()
-            } else if let Some(name) = hovered {
+            let detail = if let Some(name) = hovered {
                 name.to_owned()
             } else if timer {
                 crate::tr!("专注中", "Focus").to_owned()
@@ -499,17 +439,9 @@ impl App {
         let pref = &mut self.settings.dabai.taskbar;
         let state = &mut self.dabai.taskbar;
         settings_card(ui, |ui| {
-            setting_row(ui,crate::tr!("显示悬浮任务栏","Show floating dock"),crate::tr!("跟随小岛所在屏幕，保留 Windows 任务栏。全屏时自动隐藏。","Follows the island’s screen, keeps the Windows taskbar, and hides in full screen."),&mut pref.enabled);
+            setting_row(ui,crate::tr!("显示悬浮任务栏","Show floating dock"),crate::tr!("可独立选择显示屏。全屏时自动隐藏。","Choose displays independently. Hidden in full screen."),&mut pref.enabled);
             let (b, _) = ui.allocate_exact_size(vec2(ui.available_width(), 100.), Sense::hover());
-            ui.painter().rect_filled(
-                b,
-                12.,
-                if look.dark {
-                    Color32::from_rgb(32, 49, 74)
-                } else {
-                    Color32::from_rgb(211, 225, 244)
-                },
-            );
+            crate::visual::preview_stage(ui,b,look.festival,look.liquid);
             let pins = pref.pins.as_deref().unwrap_or_default();
             let mut preview = Runtime {
                 icons: std::mem::take(&mut state.icons),
@@ -552,7 +484,7 @@ impl App {
                 ),
                 &mut pref.running,
             );
-            let mut mode = if pref.fold {
+            let mut mode = if pref.hidden {3u8} else if pref.fold {
                 1u8
             } else if pref.smart {
                 0
@@ -568,15 +500,18 @@ impl App {
                         (0, crate::tr!("智能避让", "Dodge")),
                         (1, crate::tr!("自动收起", "Fold")),
                         (2, crate::tr!("始终显示", "Always")),
+                        (3, crate::tr!("边缘唤出","Hide")),
                     ],
                     84.,
                 );
             });
+            pref.hidden=mode==3;
             pref.fold = mode == 1;
             pref.smart = mode == 0;
             settings_hint(
                 ui,
                 match mode {
+                    3=>crate::tr!("默认隐藏，指针在边缘停留后显示。","Hidden until the pointer rests at the edge."),
                     1 => crate::tr!(
                         "移开鼠标后收为短条，悬停展开。",
                         "Folds into a small handle until hovered."
@@ -595,11 +530,21 @@ impl App {
                 ui,
                 crate::tr!("系统入口", "System controls"),
                 crate::tr!(
-                    "开始、搜索、显示桌面、托盘和麦克风。无电池时显示音量。",
-                    "Start, search, desktop, tray, microphone and battery or sound."
+                    "选择两端显示的按钮，空间不足时自动精简。",
+                    "Choose the controls shown when space allows."
                 ),
                 &mut pref.system,
             );
+            if pref.system {
+                ui.horizontal_wrapped(|ui| {
+                    for (i,(_,title)) in dock_buttons().into_iter().enumerate(){
+                        ui.checkbox(&mut pref.buttons[i],title);
+                    }
+                });
+            }
+            setting_row(ui,crate::tr!("Windows 跳转列表","Windows Jump Lists"),crate::tr!("右键菜单中打开应用自己的文件和任务列表。","Access the app’s native destinations and tasks from its menu."),&mut pref.jump_lists);
+            setting_row(ui,"Win + 1 … 9",crate::tr!("用任务栏顺序切换应用。关闭后由 Windows 处理。","Use Dock order instead of Windows taskbar order."),&mut pref.win_numbers);
+            screen_options(ui,pref,&self.displays);
             setting_row(
                 ui,
                 crate::tr!("时钟与专注", "Clock and focus"),
@@ -612,6 +557,42 @@ impl App {
         });
         ui.push_id("dock-pins", |ui|state.editor.show(ui,pref.apps(),true));
     }
+}
+
+fn dock_buttons()->[(Action,&'static str);15]{
+    [
+        (Action::Start,crate::tr!("开始","Start")),
+        (Action::Launchpad,crate::tr!("启动台","Launchpad")),
+        (Action::Search,crate::tr!("聚焦搜索","Search")),
+        (Action::Files,crate::tr!("文件堆栈","Files")),
+        (Action::Tray,crate::tr!("托盘","Tray")),
+        (Action::Input,crate::tr!("输入法","Input")),
+        (Action::Performance,crate::tr!("状态圆环","Status")),
+        (Action::Music,crate::tr!("正在播放","Now playing")),
+        (Action::Notifications,crate::tr!("通知","Notifications")),
+        (Action::Tasks,crate::tr!("任务视图","Tasks")),
+        (Action::Desktop,crate::tr!("显示桌面","Desktop")),
+        (Action::Microphone,crate::tr!("麦克风静音","Mute mic")),
+        (Action::Volume,crate::tr!("扬声器静音","Mute speakers")),
+        (Action::Power,crate::tr!("电源和电池","Battery")),
+        (Action::Network,crate::tr!("网络","Network")),
+    ]
+}
+pub(crate) fn screen_options(ui:&mut Ui,pref:&mut Preferences,displays:&[crate::display_layout::Display]){
+    let mut names=vec![("edge",crate::tr!("边缘停留切换","Follow edge")),("island",crate::tr!("跟随灵动岛","Follow island")),("",crate::tr!("主屏","Primary")),("all",crate::tr!("所有屏幕","All displays"))];
+    names.extend(displays.iter().map(|d|(d.id.as_str(),d.label.as_str())));
+    crate::extras::settings_control_row(ui,crate::tr!("任务栏显示屏","Dock display"),56.,|ui|{
+        egui::ComboBox::from_id_salt("dock-display").width(ui.available_width().min(260.)).truncate()
+        .selected_text(names.iter().find(|n|n.0==pref.display).map_or(crate::tr!("已断开 · 暂用主屏","Disconnected · primary"),|n|n.1))
+        .show_ui(ui,|ui|{for (id,name) in names {if ui.selectable_label(pref.display==id,name).clicked(){pref.display=id.into();}}}).response
+    });
+    if pref.display=="edge" {
+        crate::extras::settings_control_row(ui,crate::tr!("跨屏停留时间","Edge dwell"),56.,|ui| ui.add(egui::Slider::new(&mut pref.dwell,80..=1500).suffix(" ms")));
+    }
+    ui.horizontal_wrapped(|ui|{
+        ui.label(crate::tr!("显示应用","Show apps"));
+        for (i,t) in [crate::tr!("所有屏幕","All"),crate::tr!("主屏及窗口所在屏","Primary and window"),crate::tr!("仅窗口所在屏","Window only")].into_iter().enumerate(){ui.selectable_value(&mut pref.scope,i as u8,t);}
+    });
 }
 
 fn system_glyph(
@@ -628,6 +609,25 @@ fn system_glyph(
     let line = |a, b| p.line_segment([a, b], (1.65*k, ink));
     let stroke = egui::StrokeKind::Inside;
     match cmd {
+        Action::Launchpad=>{
+            for y in [-6.,0.,6.] {for x in [-6.,0.,6.] {p.rect_filled(Rect::from_center_size(at(x,y),Vec2::splat(4.*k)),1.4*k,ink);}}
+        }
+        Action::Files=>{
+            line(at(-5.,-8.),at(5.,-8.));line(at(-7.,-4.),at(7.,-4.));
+            p.rect_filled(Rect::from_center_size(at(0.,4.),vec2(18.,10.)*k),2.8*k,ink);
+        }
+        Action::Performance=>{
+            let progress=status.battery.map(|v|v as f32/100.).or_else(||status.volume.map(|v|v.0 as f32/100.)).unwrap_or(0.);
+            p.circle_stroke(c,8.*k,(2.*k,crate::paint::alpha(ink,0.34)));
+            p.circle_filled(c,3.2*k,if status.charging {accent}else{ink});
+            let points=(0..=32).map(|i|{let angle=std::f32::consts::TAU*(i as f32/32.*progress-0.25);at(angle.cos()*8.,angle.sin()*8.)}).collect();
+            if progress>0. {p.add(egui::Shape::line(points,(2.3*k,accent)));}
+        }
+        Action::Music=>{
+            for (x,h) in [(-8.,3.),(-4.,7.),(0.,4.),(4.,8.),(8.,3.)] {
+                p.line_segment([at(x,-h),at(x,h)],(2.1*k,if status.playing{accent}else{ink}));
+            }
+        }
         Action::Start => {
             for dy in [-5., 5.] {
                 for dx in [-5., 5.] {

@@ -68,20 +68,38 @@ const BOTTOM: u16 = 169;
 pub(super) fn rect([_, x, y, w, h]: Tile) -> Rect {
     Rect::from_min_size(pos2(x as f32, y as f32), vec2(w as f32, h as f32))
 }
+// One set of edges for the live surface and the editor. The three upper
+// columns end on the same baseline, as do the three lower instruments.
+const OLD_DEFAULT:[Tile;10]=[
+    [4,17,35,108,37],[5,17,75,108,48],[7,130,38,177,76],[0,313,35,89,22],
+    [1,313,58,89,22],[2,313,81,89,19],[3,313,101,89,19],[6,17,130,194,38],
+    [8,216,124,116,45],[9,340,124,62,45],
+];
 pub(super) fn standard() -> Board {
-    // Slot specifications are independent from BASE, the intrinsic widget
-    // dimensions. Saved per-user coordinates continue to use the same units.
-    vec![
-        [4,17,35,108,37], [5,17,75,108,48],
-        [7,130,38,177,76],
-        [0,313,35,89,22], [1,313,58,89,22],
-        [2,313,81,89,19], [3,313,101,89,19],
-        [6,17,130,194,38], [8,216,124,116,45], [9,340,124,62,45],
-    ]
+    const GAP:u16=6;
+    const ROW:u16=BOTTOM-44;
+    const UPPER:u16=ROW-GAP-35;
+    const CLOCK:u16=35;
+    const CAL:u16=17+106+GAP;
+    const CONTROLS:u16=CAL+175+GAP;
+    const DISK:u16=17+195+GAP;
+    const DEVICE:u16=DISK+113+GAP;
+    let mut tiles=vec![
+        [4,17,35,106,CLOCK],[5,17,35+CLOCK+GAP,106,UPPER-CLOCK-GAP],
+        [7,CAL,35,175,UPPER],
+    ];
+    for i in 0u16..4 {
+        let height=if i<2 {19}else{17};
+        let y=35+i.min(2)*23+i.saturating_sub(2)*21;
+        tiles.push([i,CONTROLS,y,402-CONTROLS,height]);
+    }
+    tiles.extend([[6,17,ROW,195,44],[8,DISK,ROW,113,44],[9,DEVICE,ROW,402-DEVICE,44]]);
+    tiles
 }
+
 fn minsize(id: usize) -> (u16, u16) {
     match id {
-        0 | 1 => (81, 20),
+        0 | 1 => (81, 19),
         2 | 3 => (77, 17),
         4 => (88, 31),
         5 => (89, 42),
@@ -329,7 +347,7 @@ impl App {
             .pending
             .as_ref()
             .or(self.settings.dabai.atmosphere.board.as_ref())
-            .filter(|b| valid(b))
+            .filter(|b| valid(b) && b.as_slice()!=OLD_DEFAULT)
             .cloned()
             .unwrap_or_else(standard)
     }
@@ -342,7 +360,7 @@ impl App {
                 .atmosphere
                 .board
                 .clone()
-                .filter(|a| valid(a))
+                .filter(|a| valid(a) && a.as_slice()!=OLD_DEFAULT)
                 .unwrap_or_else(standard)
         };
         if tiles.is_empty() {
@@ -376,8 +394,12 @@ impl App {
             } else {
                 theme::CYAN
             };
-            if !edit && c.live && c.ui.rect_contains_pointer(c.rect(b.min.x,b.min.y,b.width(),b.height())) {
-                c.fill(b.left(),b.top(),b.width(),b.height(),10.,crate::paint::alpha(ink,0.085));
+            let hot=c.live && c.ui.rect_contains_pointer(c.rect(b.left(),b.top(),b.width(),b.height()));
+            if i<4 {
+                let on=i<2 && self.dabai.controls.radio_on(i);
+                crate::control_page::control_pill(c,b.left(),b.top(),b.width(),b.height(),on,hot);
+            } else {
+                c.instrument(b.left(),b.top(),b.width(),b.height(),ink,edit && sel==Some(i),hot);
             }
             if edit {
                 let hit = c
@@ -398,21 +420,6 @@ impl App {
                         self.dabai.home.board.selected = Some(i);
                     }
                 }
-                let shade = if selected {
-                    0.14
-                } else if hit.hovered() {
-                    0.10
-                } else {
-                    0.045
-                };
-                c.fill(
-                    b.min.x,
-                    b.min.y,
-                    b.width(),
-                    b.height(),
-                    7.,
-                    crate::paint::alpha(if selected { ink } else { theme::WHITE }, shade),
-                );
                 if selected {
                     c.painter.rect_stroke(
                         c.rect(b.min.x, b.min.y, b.width(), b.height()),
@@ -593,65 +600,54 @@ impl App {
             clock: now.format("%H:%M").to_string(),
             ..Default::default()
         };
-        let cols = ((ui.available_width() + 8.) / 138.).floor().clamp(2., 5.) as usize;
-        let w = (ui.available_width() - 8. * (cols - 1) as f32) / cols as f32;
-        let entries = [10, 4, 7, 11, 12, 13, 14, 25, 15, 17, 18, 19, 16, 5, 20, 21, 22, 23, 6, 8, 9, 24, 0, 1, 2, 3];
-        for group in entries.chunks(cols) {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.;
-                for &id in group {
-                    let (bounds, hit) = ui.allocate_exact_size(vec2(w, 96.), egui::Sense::click());
-                    if !ui.is_rect_visible(bounds) {
-                        continue;
-                    }
-                    let added = current.iter().any(|t| t[0] as usize == id);
-                    let ink = if added { theme::CYAN } else { theme::GRAY };
-                    ui.painter().rect_filled(
-                        bounds,
-                        13.,
-                        if hit.hovered() {
-                            Color32::from_gray(20)
-                        } else {
-                            Color32::from_gray(5)
-                        },
-                    );
-                    let base = rect(BASE[id]);
-                    let scale = ((w - 18.) / base.width())
-                        .min(55. / base.height())
-                        .min(1.27);
-                    let origin =
-                        bounds.center_top() + vec2(0., 35.) - base.center().to_vec2() * scale;
-                    let face = Card::new(ui, origin, bounds.intersect(ui.clip_rect()))
-                        .scaled(0., 0., scale)
-                        .ghost();
-                    self.paint_overview_part(&face, &env, &mut Vec::new(), id, base);
-                    let face = Card::new(ui, bounds.min, bounds.intersect(ui.clip_rect())).ghost();
-                    let title = label(id);
-                    face.centered_text(
-                        11.,
-                        79.,
-                        &face.fit(title, 11., W::Semibold, w - 41.),
-                        11.,
-                        W::Semibold,
-                        theme::WHITE,
-                        H::Left,
-                    );
-                    let x = w - 18.;
-                    face.circle(x, 79., 9., crate::paint::alpha(ink, 0.19));
-                    face.seg((x - 4., 79.), (x + 4., 79.), 1.6, ink);
-                    if !added {
-                        face.seg((x, 75.), (x, 83.), 1.6, ink);
-                    }
-                    if hit
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text(title)
-                        .clicked()
-                    {
-                        self.dabai.home.board.toggle(&current, id);
-                    }
-                }
-            });
-        }
+        let groups:[(&str,&[usize]);5]=[
+            (crate::tr!("日常","Daily"),&[10,4,7,12,11,13,14,25,16]),
+            (crate::tr!("控制","Controls"),&[0,1,2,3]),
+            (crate::tr!("性能","Performance"),&[5,20,21,22,23,6,8]),
+            (crate::tr!("设备","Devices"),&[9,24]),
+            (crate::tr!("额度","Usage"),&[15,17,18,19]),
+        ];
+        let key=ui.id().with("library-selection");
+        let mut id=ui.ctx().data(|d|d.get_temp::<usize>(key)).unwrap_or(10);
+        ui.horizontal_wrapped(|ui|{
+            for (title,list) in groups {
+                if ui.selectable_label(list.contains(&id),title).clicked(){id=list[0];}
+            }
+        });
+        let list=groups.iter().find(|(_,list)|list.contains(&id)).unwrap().1;
+        ui.horizontal_wrapped(|ui|{
+            for &item in list{
+                let added=current.iter().any(|t| t[0] as usize==item);
+                let title=if added{format!("{}  ✓",label(item))}else{label(item).to_string()};
+                if ui.selectable_label(item==id,title).clicked(){id=item;}
+            }
+        });
+        ui.ctx().data_mut(|d|d.insert_temp(key,id));
+        let tile=current.iter().find(|t| t[0] as usize==id).copied();
+        let actual=rect(tile.unwrap_or(BASE[id]));
+        let base=rect(BASE[id]);
+        let fit=((ui.available_width()-16.)/actual.width()).clamp(0.2,1.);
+        let (bounds,_)=ui.allocate_exact_size(vec2(ui.available_width(),(fit*actual.height()+24.).max(92.)),egui::Sense::hover());
+        crate::visual::preview_stage(ui,bounds,self.new_year(),self.effective_skin()==crate::model::Skin::Liquid);
+        let panel=Rect::from_center_size(bounds.center(),actual.size()*fit);
+        let radius=(panel.height()*0.5).min(10.);
+        ui.painter().rect_filled(panel,radius,self.preview_fill());
+        let first=crate::skin_paint::shape_count(ui.ctx(),ui.layer_id());
+        let preview=Card::new(ui,panel.min,bounds.intersect(ui.clip_rect())).ghost();
+        if id<4 {crate::control_page::control_pill(&preview,0.,0.,panel.width(),panel.height(),id<2 && self.dabai.controls.radio_on(id),false);}
+        else {preview.instrument(0.,0.,panel.width(),panel.height(),theme::CYAN,false,false);}
+        let scale=(panel.width()/base.width()).min(panel.height()/base.height());
+        let origin=panel.center()-base.center().to_vec2()*scale;
+        let face=Card::new(ui,origin,panel.intersect(ui.clip_rect())).scaled(0.,0.,scale).ghost();
+        self.paint_overview_part(&face,&env,&mut Vec::new(),id,base);
+        self.finish_home_preview(ui,first);
+        ui.horizontal_wrapped(|ui|{
+            ui.strong(label(id));
+            ui.label(format!("{:.0} × {:.0}   ·   {:.0}%",actual.width(),actual.height(),fit*100.));
+            if ui.button(if tile.is_some(){crate::tr!("移除","Remove")}else{crate::tr!("添加到主页","Add to Home")}).clicked(){
+                self.dabai.home.board.toggle(&current,id);
+            }
+        });
     }
     pub(super) fn board_picker(&mut self, c: &Card) {
         let tiles = self.overview_tiles();
@@ -734,6 +730,20 @@ fn label(id: usize) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn home_panel_edges_follow_the_same_grid_at_every_dpi(){
+        for scale in [1.,1.25,1.5,2.] {
+            let grid=standard();
+            let r=|i:u16|rect(*grid.iter().find(|tile|tile[0]==i).unwrap());
+            let same=|a:f32,b:f32|assert!(((a*scale).round()-(b*scale).round()).abs()<=1.);
+            for i in [0,4] {same(r(i).top(),r(7).top());}
+            for i in [3,5] {same(r(i).bottom(),r(7).bottom());}
+            for i in [8,9] {same(r(i).top(),r(6).top());same(r(i).bottom(),r(6).bottom());}
+            same(r(6).left(),r(4).left());same(r(9).right(),r(0).right());
+            for (a,b) in [(4,7),(7,0),(6,8),(8,9)] {same(r(b).left()-r(a).right(),6.);}
+            for i in 0..3 {same(r(i+1).top()-r(i).bottom(),4.);}
+        }
+    }
     #[test]
     fn board_127_valid_and_bounded() {
         assert!(valid(&standard()) && valid(&forecast_board()));

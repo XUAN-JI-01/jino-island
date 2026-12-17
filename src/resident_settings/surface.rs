@@ -11,38 +11,8 @@ impl Surface {
         let view = stage.intersect(ui.clip_rect());
         let painter = ui.painter_at(stage);
         let festive = app.new_year();
-        let dark = ui.visuals().dark_mode;
-        let back = if festive {
-            Color32::from_rgb(59, 10, 23)
-        } else if dark {
-            Color32::from_rgb(19, 25, 36)
-        } else {
-            Color32::from_rgb(224, 231, 240)
-        };
-        painter.rect_filled(stage, 10., back);
-        let glass = app.effective_skin();
-        if !festive && glass == crate::model::Skin::Liquid {
-            let mut mesh = egui::Mesh::default();
-            let canvas = stage.shrink2(egui::vec2(12., 2.));
-            let colors = [
-                (0., [30, 43, 59]),
-                (0.44, [76, 109, 129]),
-                (0.73, [54, 76, 85]),
-                (1., [33, 41, 54]),
-            ];
-            for (i, (position, [r, g, b])) in colors.into_iter().enumerate() {
-                let x = canvas.left() + position * canvas.width();
-                let col = Color32::from_rgb(r, g, b);
-                mesh.colored_vertex(egui::pos2(x, canvas.top()), col);
-                mesh.colored_vertex(egui::pos2(x, canvas.bottom()), col);
-                if i > 0 {
-                    let next = i as u32 * 2;
-                    mesh.add_triangle(next - 2, next - 1, next);
-                    mesh.add_triangle(next, next - 1, next + 1);
-                }
-            }
-            painter.add(egui::Shape::mesh(mesh));
-        }
+        let glass=app.effective_skin();
+        crate::visual::preview_stage(ui,stage,festive,glass==crate::model::Skin::Liquid);
         let pill = app.settings.island_shape == crate::model::IslandShape::Pill;
         let room = if festive { 72. } else { 0. };
         let scale = ((strip - 28.) / (width + room)).min(1.);

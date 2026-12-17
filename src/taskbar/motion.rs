@@ -79,7 +79,7 @@ impl Spring {
         ) {
             ctx.request_repaint();
         }
-        self.x.clamp(0., 1.09)
+        self.x.clamp(-0.08, 1.09)
     }
 }
 pub(super) fn lift(ui: &Ui, id: egui::Id, target: f32, animate: bool) -> f32 {
@@ -100,7 +100,8 @@ pub(super) fn lift(ui: &Ui, id: egui::Id, target: f32, animate: bool) -> f32 {
 }
 pub(super) fn bounds(b: Rect, t: f32, bottom: bool) -> Rect {
     let k = t.clamp(0., 1.);
-    let size = vec2(68., 12.) * (1. - k) + b.size() * k;
+    let size=vec2(68.,12.)*(1.-k)+b.size()*k+
+        vec2(100.,24.)*t.min(0.)+vec2(170.,60.)*(t-1.).max(0.);
     let top = if bottom { b.bottom() - size.y } else { b.top() };
     Rect::from_min_size(pos2(b.center().x - size.x * 0.5, top), size)
 }
@@ -145,12 +146,12 @@ impl Stretch {
         vec2((available - l.width).clamp(0., 88. * l.zoom), 16. * l.zoom)
     }
     fn new(l: Layout, room: Vec2, focus: f32, strength: f32) -> Self {
-        let side = room.x * 0.5 * strength.clamp(0., 1.);
+        let side = room.x * 0.5 * (strength*0.93).clamp(0.,1.);
         Self {
             focus: focus.clamp(0., l.width),
             spread: side * 0.84,
             pad: side * 0.16,
-            rise: room.y * strength.clamp(0., 1.),
+            rise: room.y*(strength*0.93).clamp(-0.08,1.),
             reach: l.pitch * 2.75,
         }
     }
@@ -259,6 +260,30 @@ fn hover_map_keeps_endpoints_clips_and_slots_together() {
                     }
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn opening_and_closing_have_two_sided_settling(){
+    let b=Rect::from_min_size(pos2(0.,0.),vec2(502.,60.));
+    for hz in [60.,120.,144.] {
+        let mut spring=Spring::default();
+        spring.update(0.,0.,true);
+        for (i,target) in [1.,0.].into_iter().enumerate(){
+            let mut crossed=false;
+            let mut returned=false;
+            let nominal=bounds(b,target,true);
+            for n in 1..=hz as usize {
+                spring.update(target,i as f64+n as f64/hz,true);
+                let r=bounds(b,spring.x,true);
+                assert!((r.bottom()-b.bottom()).abs()<0.001 && r.height()>=10.);
+                let diff=(r.width()-nominal.width())*(target*2.-1.);
+                if diff>2. {crossed=true;}
+                if crossed && diff<0. {returned=true;}
+            }
+            assert!(crossed && returned);
+            assert!((spring.x-target).abs()<0.001);
         }
     }
 }

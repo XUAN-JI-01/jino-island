@@ -141,18 +141,17 @@ fn dock_hits_and_drag_reorder_dispatch_only_the_intended_action() {
     frame(25., None);
     for (x, button, want) in [
         (27., Button::Primary, Action::Start),
-        (59., Button::Primary, Action::Search),
-        (91., Button::Primary, Action::Tasks),
+        (59., Button::Primary, Action::Launchpad),
+        (91., Button::Primary, Action::Search),
         (137., Button::Primary, Action::Launch(0)),
-        (180., Button::Secondary, Action::Pin(1)),
-        (224., Button::Primary, Action::Desktop),
-        (253., Button::Primary, Action::Tray),
-        (281., Button::Primary, Action::Microphone),
-        (312., Button::Primary, Action::Volume),
-        (343., Button::Primary, Action::Network),
-        (374., Button::Primary, Action::Input),
-        (405., Button::Primary, Action::Notifications),
-        (layout.width - 86., Button::Primary, Action::Time),
+        (180., Button::Secondary, Action::Menu(1)),
+        (228., Button::Primary, Action::Files),
+        (260., Button::Primary, Action::Tray),
+        (292., Button::Primary, Action::Input),
+        (324., Button::Primary, Action::Performance),
+        (356., Button::Primary, Action::Music),
+        (layout.width - 118., Button::Primary, Action::Time),
+        (layout.width - 62., Button::Primary, Action::Notifications),
         (layout.width - 26., Button::Primary, Action::Settings),
     ] {
         frame(x, None);

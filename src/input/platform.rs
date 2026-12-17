@@ -14,6 +14,43 @@ use windows::Win32::{
     },
 };
 
+thread_local! {
+    // Only the enabled Dock slots participate, on the UI thread that installed
+    // the existing input-language listener. No keystroke history is retained.
+    static SLOTS:Cell<usize>=const{Cell::new(0)};
+    static DOCK_REQUEST:Cell<Option<usize>>=const{Cell::new(None)};
+    static PRESSED:Cell<u16>=const{Cell::new(0)};
+}
+pub(crate) fn dock_count(n:usize){
+    SLOTS.set(n.min(9));
+    if n==0 {PRESSED.set(0);DOCK_REQUEST.set(None);}
+}
+pub(crate) fn dock_key()->Option<usize>{DOCK_REQUEST.take()}
+fn dock_combination(vk:u32,held:u16,down:bool)->bool{
+    if !(0x31..=0x39).contains(&vk){return false;}
+    let slot=(vk-0x31) as usize;
+    let mask=1u16<<slot;
+    let old=PRESSED.get();
+    if !down {PRESSED.set(old&!mask);return old&mask!=0;}
+    if held&super::WIN==0 || held&!super::WIN!=0 || slot>=SLOTS.get(){return false;}
+    if old&mask==0 {DOCK_REQUEST.set(Some(slot));}
+    PRESSED.set(old|mask);
+    true
+}
+#[test]
+fn only_claim_bound_dock_numbers(){
+    dock_count(2);
+    assert!(!dock_combination(0x31,0,true));
+    assert!(!dock_combination(0x32,super::WIN|super::SHIFT,true));
+    assert!(!dock_combination(0x33,super::WIN,true));
+    assert!(dock_combination(0x32,super::WIN,true));
+    assert_eq!(dock_key(),Some(1));
+    assert!(dock_combination(0x32,super::WIN,true));
+    assert_eq!(dock_key(),None);
+    assert!(dock_combination(0x32,0,false));
+    dock_count(0);
+    assert!(!dock_combination(0x31,super::WIN,true));
+}
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static LAST_GESTURE: AtomicU64 = AtomicU64::new(0);
 pub(crate) fn monitoring() -> bool {
@@ -180,7 +217,7 @@ impl Shortcuts {
     }
     pub fn sync_feedback(slot: &mut Option<Self>, language: bool, actions: bool) {
         super::actions::enable(actions);
-        Self::sync(slot, language || actions);
+        Self::sync(slot, language || actions || SLOTS.get()>0);
         ACTIVE.store(language && slot.is_some(), Ordering::Relaxed);
     }
     pub fn start() -> Option<Self> {
@@ -217,8 +254,9 @@ unsafe extern "system" fn filter(code: i32, message: WPARAM, param: LPARAM) -> L
         let keyboard = unsafe { &*(param.0 as *const KBDLLHOOKSTRUCT) };
         let down = matches!(message.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
         if !keyboard.flags.contains(LLKHF_INJECTED) {
+            let held=INTENT.with_borrow(|intent|intent.held);
+            if dock_combination(keyboard.vkCode,held,down){return LRESULT(1);}
             if down {
-                let held = INTENT.with_borrow(|intent| intent.held);
                 super::actions::shortcut(keyboard.vkCode, held);
             }
             let stroke = Stroke::classify(keyboard.vkCode);

@@ -36,7 +36,7 @@ impl App {
             .as_ref()
             .map_or(&self.settings.dabai.home_tile_positions, |d| &d.positions)
     }
-    pub(super) fn start_layout(&mut self) {
+    pub(crate) fn start_layout(&mut self) {
         let prefs = &self.settings.dabai;
         let h = &mut self.dabai.home;
         h.moving = None;
@@ -78,29 +78,6 @@ impl App {
         }
         self.finish_layout(false);
     }
-    pub(super) fn edit_button(&mut self, c: &Card, x: f32, y: f32) {
-        let label = crate::tr!("自定义首页", "Customize Home");
-        let r = c
-            .hit(x - 15., y - 15., 30., 30., "home-layout")
-            .on_hover_text(label)
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, c.live, label));
-        let ink = Color32::from_rgb(112, 215, 255);
-        c.circle(
-            x,
-            y,
-            13.,
-            crate::paint::alpha(ink, if r.hovered() { 0.26 } else { 0.13 }),
-        );
-        // Pencil tip, shaft and cap.
-        c.seg((x - 3., y + 3.), (x + 3., y - 3.), 3.7, ink);
-        c.seg((x + 4., y - 4.), (x + 5.2, y - 5.2), 3.7, ink);
-        c.seg((x - 3.5, y + 3.5), (x - 5.2, y + 5.2), 1.6, ink);
-        c.seg((x - 6., y + 6.7), (x + 6., y + 6.7), 1.35, ink);
-        if r.clicked() {
-            self.start_layout();
-        }
-    }
     pub(super) fn edit_panel(&mut self, c: &Card) {
         let d = self.dabai.home.edit.as_ref().unwrap();
         let picker = d.picker;
@@ -108,7 +85,7 @@ impl App {
             self.board_picker(c);
         }
         let y = 185.;
-        let mut commands = vec![("home-layout", crate::tr!("取消", "Cancel"), 55.)];
+        let mut commands = vec![("home-layout-cancel", crate::tr!("取消", "Cancel"), 55.)];
         if picker {
             commands.push(("home-picker", crate::tr!("返回布局", "Layout"), 94.));
         } else {
@@ -162,7 +139,7 @@ impl App {
             x += w + 7. * scale;
             if r.clicked() {
                 match id {
-                    "home-layout" => self.finish_layout(false),
+                    "home-layout-cancel" => self.finish_layout(false),
                     "home-save" => self.finish_layout(true),
                     "home-picker" => self.dabai.home.edit.as_mut().unwrap().picker = !picker,
                     "board-undo" => {

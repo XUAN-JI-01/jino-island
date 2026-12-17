@@ -13,14 +13,8 @@ impl App {
     }
 
     pub(super) fn tune_morph(&mut self, opening: bool) {
-        let soft_lens = bar::animations_enabled() && self.effective_skin() == model::Skin::Liquid;
-        let axes = match (opening, soft_lens) {
-            (false, false) if bar::animations_enabled() => [(540., 0.86),(580.,0.9)],
-            (false, false) => [CLOSE; 2],
-            (true, false) => [OPEN_W, OPEN_H],
-            (false, true) => [(520., 0.79), (520., 0.80)],
-            (true, true) => [(395., 0.64), (340., 0.67)],
-        };
+        let axes=if !bar::animations_enabled(){if opening{[OPEN_W,OPEN_H]}else{[CLOSE;2]}}
+            else if opening {[(434.,0.60),(367.,0.64)]} else {[(518.,0.65),(472.,0.70)]};
         for (spring, (rate, damping)) in [&mut self.w, &mut self.h].into_iter().zip(axes) {
             spring.tune(rate, damping);
         }
@@ -66,7 +60,6 @@ impl App {
     fn animate_axes(&mut self, dt: f32, (bw, bh): (f32, f32), full: f32) {
         self.page_height.target = full;
         if self.open { self.h.target = full; }
-        let old = [self.w.pos, self.h.pos];
         self.page_height.step(dt);
         self.h.step(dt);
         self.w.step(dt);
@@ -78,13 +71,16 @@ impl App {
             // share one phase. This prevents a tall, oversized intermediate frame.
             let phase = ((self.h.pos - start_y) / (full - start_y).max(1.)).clamp(0., 1.);
             let narrow = if self.open { self.hover_width(bw) } else { bw };
-            self.w.pos = lerp(narrow, expanded, 1. - (1. - phase).powi(2));
+            let crest=(self.h.pos-full).max(0.);
+            self.w.pos=lerp(narrow,expanded,1.-(1.-phase).powi(2))-0.38*crest;
             self.w.vel = 0.;
             self.w.target = if self.open { expanded } else { bw };
         }
         if !self.open {
-            for ((axis, last), minimum) in [&mut self.w, &mut self.h].into_iter().zip(old).zip([bw, bh]) {
-                if last >= minimum && axis.pos < minimum { axis.snap(minimum); }
+            // Let each axis cross the resting size. Absorb extreme travel on very small strips.
+            for (axis,min) in [(&mut self.w,bw),(&mut self.h,bh)]{
+                let floor=min-(min*0.095).min(9.);
+                if axis.pos<floor {axis.pos=floor;axis.vel=axis.vel.abs()*0.38;}
             }
         }
         for dot in &mut self.dots { dot.step(dt); }

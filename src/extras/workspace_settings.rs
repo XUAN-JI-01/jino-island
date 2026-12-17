@@ -313,6 +313,8 @@ impl App {
                 );
             }
             ui.separator();
+            crate::taskbar::screen_options(ui,&mut self.settings.dabai.taskbar,&self.displays);
+            ui.separator();
             let docks = Dock::ALL.map(|d| (d, d.label()));
             if choice(
                 ui,

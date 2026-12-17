@@ -13,39 +13,6 @@ enum Edit {
     Toggle(usize),
     OtherDay(u8),
 }
-fn strip<'a>(
-    c: &Card<'a>,
-    x: f32,
-    w: f32,
-    id: &str,
-    glass: bool,
-    active: bool,
-) -> (egui::Response, Card<'a>) {
-    let surface = if active { c.clone() } else { c.faded(0.45) };
-    if glass {
-        paint::glass_capsule(
-            &surface,
-            x,
-            96.,
-            w,
-            26.,
-            id,
-            if active { 0.16 } else { 0.05 },
-            0.42,
-        )
-    } else {
-        capsule(
-            &surface,
-            x,
-            96.,
-            w,
-            26.,
-            id,
-            theme::BTN,
-            if active { theme::BTN_HOVER } else { theme::BTN },
-        )
-    }
-}
 fn editor_slot(c: &Card, editing: bool) {
     c.fill(203., 36., 167., 20., 7., Color32::from_rgb(34, 34, 38));
     c.stroke(203., 36., 167., 20., 7., 1., paint::alpha(theme::BLUE, 0.7));
@@ -251,29 +218,29 @@ impl App {
         }
     }
 
-    pub(crate) fn page_todo(&mut self, c: &Card, env: &Env, _commands: &mut Vec<Cmd>) {
-        let body=c.shifted(0.,if self.editing.is_some()||self.adding{0.}else{14.});
-        let c=&body;
-        let order = self.todos.display_order(&env.today);
-        let count = order.len();
-        let (done, total) = self.todos.progress(&env.today);
-        let draft = self.editing.is_some() || self.adding;
-        if count == 0 && !draft {
-            let mid=209.5;
-            c.empty_state(77.,"list-checks",theme::SOFT_GREEN,crate::tr!("今天还没有安排","No tasks today"),"");
-            let (add,face) = strip(c,mid-47.,94.,"t-add",self.glassy(),true);
-            paint::plus(&face,mid-29.,109.,6.,theme::SOFT_GREEN,Color32::BLACK);
-            face.centered_text(mid+8.,109.,crate::tr!("添加待办","Add task"),11.5,W::Semibold,theme::WHITE,H::Center);
-            if add.clicked() { self.apply_task_action(Edit::Add,&env.today); }
-            return;
-        }
+    pub(crate) fn page_todo(&mut self, c: &Card, header: &Card, env: &Env, _commands: &mut Vec<Cmd>) {
+        use crate::paint::island_frame::{LEAD,END,CAP};
+        let order=self.todos.display_order(&env.today);
+        let count=order.len();
+        let (done,total)=self.todos.progress(&env.today);
+        let draft=self.editing.is_some() || self.adding;
+        let add=header.card_action(LEAD,CAP,"t-add",crate::tr!("添加","Add"),!draft,false);
+        let edit=header.card_action(END-CAP,CAP,"t-edit",if self.todo_choosing {
+            crate::tr!("取消","Cancel")
+        }else{crate::tr!("编辑","Edit")},count>0 && !draft,false);
         let ink=if total>0 && done==total{theme::GREEN}else{theme::SOFT_GREEN};
-        let t=done as f32 / total.max(1) as f32;
-        let counter=c.scaled(70.,65.,1.+0.16*self.todo_pop.pos.abs().min(0.4));
-        counter.capacity_ring(70.,65.,25.,4.,t,ink);
+        let t=done as f32/total.max(1) as f32;
+        let body=c.shifted(0.,if draft {0.}else{14.});
+        let c=&body;
+        let mid=114.;
+        let counter=c.scaled(mid,61.,1.+0.16*self.todo_pop.pos.abs().min(0.4));
+        counter.capacity_ring(mid,61.,23.,4.,t,ink);
         let progress=format!("{done}/{total}");
         let font=15.*(38./counter.text_w(&progress,15.,W::Bold).max(1.)).min(1.);
-        counter.centered_text(70.,65.,&progress,font,W::Bold,theme::WHITE,H::Center);
+        counter.centered_text(mid,61.,&progress,font,W::Bold,theme::WHITE,H::Center);
+        if count==0 && !draft {
+            c.centered_text(286.,72.,crate::tr!("今天还没有安排","No tasks today"),12.,W::Semibold,theme::GRAY,H::Center);
+        }
         let upcoming = order.iter().map(|&i| &self.todos.items[i])
             .find(|item| item.scheduled_on(&env.today) && !item.done_for(&env.today));
         let (label,caption)=if let Some(item)=upcoming {
@@ -283,40 +250,8 @@ impl App {
         }else{
             (crate::tr!("今天","Today"),crate::tr!("已全部完成","All done"))
         };
-        c.centered_text(107.,55.,label,10.,W::Semibold,ink,H::Left);
-        c.centered_text(107.,73.,&c.fit(caption,11.,W::Semibold,81.),11.,W::Semibold,theme::WHITE,H::Left);
-        let glass = self.glassy();
-        let can_edit = count > 0 && !draft;
-        let (add, add_card) = strip(c, 41., 74., "t-add", glass, true);
-        paint::plus(&add_card, 56., 109., 6.2, theme::WHITE, Color32::BLACK);
-        add_card.centered_text(
-            84.,
-            109.,
-            crate::tr!("添加", "Add"),
-            size::BODY,
-            W::Regular,
-            theme::WHITE,
-            H::Center,
-        );
-        let (edit, edit_card) = strip(c, 121., 68., "t-edit", glass, can_edit);
-        if self.todo_choosing {
-            paint::close(&edit_card, 135., 109., 3.5, theme::WHITE);
-        } else {
-            paint::pencil(&edit_card, 135., 109., 11., theme::WHITE);
-        }
-        edit_card.centered_text(
-            162.,
-            109.,
-            if self.todo_choosing {
-                crate::tr!("取消", "Cancel")
-            } else {
-                crate::tr!("编辑", "Edit")
-            },
-            size::BODY,
-            W::Regular,
-            theme::WHITE,
-            H::Center,
-        );
+        c.centered_text(mid,96.,label,10.,W::Semibold,ink,H::Center);
+        c.centered_text(mid,112.,&c.fit(caption,11.,W::Semibold,148.),11.,W::Semibold,theme::WHITE,H::Center);
         let mut action = None;
         {
             let offset = usize::from(draft);
@@ -372,9 +307,9 @@ impl App {
                 );
             }
         }
-        if add.clicked() {
+        if add {
             action = Some(Edit::Add);
-        } else if can_edit && edit.clicked() {
+        } else if edit {
             action = Some(if count == 1 {
                 Edit::Edit(order[0])
             } else {

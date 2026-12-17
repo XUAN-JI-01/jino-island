@@ -1,32 +1,34 @@
 # Jino的小岛
 
-**Windows 10 / 11 x64 · V1.2.9 悬停预览 · XUAN-JI**
+**Windows 10 / 11 x64 · V1.2.10 水滴回弹 · XUAN-JI**
 
 Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。专注时，把它收成一条进度条。想调音量、看日历或打开常用应用，把鼠标移到那双点阵眼睛上就好。
 
-[下载安装包](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.9/Jino-Island-v1.2.9-windows-x64-Setup.exe)　[便携版 ZIP](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.9/Jino-Island-v1.2.9-windows-x64.zip)　[让 AI 帮我安装](docs/AI-INSTALL.md)　[本版更新](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.2.9)
+[下载安装包](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.10/Jino-Island-v1.2.10-windows-x64-Setup.exe)　[便携版 ZIP](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.10/Jino-Island-v1.2.10-windows-x64.zip)　[让 AI 帮我安装](docs/AI-INSTALL.md)　[本版更新](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.2.10)
 
 ## 单击切换，长按展开
 
-<p align="center"><img src="docs/images/v1.2.8/controls.png" width="48%" alt="系统控制卡的音乐、连接、亮度和音量"> <img src="docs/images/v1.2.8/wifi.png" width="48%" alt="长按无线开关打开网络选项"></p>
+<p align="center"><img src="docs/images/v1.2.10/controls.png" width="48%" alt="系统控制卡的音乐、连接、亮度和音量"> <img src="docs/images/v1.2.8/wifi.png" width="48%" alt="长按无线开关打开网络选项"></p>
 
 听歌时可以在同一张卡里切歌、调音量和亮度。单击 Wi-Fi 或蓝牙切换状态，长按约半秒或右键查看选项。连接多台显示器时，长按亮度滑杆选择要调整的屏幕。
 
 ## 展开首页，常用信息一眼可见
 
-<p align="center"><img src="docs/images/v1.2.7/home.png" width="680" alt="经典主题首页，时间、日历、快捷控制与设备"></p>
+<p align="center"><img src="docs/images/v1.2.10/home.png" width="680" alt="经典主题首页，时间、日历、快捷控制与设备"></p>
 
 左侧是时间、Jino 和 CPU 走势，日历显示在中间。调节亮度或音量，直接拖动右侧滑块。底部保留常用应用。已保存的自定义布局会继续使用。
 
 ## 自己安排悬浮任务栏
 
-<p align="center"><img src="docs/images/v1.2.9/dock.png" alt="左侧为开始和搜索，中间为固定应用，右侧为系统入口和时钟"></p>
+<p align="center"><img src="docs/images/v1.2.10/dock.png" alt="左侧为开始和搜索，中间为固定应用，右侧为系统入口和时钟"></p>
 
-在 **设置 → 悬浮任务栏** 打开「显示悬浮任务栏」。鼠标经过时，整条胶囊随指针伸展，相邻图标向两侧让开。在运行中的应用上稍停，移入预览后点击想切换的窗口。多个窗口可翻页，移开鼠标或按 Esc 收起预览。
+在 **设置 → 任务栏** 打开「显示悬浮任务栏」。鼠标经过时，整条胶囊随指针伸展，相邻图标向两侧让开。在运行中的应用上稍停，移入预览后点击想切换的窗口。点击缩略图右上角可关闭该窗口。多个窗口可翻页，移开鼠标或按 Esc 收起预览。
+
+任务栏可以跟随主屏、指定屏幕、所有屏幕，或随指针在屏幕边缘停留切换。按需开启 Win + 1 到 9，可按任务栏上的顺序切换应用。右键图标可固定、取消固定、打开属性，或调用 Windows 提供的跳转列表。
 
 点上箭头打开小岛托盘，移开鼠标或按 Esc 就能收起。Windows 没有提供可用图标时，面板会列出运行中的应用。
 
-任务栏跟随小岛主题，大小和固定的应用可单独设置。支持导入可读取的 Windows 固定快捷方式。单点表示一个窗口，双点表示多个窗口，短线表示当前应用。选「智能避让」后，窗口挡住它时自动隐藏。在对应的工作区边缘中央稍停就能唤出。默认关闭，开启后保留 Windows 自带任务栏。[查看任务栏设置](docs/images/v1.2.8/settings.png) · [使用方法](使用说明.md)
+任务栏跟随小岛主题，大小和固定的应用可单独设置。支持导入可读取的 Windows 固定快捷方式。单点表示一个窗口，双点表示多个窗口，短线表示当前应用。选「智能避让」后，窗口挡住它时自动隐藏。在对应的工作区边缘中央稍停就能唤出。默认关闭，开启后保留 Windows 自带任务栏。[查看任务栏设置](docs/images/v1.2.10/settings.png) · [使用方法](使用说明.md)
 
 点放大镜搜索应用与设置，留空查看本次运行最近打开的十项。在「通用 → 小岛搜索」可分别开启 Alt + 空格和 Everything 文件搜索。已有 Everything 实例时沿用其索引，否则默认只索引桌面、文档和下载目录。
 
@@ -62,7 +64,7 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 
 ## 把首页排成自己喜欢的样子
 
-在「设置 → 主页」点「添加组件」，从[组件库](docs/images/v1.2.4/layout.png)里挑选天气、音乐、日历等内容，拖动排列，选中后调整大小。点「保存」应用布局，或点「取消」保留原样。旧版自定义布局会保留到首次保存新版布局。
+在「设置 → 主页」点「添加组件」，从分类组件库里预览尺寸，挑选天气、音乐、日历等内容，拖动排列，选中后调整大小。点「保存」应用布局，或点「取消」保留原样。旧版自定义布局会保留到首次保存新版布局。
 
 ## 开始一段专注
 
@@ -116,7 +118,7 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 
 这是个人非盈利项目。图中为 Windows 客户端使用示例数据运行的界面。不同硬件、播放器和第三方接口的能力有差异。WorkBuddy 部分个人账户仍可能遇到 HTTP 403，真实余额自动同步有待验证。
 
-[使用说明](使用说明.md) · [隐私说明](PRIVACY.md) · [更新日志](CHANGELOG.md) · [校验文件](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.9/SHA256SUMS.txt)
+[使用说明](使用说明.md) · [隐私说明](PRIVACY.md) · [更新日志](CHANGELOG.md) · [校验文件](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.10/SHA256SUMS.txt)
 
 ## 源码
 

@@ -13,14 +13,17 @@ const TABS:[&str;12]=["music-2","timer","heart-pulse","folder-input","list-check
 
 pub(crate) fn icon(c:&Card,key:&str,x:f32,y:f32,size:f32,color:Color32){
     let (name,bytes)=crate::desk_icons::svg(key);
-    let r=c.rect(x,y,size,size);let px=(r.width()*c.ui.ctx().pixels_per_point()).ceil() as u32;
+    let r=c.rect(x,y,size,size);
+    // Rasterize once at a stable supersampled size. Pointer movement only changes the quad.
+    let px=((r.width()*c.ui.ctx().pixels_per_point()).ceil() as u32).clamp(32,128).next_power_of_two()*2;
     let img=egui::Image::from_bytes(format!("bytes://desk/{name}-{px}.svg"),bytes);
-    if let Ok(egui::load::TexturePoll::Ready{texture})=img.fit_to_exact_size(r.size()).load_for_size(c.ui.ctx(),r.size()){
+    let raster=egui::Vec2::splat(px as f32/c.ui.ctx().pixels_per_point());
+    if let Ok(egui::load::TexturePoll::Ready{texture})=img.fit_to_exact_size(raster).load_for_size(c.ui.ctx(),raster){
         crate::skin_paint::mark_monochrome(texture.id);
         c.painter.image(texture.id,r,egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1.,1.)),color);
     }
 }
-fn icon_button(c:&Card,key:&str,label:&str,id:impl std::hash::Hash,x:f32,active:bool)->bool{
+pub(crate) fn icon_button(c:&Card,key:&str,label:&str,id:impl std::hash::Hash,x:f32,active:bool)->bool{
     let b=c.hit(x,4.0,23.0,23.0,id).on_hover_text(label).on_hover_cursor(egui::CursorIcon::PointingHand);
     let motion=crate::bar_layout::animations_enabled() && c.ui.style().animation_time>0.;
     let duration=if motion {0.14} else {0.};
@@ -31,7 +34,7 @@ fn icon_button(c:&Card,key:&str,label:&str,id:impl std::hash::Hash,x:f32,active:
     // Selection follows a single baseline; the glyph does not jump on activation.
     if highlight>0.001 {
         let tint=if active{accent}else{theme::WHITE};
-        icon_card.fill(x+0.5,4.5,22.,22.,11.,crate::paint::alpha(tint,highlight*if active{0.10}else{0.07}));
+        icon_card.circle(x+11.5,15.5,10.75,crate::paint::alpha(tint,highlight*if active{0.10}else{0.07}));
     }
     let muted=Color32::from_rgb(188,199,214);
     icon(&icon_card,key,x+4.,8.,15.,if active{accent}else{crate::paint::mix(muted,theme::WHITE,highlight)});
@@ -313,22 +316,26 @@ impl App {
         let left=left+(room-pitch*visible as f32)*0.5+(pitch-23.)*0.5;
         // One tracking marker for the selected module, shared across the whole toolbar.
         let mut current=None;
+        let mut requested=None;
         for (i,tab) in tabs.iter().take(slots).enumerate(){
             let x=left+i as f32*pitch;
             let active=match tab{Tab::Home=>self.desk.view==View::Home, Tab::Controls=>self.desk.view==View::Controls,Tab::Agent=>self.desk.view==View::Agent,Tab::Messages=>self.desk.view==View::Messages || self.desk.view==View::Original && self.page()==5,
                 Tab::Clipboard=>self.desk.view==View::Clipboard,
                 Tab::Page(p)=>self.desk.view==View::Original&&self.page()==*p};
             if active{current=Some((x+11.5,self.tab_color(tab)));}
-            if icon_button(c,self.tab_icon(tab),self.tab_name(tab),("desk-tab",tab),x,active){self.choose_tab(tab);}
+            if matches!(tab,Tab::Home) && active && !self.editing_home() {
+                if icon_button(c,"house",crate::tr!("自定义首页","Customize Home"),"home-layout",x,true){self.start_layout();}
+            } else if icon_button(c,self.tab_icon(tab),self.tab_name(tab),("desk-tab",tab),x,active){requested=Some(tab);}
             if matches!(tab,Tab::Messages)&&self.settings.dabai.unread_light&&self.desk.inbox.iter().any(|m|m.unread){
                 c.circle(x+19.0,8.0,2.2,self.settings.dabai.indicator_colors.color(crate::dabai::IndicatorKind::Unread));
             }
             if matches!(tab,Tab::Agent)&&!self.desk.approvals.is_empty(){c.circle(x+19.0,8.0,2.2,AMBER);}
         }
+        if let Some(tab)=requested {self.choose_tab(tab);}
         if let Some((cx,tint))=current {
             let center=c.ui.ctx().animate_value_with_time(egui::Id::new("desk-active-position"),cx,if crate::bar_layout::animations_enabled(){0.16}else{0.});
             if (center-cx).abs()<0.8 || (center>=left && center<end) {
-                c.fill(center-5.,27.,10.,2.5,1.25,tint);
+                c.seg((center-3.75,28.25),(center+3.75,28.25),2.5,tint);
             }
         }
         if tabs.len()>slots&&icon_button(c,"ellipsis","更多功能","desk-more",left+slots as f32*pitch,self.desk.overflow){self.desk.overflow=!self.desk.overflow;}
@@ -344,12 +351,28 @@ impl App {
 
     }
     pub(crate) fn desk_more(&mut self,c:&Card){
-        let mut ui=region(c,"desk-all",43.0,180.0);ui.label(heading("全部功能"));ui.add_space(4.0);
-        ScrollArea::vertical().id_salt("desk-feature-grid").show(&mut ui,|ui|{ui.horizontal_wrapped(|ui|{for tab in self.toolbar(false){
-            let (name,bytes)=crate::desk_icons::svg(self.tab_icon(&tab));
-            let icon=egui::Image::from_bytes(format!("bytes://desk-grid/{name}.svg"),bytes).fit_to_exact_size(egui::vec2(14.0,14.0)).tint(self.tab_color(&tab));
-            if ui.add(egui::Button::image_and_text(icon,small(self.tab_name(&tab),theme::WHITE)).corner_radius(6.0)).clicked(){self.choose_tab(&tab);}
-        }});});
+        let mut ui=region(c,"desk-all",36.,182.);
+        let tabs=self.toolbar(false);
+        let gap=4.;
+        let cols=if crate::locale::is_english(){3}else{4};
+        let width=(ui.available_width()-gap*(cols-1) as f32)/cols as f32;
+        ui.spacing_mut().item_spacing=egui::vec2(gap,gap);
+        ScrollArea::vertical().id_salt("desk-feature-grid").show(&mut ui,|ui|{
+            for row in tabs.chunks(cols){
+                ui.horizontal(|ui|{
+                    for tab in row {
+                        let name=self.tab_name(tab);
+                        let (r,hit)=ui.allocate_exact_size(egui::vec2(width,25.),egui::Sense::click());
+                        let hit=hit.on_hover_cursor(egui::CursorIcon::PointingHand);
+                        ui.painter().rect_filled(r,8.,Color32::from_white_alpha(if hit.hovered(){40}else{18}));
+                        let cell=Card::new(ui,r.min,r);
+                        let x=cell.paired_label([width/2.,12.5],width,16.,name,11.,theme::WHITE);
+                        icon(&cell,self.tab_icon(tab),x-8.,4.5,16.,self.tab_color(tab));
+                        if c.live && hit.clicked(){self.choose_tab(tab);}
+                    }
+                });
+            }
+        });
     }
     fn agent_balances(&mut self,ui:&mut egui::Ui){
         let show_jimeng=self.settings.dabai.jimeng_enabled && !self.settings.dabai.hidden_agent_quotas.iter().any(|id|id=="@jimeng");

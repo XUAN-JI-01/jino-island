@@ -175,21 +175,8 @@ impl App {
                 theme::BTN_HOVER,
             )
         };
-        let (icon, label, font) = if crate::locale::is_english() {
-            (120., 151., 10.5)
-        } else {
-            (126., 149., size::BODY)
-        };
+        let icon=face.paired_label([144.,110.5],66.,11.,crate::tr!("设置","Settings"),size::BODY,theme::WHITE);
         paint::sliders(&face, icon, 110.5, theme::WHITE);
-        face.centered_text(
-            label,
-            110.5,
-            crate::tr!("设置", "Settings"),
-            font,
-            W::Regular,
-            theme::WHITE,
-            H::Center,
-        );
         if button.clicked() {
             self.open_settings_category(1);
         }
@@ -260,23 +247,15 @@ impl App {
             theme::BLUE_DEEP,
             Color32::from_rgb(22, 92, 165),
         );
-        paint::droplet(&face, 56., 110.5, 11., Color32::from_rgb(120, 200, 255));
-        face.centered_text(
-            65.,
-            110.5,
-            crate::tr!("喝一口", "Drink"),
-            size::BODY,
-            W::Semibold,
-            Color32::from_rgb(220, 236, 255),
-            H::Left,
-        );
+        let icon=face.paired_label([74.,110.5],62.,10.,crate::tr!("喝一口","Drink"),size::BODY,Color32::from_rgb(220,236,255));
+        paint::droplet(&face, icon, 110.5, 12., Color32::from_rgb(120, 200, 255));
         if drink.clicked() {
             self.drink_water();
         }
         if let Some((qty, hour)) = self.last_drink {
-            c.text(
+            c.centered_text(
                 191.,
-                114.,
+                110.5,
                 crate::tr!("撤销", "Undo"),
                 10.5,
                 W::Regular,
@@ -412,20 +391,8 @@ impl App {
             Color32::from_rgb(24, 84, 52),
             Color32::from_rgb(30, 104, 64),
         );
-        paint::chair(&face, 55.5, 110.5, 0.36, Color32::from_rgb(150, 230, 180));
-        face.centered_text(
-            64.,
-            110.5,
-            crate::tr!("起身了", "Stood up"),
-            if crate::locale::is_english() {
-                9.
-            } else {
-                size::BODY
-            },
-            W::Semibold,
-            Color32::from_rgb(220, 244, 228),
-            H::Left,
-        );
+        let icon=face.paired_label([74.,110.5],62.,10.,crate::tr!("起身了","Stood up"),size::BODY,Color32::from_rgb(220,244,228));
+        paint::chair(&face,icon,110.5,0.36,Color32::from_rgb(150,230,180));
         if stand
             .on_hover_text(crate::tr!(
                 "确认已起身，重新计时",

@@ -70,7 +70,7 @@ fn press(c: &Card, r: &egui::Response, x: f32, y: f32, radius: f32) -> Press {
         Press::None
     }
 }
-fn pill(c: &Card, x: f32, y: f32, w: f32, h: f32, active: bool, hot: bool) {
+pub(crate) fn pill(c: &Card, x: f32, y: f32, w: f32, h: f32, active: bool, hot: bool) {
     let a = if active { ACCENT } else { theme::WHITE };
     c.fill(
         x,
@@ -372,9 +372,6 @@ impl App {
         } else {
             c.fill(40., 76., 30., 30., 8., paint::alpha(ACCENT, 0.18));
             crate::desk_ui::icon(c, "music-2", 46., 82., 18., ACCENT);
-        }
-        if has {
-            paint::playback_bars(c, 109., 91., self.t, self.media.playing, ACCENT);
         }
         let title = if has {
             &self.media.title[..]

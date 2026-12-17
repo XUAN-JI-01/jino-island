@@ -310,7 +310,7 @@ fn capsule_desk_dabai_settings_window_pages() {
         (1,crate::settings_theme::SettingsTheme::Dark,vec!["音乐","灵动胶囊歌词","灵动卡片歌词"]),
         (6,crate::settings_theme::SettingsTheme::Dark,vec!["通知来源","提醒总开关"]),
         (20,crate::settings_theme::SettingsTheme::Dark,vec!["实时工资","月薪"]),
-        (10,crate::settings_theme::SettingsTheme::Light,vec!["页面管理","功能页面","展开时显示功能图标"])]{
+        (10,crate::settings_theme::SettingsTheme::Light,vec!["灵动岛","功能页面","展开时显示功能图标"])]{
         h.app.settings_tab=tab;h.app.settings.settings_theme=mode;h.app.settings.dabai.auto_edge=true;
         // Do not let inertial scrolling from the previous page carry over
         // to the next screenshot.

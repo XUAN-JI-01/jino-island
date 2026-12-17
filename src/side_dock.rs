@@ -230,7 +230,7 @@ impl App {
                 SideItem::Wireless=>self.draw_wireless_side(c,cx,mid,0),
                 SideItem::SecondWireless=>self.draw_wireless_side(c,cx,mid,1),
                 SideItem::Battery => paint::battery(c, cx, mid, env.battery, env.charging, 0.72),
-                SideItem::Music => paint::playback_bars(c, cx, mid, self.t, self.media.playing, theme::WHITE),
+                SideItem::Music => self.resident_wave(c,cx,mid),
                 SideItem::Focus => {
                     let active = self.pomo.phase == Phase::Focus;
                     let ink = if active { theme::RED_TOP } else { theme::GREEN };

@@ -3,6 +3,14 @@ use crate::extras::{settings_card, settings_hint, settings_label};
 use egui::{vec2, Rect};
 
 impl App {
+    pub(super) fn finish_home_preview(&self,ui:&egui::Ui,start:usize){
+        if let Some(colors)=self.skin_palette().filter(|_|!self.new_year()){
+            let layer=ui.layer_id();
+            let end=crate::skin_paint::shape_count(ui.ctx(),layer);
+            crate::skin_paint::recolor_layer(ui.ctx(),layer,&[(start,end)],&colors);
+        }
+    }
+
     fn preview_board(&mut self, ui: &mut egui::Ui) {
         let now = chrono::Local::now();
         let env = crate::app::Env {
@@ -22,14 +30,15 @@ impl App {
                     vec2((width * scale + 16.).max(avail), height * scale + 16.),
                     egui::Sense::hover(),
                 );
-                ui.painter()
-                    .rect_filled(back, 10., Color32::from_rgb(18, 24, 34));
-                let rect =
-                    Rect::from_center_size(back.center(), vec2(width * scale, height * scale));
-                ui.painter().rect_filled(rect, 18., Color32::BLACK);
+                crate::visual::preview_stage(ui,back,self.new_year(),self.effective_skin()==crate::model::Skin::Liquid);
+                let rect=Rect::from_center_size(back.center(),vec2(width*scale,height*scale));
+                ui.painter().rect_filled(rect,18.,self.preview_fill());
+                if self.glassy(){ui.painter().rect_stroke(rect,18.,egui::Stroke::new(1_f32,Color32::from_white_alpha(60)),egui::StrokeKind::Inside);}
+                let first=crate::skin_paint::shape_count(ui.ctx(),ui.layer_id());
                 let origin = rect.min - vec2(0., 26.) * scale;
                 let c = Card::new(ui, origin, rect.intersect(ui.clip_rect())).scaled(0., 0., scale);
                 self.overview_board(&c, &env, &mut Vec::new(), true);
+                self.finish_home_preview(ui,first);
             });
     }
     pub(super) fn home_widgets_settings(&mut self, ui: &mut egui::Ui) {

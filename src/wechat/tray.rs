@@ -492,3 +492,35 @@ pub(super) fn open(key: Unread, paths: &[String], after_shortcut: bool) -> Resul
         result
     }
 }
+
+// Ask Explorer itself for its list. Never parse private destination databases
+// or guess the first matching icon when two task buttons share a name.
+pub(crate) fn show_task_menu(label:&str,target:&std::path::Path)->bool{
+    let norm=|s:&str| s.trim().to_lowercase();
+    let names=[norm(label),norm(&target.file_stem().unwrap_or_default().to_string_lossy())];
+    unsafe{
+        if CoInitializeEx(None,COINIT_MULTITHREADED).is_err(){return false;}
+        let ok=(||->Option<()> {
+            let bar=FindWindowW(w!("Shell_TrayWnd"),PCWSTR::null()).ok()?;
+            let pid=window_pid(bar);
+            if pid==0 || pid!=window_pid(GetShellWindow()){return None;}
+            let ui:IUIAutomation=CoCreateInstance(&CUIAutomation8,None,CLSCTX_INPROC_SERVER).ok()?;
+            if let Ok(v)=ui.cast::<IUIAutomation2>(){let _=v.SetConnectionTimeout(650);let _=v.SetTransactionTimeout(650);}
+            let rows=elements(&ui,bar)?;
+            let mut candidate=None;
+            for i in 0..rows.Length().ok()?.min(768) {
+                let Ok(el)=rows.GetElement(i) else{continue};
+                let class=el.CurrentClassName().map(|s|s.to_string()).unwrap_or_default();
+                if !class.contains("TaskListButton") && class!="Taskbar.TaskListLabeledButtonAutomatedPeer" && class!="TaskListButton" {continue;}
+                let Ok(text)=el.CurrentName() else {continue};
+                let text=norm(&text.to_string());
+                if !names.iter().any(|n|!n.is_empty() && text.strip_prefix(n).is_some_and(|rest|rest.is_empty()||rest.starts_with([',','，','\n',':','：']) || rest.starts_with(" - ") || rest.trim_start().starts_with(|c:char|c.is_ascii_digit()))){continue;}
+                if candidate.is_some(){return None;}
+                candidate=Some(el);
+            }
+            candidate?.cast::<IUIAutomationElement3>().ok()?.ShowContextMenu().ok()
+        })();
+        CoUninitialize();
+        ok.is_some()
+    }
+}

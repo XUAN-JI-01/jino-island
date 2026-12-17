@@ -134,6 +134,7 @@ pub(crate) fn links(pins: &[PathBuf]) -> HashMap<PathBuf, PathBuf> {
 pub(crate) enum Popup { Tray, Preview }
 
 pub(crate) fn place(
+    title:&str,
     x: i32,
     y: i32,
     width: i32,
@@ -144,11 +145,8 @@ pub(crate) fn place(
 ) -> Option<isize> {
     unsafe {
         let mut after = HWND::default();
-        let name = match popup {
-            Some((Popup::Tray, _)) => w!("Jino · Tray"),
-            Some((Popup::Preview, _)) => w!("Jino · Preview"),
-            None => w!("Jino · Dock"),
-        };
+        let wide=windows::core::HSTRING::from(title);
+        let name=PCWSTR(wide.as_ptr());
         while let Ok(hwnd) = FindWindowExW(HWND::default(), after, None, name) {
             after = hwnd;
             if GetWindowThreadProcessId(hwnd, None) != GetCurrentThreadId() {
@@ -213,7 +211,12 @@ fn clip_round(handle: isize, [l, t, r, b]: [i32; 4], max: i32) -> bool {
         if GetWindowThreadProcessId(h, None) != GetCurrentThreadId() {
             return false;
         }
-        let region = CreateRoundRectRgn(l, t, r + 1, b + 1, diameter, diameter);
+        // The alpha swapchain already paints the antialiased contour. The binary
+        // input region must not cut through its coverage at the two caps.
+        let mut inset=0;
+        #[cfg(feature="sdk-material")]
+        if eframe::egui_wgpu::winit::direct_composition_active(handle){inset=2;}
+        let region = CreateRoundRectRgn(l,t,r+1,b+1,(diameter-2*inset).max(1),(diameter-2*inset).max(1));
         if region.is_invalid() {
             return false;
         }
@@ -347,4 +350,36 @@ pub(crate) fn microphone(toggle: bool) -> Option<bool> {
         }
         result
     }
+}
+
+pub(crate) fn on_display(window:&Window,b:crate::display_layout::Bounds)->bool {
+    use windows::Win32::Graphics::Gdi::*;
+    unsafe {
+        let h=HWND(window.handle as _);
+        if info(h).pid!=window.pid{return false;}
+        let monitor=MonitorFromWindow(h,MONITOR_DEFAULTTONEAREST);
+        let mut m=MONITORINFO{cbSize:std::mem::size_of::<MONITORINFO>() as _,..Default::default()};
+        GetMonitorInfoW(monitor,&mut m).as_bool() && m.rcMonitor.left==b.left && m.rcMonitor.top==b.top
+    }
+}
+pub(crate) fn request_close(w:&Window)->bool{
+    unsafe{
+        let hwnd=HWND(w.handle as _);
+        IsWindow(hwnd).as_bool() && info(hwnd).pid==w.pid && IsWindowVisible(hwnd).as_bool() &&
+        !cloaked(hwnd) && PostMessageW(hwnd,WM_CLOSE,windows::Win32::Foundation::WPARAM(0),windows::Win32::Foundation::LPARAM(0)).is_ok()
+    }
+}
+
+pub(crate) fn app_verb(path:&Path,admin:bool)->bool{
+    use windows::Win32::UI::Shell::{ShellExecuteExW,SHELLEXECUTEINFOW,SEE_MASK_INVOKEIDLIST};
+    if !path.is_absolute() || !path.exists() || (admin && !path.extension().is_some_and(|e|e.eq_ignore_ascii_case("exe")||e.eq_ignore_ascii_case("lnk"))) {return false;}
+    let name:Vec<_>=path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut args=SHELLEXECUTEINFOW {
+        cbSize:std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask:SEE_MASK_INVOKEIDLIST,
+        lpVerb:if admin {w!("runas")}else{w!("properties")},
+        lpFile:PCWSTR(name.as_ptr()),nShow:SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    unsafe {ShellExecuteExW(&mut args).is_ok()}
 }

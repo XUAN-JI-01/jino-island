@@ -332,10 +332,22 @@ impl App {
             self.quota.config.selected_index().map_or(QuotaSource::Jimeng, QuotaSource::Account)
         };
         let pos = sources.iter().position(|&source| source == selected).unwrap_or(0);
-        let start=pos/3*3;
+        let capacity=4;
+        let start=pos/capacity*capacity;
+        let columns=(sources.len()-start).min(capacity);
+        let pitch=(336. / columns as f32).min(106.);
+        let start_x=209.5-pitch*columns as f32/2.;
         let mut picked=None;
-        if sources.len()>3{for (x,offset,label)in [(42.0,-1isize,"‹"),(357.0,1,"›")]{if c.hit(x-7.0,30.0,18.0,19.0,("quota-account-next",offset)).clicked(){picked=Some((pos as isize+offset).rem_euclid(sources.len() as isize) as usize);}c.text(x+2.0,44.0,label,13.0,W::Regular,theme::GRAY,H::Center);}}
-        for (column,source) in sources.iter().skip(start).take(3).enumerate(){
+        if sources.len()>capacity {
+            for (x,step) in [(30.,-1isize),(389.,1)] {
+                let pages=sources.len().div_ceil(capacity);
+                let hit=c.hit(x-10.,29.,20.,23.,("quota-account-next",step));
+                if hit.clicked(){picked=Some(((start/capacity) as isize+step).rem_euclid(pages as isize) as usize*capacity);}
+                let d=step as f32;
+                c.path(&[(x-1.75*d,37.),(x+1.75*d,40.5),(x-1.75*d,44.)],1.4,theme::GRAY);
+            }
+        }
+        for (column,source) in sources.iter().skip(start).take(capacity).enumerate(){
             let (name,hit,tip,colors)=match *source{
                 QuotaSource::Account(index)=>{
                     let a=&self.quota.config.accounts[index];
@@ -343,10 +355,10 @@ impl App {
                 },
                 QuotaSource::Jimeng=>("即梦","quota-jimeng".into(),"即梦画布积分".into(),[crate::jimeng::BRAND,crate::jimeng::BRAND]),
             };
-            let x=59.0+column as f32*99.0;let on=start+column==pos;let color=colors[0];
-            let(r,b)=crate::paint::capsule(c,x,30.0,94.0,21.0,&hit,if on { crate::paint::alpha(color,0.13) } else { Color32::TRANSPARENT },Color32::from_white_alpha(22));
-            let text=b.fit(name,10.5,W::Regular,84.0);
-            b.text(x+47.0,45.0,&text,10.5,W::Regular,if on{colors[1]}else{theme::GRAY},H::Center);
+            let x=start_x+column as f32*pitch+2.;let on=start+column==pos;let color=colors[0];
+            let(r,b)=crate::paint::capsule(c,x,30.0,pitch-4.,21.0,&hit,if on { crate::paint::alpha(color,0.13) } else { Color32::TRANSPARENT },Color32::from_white_alpha(22));
+            let text=b.fit(name,10.5,W::Regular,pitch-12.);
+            b.centered_text(x+(pitch-4.)/2.,40.5,&text,10.5,W::Regular,if on{colors[1]}else{theme::GRAY},H::Center);
             if r.on_hover_text(tip).clicked(){picked=Some(start+column);}
         }
         if let Some(index)=picked{

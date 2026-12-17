@@ -103,10 +103,10 @@ fn settings_groups()->[(&'static str,usize,usize,&'static str);23] {
         (crate::tr!("外观", "Appearance"),SETTINGS_TAB_APPEARANCE,SETTINGS_TAB_APPEARANCE,""),
         (crate::tr!("位置", "Position"),SETTINGS_TAB_POSITION,SETTINGS_TAB_POSITION,""),
         (crate::tr!("隐私指示", "Privacy indicators"),SETTINGS_TAB_PRIVACY,SETTINGS_TAB_PRIVACY,""),
-        (crate::tr!("页面管理", "Pages"),SETTINGS_TAB_PAGES,SETTINGS_TAB_PAGES,""),
-        (crate::tr!("主页", "Home"),SETTINGS_TAB_HOME,SETTINGS_TAB_HOME,crate::tr!("工作台", "Workspace")),
-        (crate::tr!("悬浮任务栏","Floating dock"),SETTINGS_TAB_DOCK,SETTINGS_TAB_DOCK,""),
-        ("AI Agent",19,19,""),
+        (crate::tr!("灵动岛", "Island"),SETTINGS_TAB_PAGES,SETTINGS_TAB_PAGES,crate::tr!("桌面布局","Desktop layout")),
+        (crate::tr!("主页", "Home"),SETTINGS_TAB_HOME,SETTINGS_TAB_HOME,""),
+        (crate::tr!("任务栏","Taskbar"),SETTINGS_TAB_DOCK,SETTINGS_TAB_DOCK,""),
+        ("AI Agent",19,19,crate::tr!("工作台","Workspace")),
         (crate::tr!("消息提醒", "Notifications"),6,7,""),
         (crate::tr!("音乐", "Music"),1,1,crate::tr!("工具", "Tools")),
         (crate::tr!("专注", "Focus"),2,2,""),
@@ -185,7 +185,7 @@ impl App {
         let mut shown = !self.settings.hidden_settings_pages[page];
         let title = crate::tr!("在设置侧栏显示入口", "Show in the settings sidebar");
         let name = self.navigation_page_name(page);
-        let description = crate::tr!("隐藏入口会同时停用「{}」，可从「页面管理」找回。", "Hiding this entry also turns off {}. You can restore it from Pages."; name);
+        let description = crate::tr!("隐藏入口会同时停用「{}」，可从「灵动岛」找回。", "Hiding this entry also turns off {}. You can restore it from Pages."; name);
         settings_card(ui, |ui| {
             let row = ui.add_enabled_ui(self.can_disable_page(page), |ui| setting_row(ui, title, &description, &mut shown));
             row.response.on_disabled_hover_text(crate::tr!("至少保留一个页面", "Keep at least one page"));

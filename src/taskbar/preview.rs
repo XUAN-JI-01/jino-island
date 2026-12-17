@@ -193,6 +193,7 @@ impl Preview {
 
     pub(super) fn show(
         &mut self,
+        suffix:&str,
         ctx: &egui::Context,
         items: &[Item],
         over: Option<(usize, i32)>,
@@ -248,8 +249,9 @@ impl Preview {
         let first = self.page * slots;
         ctx.request_repaint_after(Duration::from_millis(40));
         let size = vec2(w as f32 / scale, h as f32 / scale);
+        let title=format!("Jino · Preview{suffix}");
         let builder = egui::ViewportBuilder::default()
-            .with_title("Jino · Preview")
+            .with_title(&title)
             .with_taskbar(false)
             .with_decorations(false)
             .with_resizable(false)
@@ -258,7 +260,7 @@ impl Preview {
             .with_visible(false)
             .with_inner_size(size)
             .with_position([x as f32 / scale, y as f32 / scale]);
-        let id = egui::ViewportId::from_hash_of("jino-window-preview");
+        let id = egui::ViewportId::from_hash_of(&title);
         let mut chosen = None;
         let mut close = false;
         ctx.show_viewport_immediate(id, builder, |child, _| {
@@ -267,6 +269,7 @@ impl Preview {
             }
             if self.placement != Some((rect, exclude)) {
                 let Some(handle) = native::place(
+                    &title,
                     x,
                     y,
                     w,
@@ -319,7 +322,7 @@ impl Preview {
                         );
                         let hit = ui
                             .interact(
-                                tile,
+                                Rect::from_min_max(tile.min+vec2(0.,28.),tile.max),
                                 ui.id().with(("window", win.pid, win.handle)),
                                 egui::Sense::click(),
                             )
@@ -328,12 +331,21 @@ impl Preview {
                             ui.painter()
                                 .rect_filled(tile, 12., crate::paint::alpha(accent, 0.2));
                         }
-                        if hit.clicked() {
+                        let caption=ui.interact(Rect::from_min_max(tile.min,pos2(tile.right()-28.,tile.top()+28.)),ui.id().with(("caption",win.pid,win.handle)),egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                        if hit.clicked() || caption.clicked() {
                             chosen = Some(win.clone());
                         }
+                        let close_at=pos2(tile.right()-14.,tile.top()+14.);
+                        let xhit=ui.interact(Rect::from_center_size(close_at,Vec2::splat(26.)),ui.id().with(("close-preview",win.pid,win.handle)),egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                        if xhit.hovered(){ui.painter().circle_filled(close_at,11.,Color32::from_rgb(207,54,76));}
+                        for sign in [-1.,1.] {
+                            let d=vec2(4.,4.*sign);
+                            ui.painter().line_segment([close_at-d,close_at+d],(1.5,if xhit.hovered(){Color32::WHITE}else{ink}));
+                        }
+                        if xhit.clicked(){native::request_close(win);close=true;}
                         let mut job = crate::paint::island_text(&title, 11., ink, W::Semibold);
                         job.wrap = egui::text::TextWrapping::truncate_at_width(
-                            (tile.width() - 20.).max(1.),
+                            (tile.width() - 60.).max(1.),
                         );
                         let galley = ui.painter().layout_job(job);
                         let center = pos2(tile.center().x, tile.top() + 14.);

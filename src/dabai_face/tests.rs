@@ -196,7 +196,11 @@ fn gaze_and_eyelids_only_change_eye_cells_in_every_source_drawing() {
         ] {
             for y in 0..10 {
                 for x in 0..15 {
-                    if rest.pattern[y][x]>b'1' || !rest.eyes.iter().any(|&[l,t,r,b]|
+                    let shifted=moved.eyes.iter().any(|&[l,t,r,b]| {
+                        let (dx,dy)=moved.shift;
+                        (l..=r).contains(&((x as i8-dx) as u8)) && (t..=b).contains(&((y as i8-dy) as u8))
+                    });
+                    if rest.pattern[y][x]>b'1' || !shifted && !rest.eyes.iter().any(|&[l,t,r,b]|
                         (l..=r).contains(&(x as u8)) && (t..=b).contains(&(y as u8))) {
                         assert_eq!(rest.pixel(x,y,false),moved.pixel(x,y,false),"{} ({x},{y})",NAMES[id]);
                     }
@@ -206,16 +210,11 @@ fn gaze_and_eyelids_only_change_eye_cells_in_every_source_drawing() {
     }
     let rest=CellPose::new(0,Vec2::ZERO,[0.;2],0.,0.);
     let right=CellPose::new(0,vec2(1.,0.),[0.;2],0.,0.);
-    assert_ne!(right.pixel(4,2,false),right.pixel(3,2,false));
-    for id in GALLERY {
-        let still=CellPose::new(id,Vec2::ZERO,[0.;2],0.,0.);
-        for look in [vec2(1.,0.),vec2(-1.,1.),vec2(0.,-1.)] {
-            let tracking=CellPose::new(id,look,[0.;2],0.,0.);
-            for y in 0..10 {for x in 0..15 {
-                assert_eq!(still.pixel(x,y,false).a(),tracking.pixel(x,y,false).a(),"{} {x},{y}",NAMES[id]);
-            }}
-        }
-    }
+    assert_eq!(right.shift,(1,0));
+    for y in 0..10 {for x in 0..15 {
+        let c=right.pixel(x,y,false);
+        assert!(c.a()==0 || (c.r()==c.g() && c.g()==c.b()));
+    }}
     let closing=CellPose::new(0,Vec2::ZERO,[0.78,0.53],0.,0.);
     assert!(closing.pixel(3,3,false).a()<closing.pixel(9,3,false).a());
     assert_eq!(closing.pixel(3,4,false),rest.pixel(3,4,false));
@@ -339,7 +338,7 @@ fn every_face_retains_two_visible_eyes_during_gaze_and_blinks() {
                 let pose=CellPose::new(id,gaze,[lid,lid],0.,0.);
                 for [l,t,r,b] in pose.eyes {
                     let count=(t..=b).flat_map(|y| (l..=r).map(move |x|(x,y)))
-                        .filter(|&(x,y)|pose.pixel(x as usize,y as usize,false).a()==255).count();
+                        .filter(|&(x,y)|pose.pixel((x as i8+pose.shift.0) as usize,(y as i8+pose.shift.1) as usize,false).a()==255).count();
                     assert!(count>0, "{} {gaze:?} lid {lid}",NAMES[id]);
                 }
             }

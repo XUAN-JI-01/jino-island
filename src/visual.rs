@@ -82,3 +82,69 @@ pub(crate) fn action_button(ui: &mut egui::Ui, width: f32, label: &str, dot: Opt
     crate::extras::settings_focus_ring(ui, &r);
     r.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
+
+/// The same backdrop is used to judge glass in all three settings previews.
+pub(crate) fn preview_stage(ui: &egui::Ui, stage: Rect, festive: bool, glass: bool) {
+    let p = ui.painter_at(stage);
+    let dark = ui.visuals().dark_mode;
+    let ground = match (festive, dark) {
+        (true, _) => Color32::from_rgb(59,10,23),
+        (_,true) => Color32::from_rgb(19,25,36),
+        _ => Color32::from_rgb(224,231,240),
+    };
+    p.rect_filled(stage,10.,ground);
+    if !festive && glass {
+        let mut mesh=egui::Mesh::default();
+        let colors = if dark {[[76,109,129],[54,76,85]]} else {[[141,184,218],[164,208,206]]};
+        for (i,(t,col)) in [(0.,ground),(0.43,Color32::from_rgb(colors[0][0],colors[0][1],colors[0][2])),
+          (0.72,Color32::from_rgb(colors[1][0],colors[1][1],colors[1][2])),(1.,ground)].into_iter().enumerate() {
+            let x=stage.left()+10.+t*(stage.width()-20.);
+            mesh.colored_vertex(pos2(x,stage.top()),col);
+            mesh.colored_vertex(pos2(x,stage.bottom()),col);
+            if i>0 {let n=i as u32*2; mesh.add_triangle(n-2,n-1,n);mesh.add_triangle(n,n-1,n+1);}
+        }
+        p.add(egui::Shape::mesh(mesh));
+    }
+}
+
+// Bound the light field to the rounded silhouette. Pressing concentrates it,
+// and a short exponentially damped trail follows a moving pointer.
+pub(crate) fn pointer_light(p:&Painter,body:Rect,radius:f32,pointer:Option<Pos2>) {
+    let b=body.shrink(1.25);
+    if b.width().min(b.height())<6. {return;}
+    let ctx=p.ctx();
+    let id=egui::Id::new(("island-light",p.layer_id(),ctx.viewport_id()));
+    let motion=crate::bar_layout::animations_enabled() && ctx.style().animation_time>0.;
+    let over=pointer.filter(|pt|b.contains(*pt));
+    let (down,dt)=ctx.input(|i|(i.pointer.primary_down(),i.stable_dt.min(0.1)));
+    let brightness=if motion {ctx.animate_bool_with_time(id.with("fade"),over.is_some(),0.165)} else {u8::from(over.is_some()) as f32};
+    if brightness<0.005 {ctx.data_mut(|d|d.remove::<Pos2>(id));return;}
+    let stored=ctx.data(|d|d.get_temp::<Pos2>(id));
+    let target=over.or(stored).unwrap_or(b.center());
+    let prev=stored.unwrap_or(target);
+    let lag=if motion{prev.lerp(target,1.-(-dt*22.).exp())}else{target};
+    ctx.data_mut(|d|d.insert_temp(id,lag));
+    if lag.distance_sq(target)>0.3 {ctx.request_repaint();}
+    let press=if motion {ctx.animate_bool_with_time(id.with("press"),down,0.105)} else {u8::from(down) as f32};
+    let extent=(b.width()*0.38).clamp(56.,115.)*(1.-0.28*press);
+    let height=extent.min(0.52*b.height()+24.);
+    let r=(radius-1.).clamp(0.,b.width().min(b.height())*0.5);
+    let mut mesh=egui::Mesh::default();
+    let left=(lag.x.min(target.x)-extent).max(b.left());
+    let right=(lag.x.max(target.x)+extent).min(b.right());
+    if left>=right{return;}
+    for i in 0..=32 {
+        let x=egui::lerp(left..=right,i as f32/32.);
+        let dx=(r-(x-b.left()).min(b.right()-x)).max(0.);
+        let inset=r-(r*r-dx*dx).max(0.).sqrt();
+        for j in 0..=16 {
+            let y=egui::lerp(b.top()+inset..=b.bottom()-inset,j as f32/16.);
+            let at=|pt:Pos2| (1.-((x-pt.x)/extent).powi(2)-((y-pt.y)/height).powi(2)).max(0.).powi(3);
+            let energy=(0.66*at(target)+0.34*at(lag))*brightness;
+            let alpha=((22.+press*16.+if j==0 || j==16 {9.}else{0.})*energy) as u8;
+            mesh.colored_vertex(pos2(x,y),Color32::from_rgba_unmultiplied(201,228,255,alpha));
+            if i>0 && j>0 {let n=i*17+j;mesh.add_triangle(n-18,n-17,n);mesh.add_triangle(n-18,n,n-1);}
+        }
+    }
+    p.add(egui::Shape::mesh(mesh));
+}

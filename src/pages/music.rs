@@ -2,7 +2,7 @@
 use super::*;
 use crate::model::Skin;
 
-const TIMELINE:(f32,f32,f32)=(40.,339.,96.);
+const TIMELINE:(f32,f32,f32)=(40.,339.,101.);
 const CONTROLS:f32=141.;
 fn cover_colors(title: &str) -> (Color32, Color32) {
     const COVERS: [[u32; 2]; 5] = [
@@ -169,7 +169,7 @@ impl App {
             0.
         };
         let x = start + width * fraction;
-        let (base,font,right)=(110.,11.,start+width);
+        let (base,font,right)=(y+14.,11.,start+width);
         let color = if has {
             theme::WHITE
         } else {
@@ -201,8 +201,8 @@ impl App {
             if gpu {
                 c.material_control(
                     &hit,
-                    c.rect(x - 14., y - 10., 28., 20.),
-                    10.,
+                    c.rect(x - 9., y - 7., 18., 14.),
+                    7.,
                     ControlRole::Seek,
                 );
             } else if !glass {
@@ -262,8 +262,9 @@ impl App {
                     height / 2.,
                     if estimate.is_some(){theme::GRAY}else{crate::visual::SIGNAL},
                 );
-                if !gpu && estimate.is_none() && fraction>0.02 && fraction<0.98 {
-                    c.circle(x,y,3.3,theme::WHITE);
+                if estimate.is_none() && length>0. && has {
+                    c.circle(x,y,5.,Color32::from_black_alpha(95));
+                    c.circle(x,y,3.8+hover*0.7,theme::WHITE);
                 }
             }
             if !gpu && hover > 0.01 {
@@ -433,6 +434,7 @@ impl App {
                 button.circle(x,CONTROLS,14.,crate::visual::SIGNAL);
                 Color32::from_rgb(12,22,34)
             }else if enabled {theme::WHITE}else{quiet};
+            let button=button.scaled(x,CONTROLS, (radius-4.)/9.);
             match control {
                 1 | 3 => {
                     paint::skip(&button, x, CONTROLS, if control == 1 { -1. } else { 1. }, ink);

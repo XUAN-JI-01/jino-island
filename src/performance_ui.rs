@@ -131,7 +131,7 @@ fn bytes(n: u64) -> String {
     };
     format!("{:.*} {unit}",digits,n as f64/(1u64<<shift) as f64)
 }
-fn capacity(value: Option<(u64, u64)>) -> String {
+pub(crate) fn capacity(value: Option<(u64, u64)>) -> String {
     let Some((used,total)) = value else { return "—".into() };
     let digits=usize::from((total as f64)<100.*GB);
     format!("{:.*} / {:.*} GB",digits,used.min(total) as f64/GB,digits,total as f64/GB)
@@ -140,7 +140,7 @@ fn link(bits: u64) -> String {
     if bits >= 1_000_000_000 { format!("{:.1} Gbps", bits as f64 / 1e9) } else { format!("{:.0} Mbps", bits as f64 / 1e6) }
 }
 /// 内存构成：程序（已用减去内核常驻）、内核、缓存（可随时回收，在可用里），以及剩下的空闲。
-fn memory_parts(r: &Reading) -> ([(&'static str, u64, Color32); 3], u64) {
+pub(crate) fn memory_parts(r: &Reading) -> ([(&'static str, u64, Color32); 3], u64) {
     let (used, total) = r.memory.unwrap_or((0, 0));
     let occupied=used.min(total);
     let kernel=occupied.min(r.memory_kernel.unwrap_or(0));

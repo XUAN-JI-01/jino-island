@@ -21,33 +21,11 @@ fn calendar(c: &Card, d: NaiveDate) {
         .checked_add_months(chrono::Months::new(1))
         .unwrap_or(first);
     let month_days = (next - first).num_days() as u32;
-    let year_days = if NaiveDate::from_ymd_opt(d.year(), 2, 29).is_some() {
-        366
-    } else {
-        365
-    };
-    let left = year_days - d.ordinal();
-    label(c, 233., 57., &format!("{:02}", d.day()), 27., CORAL);
-    label(c, 268., 51., &format!("{}月", d.month()), 10., theme::WHITE);
-    label(
-        c,
-        268.,
-        65.,
-        ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
-            [d.weekday().num_days_from_monday() as usize],
-        9.,
-        theme::GRAY,
-    );
-    gauge(
-        c,
-        244.,
-        91.,
-        8.,
-        d.ordinal() as f32 / year_days as f32,
-        AQUA,
-    );
-    label(c, 258., 85., "今年还剩", 8., theme::GRAY);
-    label(c, 258., 98., &format!("{left} 天"), 10., AQUA);
+    let wd=d.weekday().num_days_from_monday() as usize;
+    let accent=crate::calendar_ui::CALENDAR_ACCENT;
+    c.centered_text(258.,54.,&d.day().to_string(),24.,W::Bold,theme::WHITE,H::Center);
+    c.centered_text(258.,77.,["周一","周二","周三","周四","周五","周六","周日"][wd],10.5,W::Semibold,accent,H::Center);
+    c.centered_text(258.,94.,&format!("{}月",d.month()),10.,W::Regular,theme::GRAY,H::Center);
     for (k, name) in ["一", "二", "三", "四", "五", "六", "日"]
         .iter()
         .enumerate()
@@ -72,7 +50,7 @@ fn calendar(c: &Card, d: NaiveDate) {
             56. + (step * 0.86) * (i / 7) as f32,
         );
         if day == d.day() {
-            c.circle(x, y, 5.6, CORAL);
+            c.circle(x,y,(step*0.43).min(5.5),accent);
         }
         c.centered_text(
             x,
@@ -147,7 +125,7 @@ impl App {
         self.overview_board(c, env, cmds, edit);
         if c.live && !edit {
             self.overview_apps(c, cmds);
-            self.edit_button(c, 378., 185.);
+
         }
     }
     pub(super) fn paint_overview_part(
@@ -159,6 +137,9 @@ impl App {
         b: egui::Rect,
     ) -> Option<Tab> {
         let perf = self.module_on(PERFORMANCE_PAGE);
+        // Bottom instruments share a two-line grid in the unscaled card.
+        let head=b.center().y-8.;
+        let detail=b.center().y+8.;
         let page = match i {
             5 | 6 | 8 => Some(PERFORMANCE_PAGE),
             7 => Some(CALENDAR_PAGE),
@@ -234,23 +215,23 @@ impl App {
             }
             4 => {
                 let time=env.clock.get(..5).unwrap_or(&env.clock);
-                let size=(20.*58./c.text_w(time,20.,W::Bold).max(1.)).min(20.);
-                c.centered_text(142.5,53.,time,size,W::Bold,theme::WHITE,H::Center);
+                let size=(18.*53./c.text_w(time,18.,W::Bold).max(1.)).min(18.);
+                c.centered_text(b.left()+35.,b.center().y,time,size,W::Bold,theme::WHITE,H::Center);
                 // Fit the same 15x10 grid as a resident face, with a full pixel
                 // gutter at 100% DPI, instead of scaling a wide portrait twice.
-                self.home_portrait_in(c,[174.,38.,45.,30.]);
+                self.home_portrait_in(c,[b.right()-44.,b.center().y-14.,42.,28.]);
             }
             5 => {
                 let m = &self.performance;
                 let cpu = m.latest.cpu.filter(|_| perf);
                 let no_data = if perf {crate::tr!("采样中","Loading")} else {crate::tr!("已关闭","Off")};
                 let blue = Color32::from_rgb(112, 180, 255);
-                icon(c,"cpu",118.,81.,12.,blue);
-                label(c,134.,87.,"CPU",10.,theme::GRAY);
+                icon(c,"cpu",120.,84.,12.,blue);
+                label(c,136.,90.,"CPU",10.,theme::GRAY);
                 if let Some(mhz)=m.latest.cpu_mhz.filter(|v| *v>0. && perf){
-                    c.centered_text(212.,87.,&format!("{:.1} GHz",mhz/1000.),9.,W::Regular,theme::GRAY,H::Right);
+                    c.centered_text(211.,90.,&format!("{:.1} GHz",mhz/1000.),9.,W::Regular,theme::GRAY,H::Right);
                 }
-                label(c,118.,110.,&cpu.map_or_else(||no_data.into(),|v|format!("{v:.0}%")),
+                label(c,120.,111.,&cpu.map_or_else(||no_data.into(),|v|format!("{v:.0}%")),
                     if cpu.is_some(){16.}else{11.},theme::WHITE);
                 let mut last=None;
                 for (k,(_,sample)) in m.history.iter().rev().take(15).enumerate(){
@@ -278,10 +259,10 @@ impl App {
                 } else {
                     ("内存占用", m.latest.ram().filter(|_| perf), AQUA)
                 };
-                label(c, 28., 144., title, 10., theme::WHITE);
+                label(c, 28., head, title, 10., theme::WHITE);
                 c.centered_text(
                     208.,
-                    144.,
+                    head,
                     &value.map_or_else(|| if perf {crate::tr!("采样中","Loading")}else{crate::tr!("已关闭","Off")}.to_owned(), |n| format!("{n:.0}%")),
                     11.,
                     W::Bold,
@@ -289,7 +270,15 @@ impl App {
                     H::Right,
                 );
                 c.fill(28., 155., 180., 5., 2.5, crate::paint::alpha(color, 0.18));
-                if let Some(n) = value.filter(|n| *n > 0.) {
+                if let Some((_,total))=m.latest.memory.filter(|(_,total)|*total>0 && perf && env.battery.is_none()){
+                    let mut x=28.;
+                    for (_,bytes,tint) in crate::performance_ui::memory_parts(&m.latest).0 {
+                        let w=180.*bytes as f32/total as f32;
+                        if w>=1. {c.fill(x,155.,(w-0.6).max(0.5),5.,2.,tint);}
+                        x+=w;
+                    }
+                    c.centered_text(120.,head,&crate::performance_ui::capacity(m.latest.memory),9.,W::Semibold,theme::GRAY,H::Center);
+                } else if let Some(n) = value.filter(|n| *n > 0.) {
                     c.fill(28., 155., (n * 1.8).clamp(2., 180.), 5., 2.5, color);
                 }
             }
@@ -315,7 +304,7 @@ impl App {
                     GOLD,
                     H::Center,
                 );
-                label(c, 272., 133., "可用空间", 9., theme::GRAY);
+                label(c, 272., head, "可用空间", 9., theme::GRAY);
                 let bytes = usage.map(|(t, u)| t.saturating_sub(u) as f64 / 1073741824.);
                 let free = bytes.map_or_else(
                     || if perf {crate::tr!("待获取","Pending")}else{crate::tr!("已关闭","Off")}.to_owned(),
@@ -330,63 +319,31 @@ impl App {
                 label(
                     c,
                     272.,
-                    150.,
+                    detail,
                     &c.fit(&free, 12., W::Bold, 62.),
                     12.,
                     theme::WHITE,
                 );
             }
             9 => {
-                if let Some(d) = self
-                    .wireless_devices
-                    .iter()
-                    .find(|d| d.connected && self.module_on(BLUETOOTH_PAGE))
-                {
-                    crate::extras::device_icon(c, d.icon_kind(), 363.5, 124., 20.);
-                    let name = self.settings.dabai.wireless_name(&d.id, &d.name);
-                    c.centered_text(
-                        373.5,
-                        155.,
-                        &c.fit(name, 9., W::Semibold, 49.),
-                        9.,
-                        W::Semibold,
-                        theme::WHITE,
-                        H::Center,
-                    );
-                } else {
-                    icon(c, "bluetooth", 365., 125., 17., theme::GRAY);
-                    c.centered_text(373.5, 155., "设备", 9.5, W::Regular, theme::GRAY, H::Center);
-                }
+                let device=self.wireless_devices.iter().filter(|d|d.connected && self.module_on(BLUETOOTH_PAGE) && !d.stale_at(std::time::Instant::now())).min_by_key(|d|d.battery.unwrap_or(255));
+                let name=device.map(|d|self.settings.dabai.wireless_name(&d.id,&d.name)).unwrap_or(crate::tr!("设备","Device"));
+                let value=device.and_then(|d|d.battery);
+                let tint=value.map_or(theme::GRAY, |n|if n<=20{CORAL}else{LEAF});
+                let x=b.center().x;
+                c.centered_text(x,head,&c.fit(name,9.,W::Semibold,b.width()-6.),9.,W::Semibold,theme::GRAY,H::Center);
+                c.centered_text(x,detail,&value.map_or_else(||"—".into(),|n|format!("{n}%")),12.,W::Bold,tint,H::Center);
             }
-
             10 => {
-                let data = self.weather_air(c, env);
-                if let Some(s) = &self.weather.snapshot {
-                    crate::weather_ui::outlook::outlook(
-                        &c.shifted(b.left(), b.top()),
-                        s,
-                        data,
-                        0.,
-                        true,
-                    );
-                } else {
-                    icon(
-                        c,
-                        "cloud-sun",
-                        b.center().x - 11.,
-                        b.center().y - 22.,
-                        22.,
-                        AQUA,
-                    );
-                    c.centered_text(
-                        b.center().x,
-                        b.center().y + 15.,
-                        crate::tr!("天气 · 等待更新", "Weather pending"),
-                        12.,
-                        W::Semibold,
-                        theme::WHITE,
-                        H::Center,
-                    );
+                let mid=b.center();
+                if let Some(s)=&self.weather.snapshot{
+                    let kind=crate::weather::kind(s.code,s.day);
+                    crate::weather_ui::icon_at(c,mid.x-63.,mid.y,56.,kind,Some(self.t as f32));
+                    c.centered_text(mid.x-17.,mid.y-10.,&format!("{}°",s.temp.round() as i32),32.,W::Bold,theme::WHITE,H::Left);
+                    c.centered_text(mid.x-17.,mid.y+19.,&c.fit(&s.description(),14.,W::Semibold,123.),14.,W::Semibold,theme::WHITE,H::Left);
+                }else{
+                    icon(c,"cloud-sun",mid.x-12.,mid.y-24.,24.,AQUA);
+                    c.centered_text(mid.x,mid.y+16.,crate::tr!("天气 · 等待更新","Weather pending"),11.,W::Semibold,theme::GRAY,H::Center);
                 }
             }
             15|17..=19 => {
@@ -487,10 +444,10 @@ impl App {
             }
             return;
         }
-        let pages = n.div_ceil(4);
+        let pages = n.div_ceil(6);
         self.dabai.home.page = self.dabai.home.page.min(pages - 1);
         if pages > 1 {
-            for (x, dir, label) in [(23., -1, "‹"), (337., 1, "›")] {
+            for (x, dir, label) in [(26., -1, "‹"), (393., 1, "›")] {
                 c.centered_text(x, 185., label, 15., W::Semibold, theme::GRAY, H::Center);
                 if c.hit(x - 8., 173., 16., 24., ("home-page", dir)).clicked() {
                     self.dabai.home.page =
@@ -498,38 +455,30 @@ impl App {
                 }
             }
         }
-        let width = 296. / n.min(4) as f32;
-        for i in 0..n.min(4) {
+        let visible=(n-self.dabai.home.page*6).min(6);
+        let width=53.;
+        for i in 0..visible {
             let Some(app) = self
                 .settings
                 .dabai
                 .home_apps
-                .get(4 * self.dabai.home.page + i)
+                .get(6 * self.dabai.home.page + i)
                 .cloned()
             else {
                 break;
             };
-            let x = 32. + i as f32 * width;
+            let x=209.5+width*(i as f32-visible as f32*0.5);
             let r = c
-                .hit(x, 173., width, 24., ("home-app", i))
+                .hit(x+2., 170., width-4., 30., ("home-app", i))
                 .on_hover_text(&app.label)
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             let hover=c.hover_t(&r).0;
             if hover>0. {c.fill(x+2.,173.,width-4.,24.,12.,crate::paint::alpha(AQUA,0.14*hover));}
-            let title = c.fit(&app.label, 10., W::Regular, width - 26.);
-            let cx = x + (width - c.text_w(&title, 10., W::Regular) - 21.) * 0.5 + 8.;
-            if !self.system_file_icon(c, &app.target, cx, 185., 16.) {
-                shortcut_fallback(&c.scaled(cx, 185., 0.8), &app.target, cx, 185.);
+            let cx=x+width/2.;
+            let size=23.+hover*2.;
+            if !self.system_file_icon(c,&app.target,cx,185.,size){
+                shortcut_fallback(&c.scaled(cx,185.,size/20.),&app.target,cx,185.);
             }
-            c.centered_text(
-                cx + 13.,
-                185.,
-                &title,
-                10.,
-                W::Regular,
-                if r.hovered() { AQUA } else { theme::WHITE },
-                H::Left,
-            );
             if r.clicked() {
                 cmds.push(Cmd::Open(app.target));
             }

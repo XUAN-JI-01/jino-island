@@ -165,7 +165,7 @@ pub(crate) mod actions;
 #[cfg(windows)]
 pub use platform::Shortcuts;
 #[cfg(windows)]
-pub(crate) use platform::{monitoring, switch_recent};
+pub(crate) use platform::{monitoring, switch_recent, dock_count, dock_key};
 
 #[cfg(test)]
 mod tests {

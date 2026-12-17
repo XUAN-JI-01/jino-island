@@ -256,7 +256,7 @@ impl Samples {
                 app.phase_secs(app.pomo.phase),
                 false,
             ),
-            MUSIC => paint::playback_bars(c, x, y, app.t, app.media.playing, theme::WHITE),
+            MUSIC => app.resident_wave(c,x,y),
             WEATHER => {
                 if let Some(w) = app.weather_pill() {
                     let layout = app.resident.current();

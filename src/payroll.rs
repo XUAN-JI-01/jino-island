@@ -768,7 +768,7 @@ mod tests {
             let (sum,n)=frame.shapes.iter().filter_map(|s|match &s.shape {
                 egui::Shape::Mesh(m) if m.texture_id==egui::TextureId::default()=>Some(m.vertices.iter()),
                 _=>None,
-            }).flatten().filter(|v|v.color.b()>v.color.r()+20).fold((0.,0usize),|(sum,n),v|(sum+v.pos.x,n+1));
+            }).flatten().filter(|v|v.color.a()>0).fold((0.,0usize),|(sum,n),v|(sum+v.pos.x,n+1));
             (eyes, body, target, sum/n.max(1) as f32)
         };
         let still = frame(&mut pet,&working,0.5,None,None);

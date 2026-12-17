@@ -1,6 +1,7 @@
 use super::*;
 
 impl State {
+    pub(crate) fn radio_on(&self,slot:usize)->bool { self.radios.value[slot]==RadioState::On }
     pub(crate) fn home_levels(
         &mut self,
         c: &Card,
@@ -18,28 +19,21 @@ impl State {
             if i != slot { continue; }
             let y = 50. + 23. * i as f32;
             let state = self.radios.value[i];
-            let ink = if state == RadioState::On {
-                if i == 0 {
-                    Color32::from_rgb(49, 199, 116)
-                } else {
-                    Color32::from_rgb(53, 149, 250)
-                }
-            } else {
-                Color32::from_white_alpha(56)
-            };
+            let on=state==RadioState::On;
+            let ink=if on{ACCENT}else{crate::paint::alpha(theme::WHITE,0.085)};
             let r = c
                 .hit(19., y - 11., 86., 22., ("overview-radio", i))
                 .on_hover_text(format!("{} · {}", title, state.text()));
-            c.circle(29., y, if r.hovered() { 10. } else { 9. }, ink);
-            glyph(&c.scaled(29., y, 0.78), i, 29., y, theme::WHITE);
-            c.centered_text(42., y, title, 10., W::Semibold, theme::WHITE, H::Left);
+            c.circle(30.,y,8.,ink);
+            glyph(&c.scaled(30.,y,0.75),i,30.,y,if on{Color32::from_rgb(10,36,55)}else{theme::WHITE});
+            c.centered_text(42.,y,title,10.,W::Semibold,theme::WHITE,H::Left);
             let label = if self.switching_radio == Some(i) || state==RadioState::Pending {
                 "…"
             } else {
                 state.text()
             };
             c.centered_text(
-                104.,
+                100.,
                 y,
                 &c.fit(label, 9., W::Regular, 33.),
                 9.,
@@ -111,8 +105,8 @@ impl State {
                     );
                 }
             }
-            let (x, w) = (45., 52.);
-            c.fill(x, y - 2.7, w, 5.4, 2.7, Color32::from_white_alpha(47));
+            let (x,w)=(44.,55.);
+            c.fill(x, y - 5., w, 10., 5., crate::paint::alpha(theme::WHITE,0.12));
             let Some(v) = level else {
                 if c.hit(42., y - 9., 59., 18., ("home-unavailable", i))
                     .on_hover_text(format!("{} · 暂不可用", title))
@@ -147,15 +141,15 @@ impl State {
             if filled > 0. {
                 c.fill(
                     x,
-                    y - 2.7,
-                    filled.max(3.),
-                    5.4,
-                    2.7,
+                    y - 5.,
+                    filled.max(2.),
+                    10.,
+                    5.,
                     if i == 0 && muted && point.is_none() {
                         theme::GRAY
                     } else {
-                        ink
-                    },
+                    crate::paint::alpha(ink,0.76)
+                },
                 );
             }
             if r.hovered() || point.is_some() {

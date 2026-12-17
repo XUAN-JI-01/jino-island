@@ -8,7 +8,7 @@ pub(crate) const LEAD: f32 = 25.;
 pub(crate) const CAP: f32 = 46.;
 pub(crate) const END: f32 = crate::app::PW - LEAD;
 pub(crate) const PIN: f32 = END - 12.;
-pub(crate) const WAVE: f32 = END - 104.;
+
 pub(crate) const AUX: f32 = END - CAP * 0.5;
 pub(crate) const BEFORE_PIN: f32 = END - 34. - CAP * 0.5;
 pub(crate) const ACTION_FONT: f32 = 10.5;

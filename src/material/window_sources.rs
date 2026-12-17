@@ -31,6 +31,7 @@ const WINDOW_LIMIT: usize = 4;
 const MAX_POOL_PIXELS: i64 = 12_000_000;
 
 struct Area {
+    shell: bool,
     hwnd: HWND,
     owner: u32,
     bounds: ScreenRect,
@@ -133,14 +134,13 @@ fn visible_behind(
             piece.outside(framed, &mut rest);
         }
         uncovered = rest;
-        // The shell is a composition boundary. Explorer may separate icons
-        // and wallpaper into different HWNDs, so stop walking Z order on these
-        // tiles. A deeper opaque capture would cover the live shell layer.
-        if matches!(class.as_str(), "WorkerW" | "Progman") {
-            if eligible {
-                desktop.extend(tiles);
-            }
-            continue;
+        // Wallpaper supplies a translucent fallback while Explorer's own icon
+        // surface starts up. Never look below an opaque or protected window.
+        let shell=matches!(class.as_str(),"WorkerW"|"Progman");
+        if shell {
+            if !eligible {continue;}
+            desktop.extend(tiles.iter().copied());
+            if unsafe {FindWindowExW(hwnd,HWND::default(),windows::core::w!("SHELLDLL_DefView"),None)}.is_err(){continue;}
         }
         let sample = slots.iter().filter(|a: &&Area| a.sample).count() < WINDOW_LIMIT && eligible;
         let mut owner = 0u32;
@@ -148,6 +148,7 @@ fn visible_behind(
             GetWindowThreadProcessId(hwnd, Some(&mut owner));
         }
         slots.push(Area {
+            shell,
             hwnd,
             owner,
             bounds: framed,
@@ -604,12 +605,17 @@ pub(super) struct WindowsBehind {
     sampled_window: bool,
 }
 
-fn copy_tiles(
+fn copy_tiles(from:ScreenRect,pixels:&[u8],to:ScreenRect,target:&mut[u8],tiles:&[ScreenRect]) {
+    copy_sample(from,pixels,to,target,tiles,false);
+}
+
+fn copy_sample(
     from: ScreenRect,
     pixels: &[u8],
     to: ScreenRect,
     target: &mut [u8],
     tiles: &[ScreenRect],
+    shell:bool,
 ) {
     for tile in tiles
         .iter()
@@ -618,7 +624,16 @@ fn copy_tiles(
         for y in tile.y..tile.end_y() {
             let src = from.pixel_offset(tile.x, y);
             let dst = to.pixel_offset(tile.x, y);
-            target[dst..dst + tile.stride()].copy_from_slice(&pixels[src..src + tile.stride()]);
+            let patch=&pixels[src..src+tile.stride()];
+            let row=&mut target[dst..dst+tile.stride()];
+            if !shell {row.copy_from_slice(patch);continue;}
+            for (paper,sample) in row.chunks_exact_mut(4).zip(patch.chunks_exact(4)) {
+                if sample[3]<192 || sample[..3]==[0,0,0] {continue;}
+                let contrast=(0..3).map(|i|sample[i].abs_diff(paper[i])).max().unwrap_or(0);
+                if contrast<=10 {continue;}
+                paper.copy_from_slice(sample);
+                paper[3]=192+contrast.min(48);
+            }
         }
     }
 }
@@ -707,7 +722,7 @@ impl WindowsBehind {
                 match frames.read(device, area, canvas) {
                     Ok(patch) => {
                         if let Some(rect) = patch {
-                            copy_tiles(rect, &frames.pixels, canvas, pixels, &area.tiles);
+                            copy_sample(rect, &frames.pixels, canvas, pixels, &area.tiles,area.shell);
                             slot.last = Some((area.bounds, canvas, rect));
                             slot.held = None;
                             slot.failures = 0;
@@ -730,7 +745,7 @@ impl WindowsBehind {
             }
             if let Some(patch) = &slot.held {
                 if patch.bounds == area.bounds && patch.canvas == canvas && patch.until > now {
-                    copy_tiles(patch.rect, &patch.pixels, canvas, pixels, &area.tiles);
+                    copy_sample(patch.rect, &patch.pixels, canvas, pixels, &area.tiles,area.shell);
                 }
             }
         }
@@ -950,4 +965,12 @@ fn desktop_is_translucent_only_on_uncovered_tiles() {
             }
         }
     }
+}
+
+#[test]
+fn explorer_only_refracts_visible_foreground_pixels(){
+    let b=ScreenRect::edges(0,0,4,1).unwrap();
+    let mut out=[100;16];mark_wallpaper(&mut out);
+    copy_sample(b,&[104,104,104,255, 224,88,44,255, 0,0,0,255, 255,0,255,0],b,&mut out,&[b],true);
+    assert_eq!([out[3],out[7],out[11],out[15]],[PAPER_WEIGHT,240,PAPER_WEIGHT,PAPER_WEIGHT]);
 }

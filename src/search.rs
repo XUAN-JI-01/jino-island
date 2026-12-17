@@ -63,6 +63,7 @@ impl Worker {
 #[derive(Default)]
 pub(crate) struct Search {
     pub conflict: bool,
+    launcher:bool,
     open: bool,
     first: bool,
     reveal: Option<PathBuf>,
@@ -79,7 +80,12 @@ pub(crate) struct Search {
     failed: bool,
 }
 impl Search {
+    pub fn launchpad(&mut self) {
+        self.request();
+        self.launcher=true;
+    }
     pub fn request(&mut self) {
+        self.launcher=false;
         self.open = true;
         self.first = true;
         self.reset();
@@ -102,7 +108,7 @@ impl Search {
     }
     fn entries(&self, pins: &[Shortcut]) -> Vec<Item> {
         let q = self.query.trim().to_lowercase();
-        if q.is_empty() {
+        if q.is_empty() && !self.launcher {
             return self.recent.clone();
         }
         let mut items = Vec::new();
@@ -117,6 +123,7 @@ impl Search {
             }
         }
         items.sort_by_key(|it| !it.title().to_lowercase().starts_with(&q));
+        if self.launcher && q.is_empty(){return items;}
         items.truncate(12);
         items.extend(
             settings_navigation::matches(&q, |_| true)
@@ -390,7 +397,7 @@ impl App {
             .dark(crate::settings_theme::system_dark(ctx));
         let id = egui::ViewportId::from_hash_of("jino-local-search");
         let builder = egui::ViewportBuilder::default()
-            .with_title("Jino · 搜索")
+            .with_title(if state.launcher{"Jino · 启动台"}else{"Jino · 搜索"})
             .with_icon(crate::theme::app_icon())
             .with_inner_size([538., 446.])
             .with_min_inner_size([380., 220.])

@@ -132,7 +132,9 @@ pub(crate) struct MatrixPose {
 struct CellPose {
     pattern: &'static [&'static [u8; 15]; 10],
     eyes: [[u8;4];2],
-    glint:[Option<(u8,u8)>;2],
+    shift: (i8,i8),
+    gaze: Vec2,
+
     lids: [f32;2],
     peek: f32,
 }
@@ -143,18 +145,20 @@ impl CellPose {
         let squeeze=0.60*press.clamp(0.,1.);
         let eyes=eye_regions::EYES[index];
         let pattern=&atlas::PATTERNS[index];
-        let gaze=gaze.clamp(Vec2::splat(-1.),Vec2::splat(1.));
-        let glint=eyes.map(|[l,t,r,b]|{
-            if gaze.length_sq()<0.18 {return None;}
-            let mut best=None;
-            let mut high=f32::NEG_INFINITY;
-            for y in t..=b {for x in l..=r {
-                let distance=gaze.dot(vec2(x as f32,y as f32));
-                if pattern[y as usize][x as usize]==b'1' && distance>high {high=distance;best=Some((x,y));}
-            }}
-            best
-        });
-        Self {pattern,eyes,glint,
+        // Move the pair as one rigid drawing. Refuse any step that
+        // would enter a decoration, leave the grid, or erase another feature.
+        let step=|v:f32|if v.abs()>0.48 {v.signum() as i8}else{0};
+        let (dx,dy)=(step(gaze.x),step(gaze.y));
+        let shift=[(dx,dy),(dx,0),(0,dy)].into_iter().find(|&(sx,sy)|{
+            (sx,sy)!=(0,0) && eyes.iter().all(|&[l,t,r,b]| {
+                (t..=b).all(|y|(l..=r).all(|x|{
+                    let (a,b2)=((x as i8+sx) as usize,(y as i8+sy) as usize);
+                    a<15 && b2<10 && (pattern[b2][a]==b'0' ||
+                        (a>=l as usize && a<=r as usize && b2>=t as usize && b2<=b as usize && pattern[b2][a]==b'1'))
+                }))
+            })
+        }).unwrap_or_default();
+        Self {pattern,eyes,shift,gaze,
             lids:blink.map(|b| b+squeeze*(1.-b)), peek:if id==14 {peek}else{0.}}
     }
 
@@ -169,10 +173,18 @@ impl CellPose {
             let [r,g,b]=if dark {rgb.map(|v|(v as f32*0.50) as u8)}else{rgb};
             return Color32::from_rgb(r,g,b);
         }
-        let lit=cell==b'1';
+        let (dx,dy)=self.shift;
+        let old=(x as u8,y as u8);
+        let x=(x as i8-dx) as usize;
+        let y=(y as i8-dy) as usize;
+        let lit=self.pattern.get(y).is_some_and(|row|row.get(x)==Some(&b'1'));
         for (i,&[left,top,right,bottom]) in self.eyes.iter().enumerate() {
             let (x,y)=(x as u8,y as u8);
             if x<left || x>right || y<top || y>bottom {continue;}
+            let white=if self.shift==(0,0) && self.gaze.length_sq()>0.22 {
+                let light=(if i==0 {self.gaze.x}else{-self.gaze.x}) + self.gaze.y*0.3;
+                Color32::from_gray(if dark {(38.+light*6.) as u8}else{(239.-light*12.) as u8})
+            }else{white};
             let mut on=lit;
             let lid=self.lids[i].clamp(0.,1.);
             let height=f32::from(bottom-top);
@@ -189,12 +201,10 @@ impl CellPose {
                 if lid>0.82 && f32::from(y)==seam {on=true;}
             }
             if self.peek>0.55 && y==top && x==right {on=true;}
-            if on && self.glint[i]==Some((x,y)) && lid<0.35 {
-                return if dark {Color32::from_rgb(0,92,141)} else {Color32::from_rgb(114,213,255)};
-            }
             return if on {white} else {Color32::TRANSPARENT};
         }
-        if lit {white} else {Color32::TRANSPARENT}
+        let was_eye=self.eyes.iter().any(|&[l,t,r,b]|(l..=r).contains(&old.0)&&(t..=b).contains(&old.1));
+        if cell==b'1' && !was_eye {white} else {Color32::TRANSPARENT}
     }
 }
 

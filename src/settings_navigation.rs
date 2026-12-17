@@ -88,7 +88,7 @@ fn keywords(tab: usize) -> &'static str {
         7 => "邮箱 邮件 mail email outlook imap",
         8 => "日程 日历 calendar 订阅 ics",
         9 => "关于 about 版本 更新 日志 许可 诊断 update diagnostics license",
-        10 => "页面管理 常驻 顺序 图标 排列 pages pinned reorder",
+        10 => "灵动岛 页面管理 常驻 顺序 图标 排列 pages pinned reorder",
         11 => "ai 额度 ai usage 积分 余额 即梦 jimeng workbuddy claude codex deepseek quota",
         12 => "天气 weather 城市 位置 温度 和风天气 天气预警 播报 forecast",
         13 => "外观 appearance 液态玻璃 磨砂 经典 glass 皮肤 表情 形状 宠物 Jino",
@@ -145,25 +145,39 @@ pub(super) fn toolbar(app: &mut App, ui: &mut egui::Ui, opening: bool) -> bool {
     let mut delta = 0isize;
     ui.horizontal(|ui| {
         let name = crate::tr!("返回", "Back");
-        let button = egui::Button::new(icon_text(ui, '\u{e72b}', "←")).frame(false).min_size(egui::vec2(32.0, 32.0));
-        let response = ui.add_enabled(!nav.back.is_empty() || !nav.query.is_empty(), button).on_hover_text(name);
+        let can_go_back=!nav.back.is_empty() || !nav.query.is_empty();
+        let response=ui.add_enabled(can_go_back,egui::Button::new("").frame(false).min_size(egui::vec2(32.,32.))).on_hover_text(name);
+        let center=response.rect.center();
+        let ink=crate::settings_theme::Brush::SecondaryText.get(&ctx).gamma_multiply(if can_go_back{1.}else{0.66});
+        let stem=egui::vec2(6.5,0.);
+        ui.painter().line_segment([center-stem,center+stem],(1.45,ink));
+        ui.painter().add(egui::Shape::line(vec![center-egui::vec2(0.,6.5),center-stem,center+egui::vec2(0.,6.5)],(1.45,ink)));
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), name));
         back = response.clicked() || back_key;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let width = ui.available_width().min(360.0);
+            let width = (ui.available_width()-2.).min(360.0);
             let fill = ui.visuals().extreme_bg_color;
             let border = ui.visuals().widgets.inactive.bg_stroke;
-            let frame = egui::Frame::new().fill(fill).stroke(border).corner_radius(9).inner_margin(egui::Margin::symmetric(8, 0));
+            let frame = egui::Frame::new().fill(fill).stroke(border).corner_radius(9).inner_margin(egui::Margin::symmetric(12, 0));
             let area = frame.show(ui, |ui| {
-                ui.allocate_ui_with_layout(egui::vec2((width - 18.0).max(90.0), 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.allocate_ui_with_layout(egui::vec2((width - 26.0).max(64.0), 32.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    ui.label(icon_text(ui, '\u{e721}', "⌕"));
+                    let (icon,_)=ui.allocate_exact_size(egui::vec2(16.,16.),egui::Sense::hover());
+                let ink=crate::settings_theme::Brush::SecondaryText.get(&ctx);
+                    let c=icon.center();
+                    ui.painter().circle_stroke(c-egui::vec2(1.6,1.6),4.9,(1.55,ink));
+                    ui.painter().line_segment([c+egui::vec2(1.9,1.9),c+egui::vec2(6.4,6.4)],(1.55,ink));
                     let placeholder = crate::tr!("查找设置", "Find a setting");
-                    let input_width = (ui.available_width() - 30.0).max(36.0);
+                    let input_width = (ui.available_width() - 32.0).max(24.0);
                     let edit = ui.add_sized([input_width, 28.0], egui::TextEdit::singleline(&mut nav.query)
                         .id(field_id).frame(false)
-                        .hint_text(RichText::new(placeholder).color(crate::settings_theme::Brush::SecondaryText.get(&ctx)))
+                        .margin(egui::Margin::ZERO)
                         .vertical_align(egui::Align::Center));
+                    if nav.query.is_empty(){
+                        let hint=ui.painter().layout_no_wrap(placeholder.to_owned(),egui::TextStyle::Body.resolve(ui.style()),ink);
+                        let center=egui::pos2(edit.rect.left()+3.+hint.mesh_bounds.width()/2.,icon.center().y);
+                        ui.painter_at(edit.rect).galley(center-hint.mesh_bounds.center().to_vec2(),hint,ink);
+                    }
                     if find { edit.request_focus(); }
                     if edit.changed() { nav.selection = 0; query_changed = true; }
                     if edit.has_focus() || edit.lost_focus() {

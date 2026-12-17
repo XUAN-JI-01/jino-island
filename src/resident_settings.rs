@@ -42,7 +42,7 @@ impl App {
         let (items, width) = samples.items(self, ui.ctx(), &order);
         let list_id = ui.id();
         let available = ui.available_width();
-        let surface_width = ((width+if self.new_year(){72.}else{0.}) * 0.75 + 28.).max(available);
+        let surface_width = ((width+if self.new_year(){72.}else{0.}) * 0.49 + 28.).max(available);
         let scrolling = surface_width > available + 0.5;
         let mut strip = |ui: &mut egui::Ui| {
             let surface = Surface::new(self, ui, width, surface_width);

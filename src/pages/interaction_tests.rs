@@ -89,7 +89,7 @@ impl Panel {
                             app.page_clipboard(&c, &mut self.commands)
                         }
                         3 => app.page_shelf(&c, &c, &self.env, &mut self.commands),
-                        4 => app.page_todo(&c, &self.env, &mut self.commands),
+                        4 => app.page_todo(&c,&c, &self.env, &mut self.commands),
                         5 => app.page_mail(&c, &self.env, &mut self.commands),
                         _ => unreachable!(),
                     }
@@ -100,6 +100,13 @@ impl Panel {
         for _ in 0..8 {
             self.frame(vec![]);
         }
+    }
+    fn aligned(&mut self,keys:[&str;2]){
+        self.settle();
+        let [a,b]=keys.map(|key|self.ctx.read_response(egui::Id::new(("card",true,key))).expect("live button").interact_rect);
+        assert!((a.center().y-b.center().y).abs()*self.scale<=1.,"{keys:?} {a:?} {b:?}");
+        assert!((a.height()-b.height()).abs()*self.scale<=1.);
+        assert!(!a.intersects(b));
     }
     fn click(&mut self, key: impl std::hash::Hash) {
         self.interact(egui::Id::new(("card", true, key)), 0.5);
@@ -130,7 +137,7 @@ fn focus_drink_and_task_controls_follow_the_rendered_targets() {
     let _guard = crate::ui_tests::ENV_LOCK
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    for scale in [1., 1.25, 1.5] {
+    for scale in [1., 1.25, 1.5, 2.] {
         let _data = Storage::new();
         let mut p = Panel::new(scale);
         p.app.settings.rest_minutes = 7;
@@ -143,6 +150,7 @@ fn focus_drink_and_task_controls_follow_the_rendered_targets() {
         assert!(!p.app.pomo.running);
         p.page = 2;
         p.app.settings.serving_ml = 250;
+        p.aligned(["w-set","w-drink"]);
         p.click("w-drink");
         assert_eq!(p.app.water.drunk_ml, 250);
         p.click("water-undo");
@@ -151,6 +159,7 @@ fn focus_drink_and_task_controls_follow_the_rendered_targets() {
         p.page = 4;
         p.click(("todo", 0usize, "Write a report"));
         assert!(p.app.todos.items[0].done_for(&p.env.today));
+        p.aligned(["t-add","t-edit"]);
         p.click("t-edit");
         assert_eq!(p.app.editing, Some(0));
         assert_eq!(p.app.buf, "Write a report");

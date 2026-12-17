@@ -88,21 +88,21 @@ fn material(input: MaterialIn) -> vec4<f32> {
     let normal = normalize(vec3<f32>(outward * incline * (1.7 + 0.5 * flex), 1.0));
     // Retrace a viewing ray through the rounded cap into the planar desktop beneath it.
     let ray = refract(vec3<f32>(0.0, 0.0, -1.0), normal, 1.0 / 1.46);
-    let thickness = bevel * (0.94 + 0.61 * sqrt(max(0.0, 1.0 - bevel_position)));
+    let thickness = bevel * (1.27 + 0.74 * sqrt(max(0.0, 1.0 - bevel_position)));
     // Limit central magnification on wide cards; the lens should not smear long edges.
     let axis = centre - pixel;
-    let focus = axis * min(0.038 + 0.014 * flex, 4.5 * dpi / max(1.0, length(axis)));
+    let focus = axis * min(0.056 + 0.020 * flex, 6.0 * dpi / max(1.0, length(axis)));
     let button = button_surface(pixel, dpi);
     let sample_pos = pixel + focus + ray.xy * (thickness / max(0.1, -ray.z)) + button.displacement;
-    let spread = dpi * (0.96 + 0.72 * opening - 0.30 * incline);
+    let spread = dpi * (1.95 + 1.25 * opening - 0.74 * incline);
     // The disc of a small aperture suppresses desktop subpixel fringing under text.
     let aperture_a = vec2<f32>(0.91, 0.41) * spread;
     let aperture_b = vec2<f32>(-0.41, 0.91) * spread;
-    var rgb = 0.40 * sample_backdrop(sample_pos) + 0.15 * (
+    var rgb = 0.32 * sample_backdrop(sample_pos) + 0.17 * (
         sample_backdrop(sample_pos + aperture_a) + sample_backdrop(sample_pos - aperture_a)
         + sample_backdrop(sample_pos + aperture_b) + sample_backdrop(sample_pos - aperture_b));
     if (incline > 0.02) {
-        let spectrum = outward * (0.64 * dpi * incline * smoothstep(0.0, 1.6 * dpi, depth));
+        let spectrum = outward * (1.06 * dpi * incline * smoothstep(0.0, 1.6 * dpi, depth));
         rgb.r = mix(rgb.r, sample_backdrop(sample_pos - spectrum).r, 0.62);
         rgb.b = mix(rgb.b, sample_backdrop(sample_pos + spectrum).b, 0.62);
     }
@@ -127,7 +127,7 @@ fn material(input: MaterialIn) -> vec4<f32> {
     let shoulder = exp(-depth/max(1.25*dpi,bevel*0.39));
     let pool = 1.0 - smoothstep(0.0,0.32,abs(bevel_position-0.53));
     let glint = rim*(0.10 + 0.39*key*key + 0.23*bounce*bounce)
-              + shoulder*(0.026 + 0.085*key) + pool*bounce*0.055;
+              + shoulder*(0.026 + 0.085*key) + pool*(0.028+bounce*0.096);
     let shade = rim*(0.06+0.22*bounce+0.14*day) + shoulder*(0.025+0.075*bounce);
     rgb *= 1.0 - shade - button.shade;
     rgb = mix(rgb, vec3f(0.965,0.985,1.0), clamp(glint + button.reflection,0.0,0.70));
@@ -137,5 +137,6 @@ fn material(input: MaterialIn) -> vec4<f32> {
     let available = textureSampleLevel(backdrop, backdrop_sampler, sample_uv, 0.0).a;
     let rim_alpha = clamp(0.22 + shade + glint, 0.0, 0.84);
     let pass_through = vec4f(vec3f(min(rim_alpha,glint*0.8 + 0.20*day)), rim_alpha);
-    return mix(pass_through, vec4<f32>(rgb, 1.0), available) * coverage;
+    let weight = available + (1.0-available)*min(1.0,available*4.0)*incline*0.46;
+    return mix(pass_through, vec4<f32>(rgb, 1.0), weight) * coverage;
 }

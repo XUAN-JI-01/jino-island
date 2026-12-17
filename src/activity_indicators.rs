@@ -21,6 +21,8 @@ pub(crate) struct Light {
     pub bounds: Rect,
     pub kind: IndicatorKind,
     reveal:f32,
+    opacity:f32,
+    retiring:bool,
 }
 
 #[derive(Clone, Copy)]
@@ -78,7 +80,7 @@ fn beside(edge: Dock, occupied: Rect, screen: Rect, center: Pos2, size: Vec2, ga
 }
 
 #[derive(Default)]
-pub(crate) struct Intro([Option<f64>;3]);
+pub(crate) struct Intro([Option<f64>;3], [Option<(f64,f32,f32)>;3], [f32;3], [f32;3]);
 impl Intro {
     fn sample(&mut self,bits:u8,now:f64)->[f32;3]{
         std::array::from_fn(|i|{
@@ -91,19 +93,42 @@ impl Intro {
             1.-t*t*(3.-2.*t)
         })
     }
-    pub(crate) fn update(&mut self,ui:&egui::Ui,bits:u8,now:f64)->[f32;3]{
-        let mut values=self.sample(bits,now);
+    pub(crate) fn update(&mut self,ui:&egui::Ui,bits:u8,now:f64,quiet:bool)->(u8,[f32;3]){
         let motion=crate::bar_layout::animations_enabled() && ui.style().animation_time>0.;
-        for (start,value) in self.0.iter().zip(&mut values){
-            let Some(start)=start else {continue};
-            if *value<=0.{continue}
-            if now-start<1.{
-                ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(1.-(now-start).max(0.)));
-            } else if motion {
-                ui.ctx().request_repaint();
-            } else {*value=0.;}
+        if quiet {*self=Self::default();return (0,[0.;3]);}
+        let mut mask=bits;
+        let mut values=self.sample(bits,now);
+        for (i,flag) in [CAMERA,MICROPHONE,LOCATION].into_iter().enumerate(){
+            if let Some(start)=self.0[i] {
+                let age=(now-start).max(0.);
+                let base=self.2[i];self.1[i]=None;
+                let fade=crate::anim::smoothstep(0.,0.26,age as f32);
+                self.2[i]=if motion{base.max(fade)}else{1.};
+                if !motion {values[i]=0.;}
+                else if motion && (age<0.26 || (1.0..1.48).contains(&age)) {ui.ctx().request_repaint();}
+                else if age<1. {ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(1.-age));}
+
+            } else if motion && self.2[i]>0. {
+                let (start,size,alpha)=*self.1[i].get_or_insert((now,self.3[i],self.2[i]));
+                let elapsed=(now-start) as f32;
+                values[i]=size*(1.-crate::anim::smoothstep(0.,0.25,elapsed));
+                self.2[i]=alpha*(1.-crate::anim::smoothstep(0.09,0.42,elapsed));
+                if self.2[i]>0.001 {mask|=flag;ui.ctx().request_repaint();}else{self.1[i]=None;self.2[i]=0.;}
+            } else {self.2[i]=0.;self.1[i]=None;}
         }
-        values
+        self.3=values;
+        (mask,values)
+    }
+    pub(crate) fn apply(&self,layout:&mut Layout,now:f64){
+        for light in layout.dots.iter_mut().flatten(){
+            let i=match light.kind{IndicatorKind::Camera=>0,IndicatorKind::Microphone=>1,IndicatorKind::Location=>2,_=>continue};
+            light.opacity=self.2[i];
+            if let Some((start,_,_))=self.1[i]{
+                light.retiring=true;
+                let shrink=1.-0.83*crate::anim::smoothstep(0.,0.36,(now-start) as f32);
+                light.bounds=Rect::from_center_size(light.bounds.center(),light.bounds.size()*shrink);
+            }
+        }
     }
 }
 
@@ -166,7 +191,7 @@ fn light_group(
                 let d=size_of(kind);
                 let mid=offset+d*0.5;
                 let at=if column {egui::pos2(group.center().x,group.top()+mid)}else{egui::pos2(group.left()+mid,group.center().y)};
-                dots[i]=Some(Light{kind,bounds:Rect::from_center_size(at,Vec2::splat(d)),reveal:if scale>0.{factor(kind)}else{0.}});
+                dots[i]=Some(Light{kind,opacity:1.,retiring:false,bounds:Rect::from_center_size(at,Vec2::splat(d)),reveal:if scale>0.{factor(kind)}else{0.}});
                 offset+=d+step-diameter;
             }
             return dots;
@@ -269,7 +294,7 @@ fn symbol(p:&egui::Painter, light:Light,fill:Color32){
     let c=light.bounds.center();
     let s=light.bounds.width()/32.;
     let v=|x,y|c+vec2(x,y)*s;
-    let alpha=((light.reveal-0.2)/0.72).clamp(0.,1.);
+    let alpha=light.opacity*((light.reveal-0.2)/0.72).clamp(0.,1.);
     let ink=crate::paint::alpha(if fill.r() as u16*3+fill.g() as u16*6+fill.b() as u16>1750{Color32::from_gray(23)}else{Color32::WHITE},alpha);
     match light.kind {
         IndicatorKind::Location=>{
@@ -330,8 +355,14 @@ pub(crate) fn paint_lights(
         } else {
             Color32::from_black_alpha(138)
         });
-        painter.circle(light.bounds.center(), light.bounds.width() * 0.5 - 0.35, fill, Stroke::new(0.7, rim));
+        let fade=light.opacity;
+        let r=(light.bounds.width()*0.5-0.35).max(0.);
+        if fade<1. && !light.retiring {
+            for i in 1..=4 {painter.circle_filled(light.bounds.center(),r+(1.-fade)*i as f32*1.4,crate::paint::alpha(fill,0.12*fade*(1.-fade)));}
+        }
+        painter.circle(light.bounds.center(),r,crate::paint::alpha(fill,fade),Stroke::new(0.7,crate::paint::alpha(rim,fade)));
         if light.reveal>0.2 {symbol(painter,*light,fill);}
+        if light.retiring || fade<0.03 {continue;}
         let id = ui.id().with(("activity-light", light.kind));
         let response = ui.interact(light.bounds, id, egui::Sense::hover());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, light.kind.active_label()));
@@ -505,4 +536,24 @@ fn privacy_intro_frames() {
             raster.free_textures(&out.textures_delta);
         }
     }
+}
+
+#[test]
+fn privacy_fades_holds_then_retires_even_after_a_quick_restart(){
+    let mut intro=Intro::default();
+    let ctx=egui::Context::default();
+    let _=ctx.run(Default::default(),|ctx|{
+        egui::CentralPanel::default().show(ctx,|ui|{
+            for (t,flag) in [(0.,true),(0.13,true),(0.6,true),(1.6,true),(1.7,false),(1.9,false),(1.91,true),(1.93,true),(2.4,false),(3.,false)]{
+                let prev=intro.2[0];
+                let (mask,values)=intro.update(ui,if flag{CAMERA}else{0},t,false);
+                if t==0.13 {assert!((0.3..0.7).contains(&intro.2[0]));}
+                if t==0.6 {assert_eq!((values[0],intro.2[0]),(1.,1.));}
+                if t==1.6 {assert_eq!(values[0],0.);}
+                if t==1.9 {assert!(mask!=0 && intro.2[0]<prev);}
+                if t==1.93 {assert!(intro.2[0]>=prev);}
+                if t==3. {assert_eq!((mask,intro.2[0]),(0,0.));}
+            }
+        });
+    });
 }

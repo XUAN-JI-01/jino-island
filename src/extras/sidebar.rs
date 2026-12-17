@@ -30,7 +30,7 @@ fn sidebar_item(ui: &mut Ui, tab: usize, name: &str, selected: bool, height: f32
     let (ink, background)=match (contrast,selected,hit.hovered()) {
         (Some(c),true,_) => (c.on_highlight,Some(c.highlight)),
         (Some(c),false,_) => (c.text,None),
-        (_,true,_) => (crate::settings_theme::on_accent(ctx),Some(accent)),
+        (_,true,_) => (crate::settings_theme::selected_ink(ctx),Some(crate::settings_theme::selection(ctx))),
         (_,false,true) => (Brush::Text.get(ctx),Some(Brush::Card.get(ctx))),
         _ => (Brush::SecondaryText.get(ctx),None),
     };
@@ -118,7 +118,7 @@ impl App {
                             );
                             ui.add_space(3.);
                         };
-                        for (section, padding) in [(&all[..5], 2.), (&all[5..9], 8.)] {
+                        for (section, padding) in [(&all[..4], 2.), (&all[4..7], 8.), (&all[7..9], 8.)] {
                             heading(ui, section[0].3, padding);
                             for group in section {
                                 self.native_nav(ui, group, height, gap);

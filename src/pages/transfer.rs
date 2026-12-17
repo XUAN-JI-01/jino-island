@@ -1,4 +1,4 @@
-use crate::paint::island_frame::{LEAD,CAP,BEFORE_PIN,AXIS,WAVE};
+use crate::paint::island_frame::{LEAD,CAP,BEFORE_PIN,AXIS};
 // File shelf and local clipboard share only the top strip. The model is changed after the hovered row has been resolved.
 use super::*;
 use std::path::Path;
@@ -70,10 +70,6 @@ fn image(c: &Card, texture: &egui::TextureHandle, center: (f32, f32), span: f32)
 impl App {
     pub(crate) fn page_clipboard(&mut self, c: &Card, commands: &mut Vec<Cmd>) {
         c.card_heading(crate::tr!("剪贴板", "Clipboard"));
-        if self.media.is_music(){
-            paint::playback_bars(c,WAVE,AXIS,self.t,self.media.playing,crate::visual::SIGNAL);
-            if c.hit(WAVE-13.,AXIS-13.,26.,26.,"clipboard-music").on_hover_cursor(egui::CursorIcon::PointingHand).clicked(){self.show_page(crate::app::MUSIC_PAGE);}
-        }
         self.clipboard_panel(c, c, commands);
     }
     pub(crate) fn page_shelf(

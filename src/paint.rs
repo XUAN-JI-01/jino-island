@@ -187,6 +187,18 @@ impl<'a> Card<'a> {
     pub(crate) fn centered_status_line(&self,x:f32,y:f32,text:&str,size:f32,ink:Color32){
         self.centered_text(x,y,text,size,W::Semibold,ink,H::Center);
     }
+    /// Position the visible text and its symbol together, including the gap.
+    pub(crate) fn paired_label(&self, center:[f32;2], width:f32, symbol:f32, label:&str, size:f32, ink:Color32) -> f32 {
+        let gap=4.;
+        let [x,y]=center;
+        let available=(width-12.-symbol-gap).max(1.);
+        let size=size*(available/self.text_w(label,size,W::Semibold).max(1.)).min(1.);
+        let run=self.galley(label,size,W::Semibold,ink);
+        let left=x-(run.mesh_bounds.width()/self.s+symbol+gap)*0.5;
+        let at=self.pos(left+symbol+gap,y)-egui::vec2(run.mesh_bounds.min.x,run.mesh_bounds.center().y);
+        self.paint_readout(at,run,ink);
+        left+symbol*0.5
+    }
     pub fn centered_text(
         &self,
         x: f32,
@@ -783,7 +795,7 @@ mod symbols;
 pub use files::{file_glyph, file_kind, FileKind};
 pub use symbols::{
     battery, bell, chair, check, checklist, coffee, droplet, gear, note, pencil, play_pause,
-    playback_bars, plus, reset, skip, sliders, speaker, stopwatch, target, tray,
+    wave, playback_bars, plus, reset, skip, sliders, speaker, stopwatch, target, tray,
 };
 pub(crate) use symbols::{bell_swing, page_shortcut_icon};
 

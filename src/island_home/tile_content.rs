@@ -4,12 +4,11 @@ use crate::app::{
     BLUETOOTH_PAGE, CALENDAR_PAGE, Env, FOCUS_PAGE, MAIL_PAGE, MUSIC_PAGE, PAYROLL_PAGE,
     PERFORMANCE_PAGE, QUOTA_PAGE, SHELF_PAGE, TODO_PAGE, WATER_PAGE, WEATHER_PAGE,
 };
-use crate::paint::{alpha, mix};
+
 
 pub(super) fn boundary(c: &Card, rect: egui::Rect, tint: Color32, hover: f32) {
     let [x, y, w, h] = [rect.left(), rect.top(), rect.width(), rect.height()];
-    c.fill(x,y,w,h,10.,alpha(tint,0.035));
-    if hover>0.01 {c.fill(x,y,w,h,10.,alpha(tint,hover*0.10));}
+    c.instrument(x,y,w,h,tint,false,hover>0.01);
 }
 
 pub(super) struct Placement {

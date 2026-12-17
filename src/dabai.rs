@@ -34,6 +34,7 @@ pub(crate) struct Preferences {
     pub toolbar:Vec<String>,
     pub camera_light:bool, pub mic_light:bool, pub location_light:bool, pub unread_light:bool,
     pub indicator_colors: IndicatorColors,
+    pub wave_rgb:[u8;3], pub wave_flow:bool,
     pub hidden_agent_quotas:Vec<String>,
     pub jimeng_pinned:bool, pub local_activity:bool, pub show_session_title:bool,
     pub first_seen_sort:bool, pub group_sessions:u8,
@@ -42,7 +43,7 @@ pub(crate) struct Preferences {
 impl Default for Preferences {
     fn default()->Self {Self{taskbar:Default::default(),atmosphere:Default::default(),scenes:Default::default(),home_tile_sizes:Default::default(),home_tile_positions:Default::default(),home_widgets:vec![8,4,1,0],home_apps:crate::island_home::defaults(),home_enabled:true,controls_enabled:true,payroll:Default::default(),check_releases:false,message_sources:Vec::new(),inbox_qq:None,inbox_mail:true,workbuddy:true,kimi:true,doubao:true,jimeng_enabled:false,jimeng_hidden:false,jimeng_cli:String::new(),agent:true,claude:true,codex:true,quota:true,status_first:true,
         wireless_aliases:Default::default(),brightness_target:None,auto_edge:false,edge_delay:30,dwell:0.35,click_only:false,idle_fold:Default::default(),
-        keep_agent:true,keep_music:true,keep_timer:true,privacy_lights:true,toolbar:Vec::new(),camera_light:true,mic_light:true,location_light:true,unread_light:true,indicator_colors:IndicatorColors::default(),hidden_agent_quotas:Vec::new(),
+        keep_agent:true,keep_music:true,keep_timer:true,privacy_lights:true,toolbar:Vec::new(),camera_light:true,mic_light:true,location_light:true,unread_light:true,indicator_colors:IndicatorColors::default(),wave_rgb:[255;3],wave_flow:false,hidden_agent_quotas:Vec::new(),
         jimeng_pinned:false,local_activity:true,show_session_title:false,first_seen_sort:false,group_sessions:0,
         popup_wait:true,popup_done:false,reply_popup:true,agent_sound:false,island_approval:true}}
 }

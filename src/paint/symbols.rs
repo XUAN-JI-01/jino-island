@@ -135,9 +135,18 @@ pub fn skip(c: &Card, x: f32, y: f32, dir: f32, ink: Color32) {
     }
 }
 pub fn playback_bars(c: &Card, x: f32, y: f32, time: f64, playing: bool, ink: Color32) {
+    wave(c,x,y,time,playing,ink,false)
+}
+pub fn wave(c:&Card,x:f32,y:f32,time:f64,playing:bool,ink:Color32,flow:bool){
     let s = Symbol::at(c, x, y, 1.);
     for col in 0..5 {
         let n = col as f32;
+        let ink=if flow {
+            let moving=playing && crate::bar_layout::animations_enabled() && c.ui.style().animation_time>0.;
+            let phase=n*0.69-if moving{(time%30.) as f32*std::f32::consts::TAU/3.}else{0.};
+            let component=|a:f32|(174.+81.*(phase+a).cos()) as u8;
+            Color32::from_rgb(component(2.1),component(0.),component(-2.1))
+        } else {ink};
         let h = if playing {
             7.5 + 4. * ((time as f32) * (5. + n * 0.7) + n * 1.6).sin()
         } else {

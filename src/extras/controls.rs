@@ -211,7 +211,7 @@ pub(crate) fn settings_segmented<T: Copy + PartialEq>(
                 for &(choice, label) in options {
                     let checked = *value == choice;
                     let text = if checked {
-                        crate::settings_theme::on_accent(ui.ctx())
+                        crate::settings_theme::selected_ink(ui.ctx())
                     } else {
                         Brush::SecondaryText.get(ui.ctx())
                     };
@@ -226,7 +226,7 @@ pub(crate) fn settings_segmented<T: Copy + PartialEq>(
                     );
                     if checked || click.hovered() {
                         let color = if checked {
-                            crate::settings_theme::accent(ui.ctx())
+                            crate::settings_theme::selection(ui.ctx())
                         } else {
                             Brush::HoveredControl.get(ui.ctx())
                         };

@@ -912,7 +912,7 @@ fn island_122_overview_and_free_canvas(){
     h.click_card_control("home-layout");h.hover(H::local(200.,143.),0.8);
     assert!(h.app.overview_mode());
     assert!(h.ctx.read_response(egui::Id::new(("card",true,"home-mode"))).is_none());
-    h.click_card_control("home-layout");h.hover(H::local(200.,39.),0.6);
+    h.click_card_control("home-layout-cancel");h.hover(H::local(200.,39.),0.6);
     assert!(h.app.overview_mode());
     assert_eq!(h.app.settings.dabai.home_tile_positions[&100],[0,130,0]);
 }
@@ -1000,7 +1000,7 @@ fn market_123_edit_home_saves_only_on_command(){
     settle(&mut h);
     h.click_card_control("home-layout");settle(&mut h);
     assert!(h.app.overview_mode());
-    h.click_card_control("home-layout");settle(&mut h);
+    h.click_card_control("home-layout-cancel");settle(&mut h);
     assert!(!h.app.overview_mode());
 }
 
@@ -1149,7 +1149,7 @@ fn board_127_moves_resizes_and_persists_on_save(){
     h.click_card_control("home-layout");settle(&mut h);
     h.click_card_control("home-picker");settle(&mut h);
     h.click_card_control(("pick-board",3usize));settle(&mut h);
-    h.click_card_control("home-layout");settle(&mut h);
+    h.click_card_control("home-layout-cancel");settle(&mut h);
     assert_eq!(h.app.settings.dabai.atmosphere.board.as_ref(),Some(&board));
 }
 

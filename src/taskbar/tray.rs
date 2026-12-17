@@ -149,12 +149,29 @@ impl Surface {
 
 #[derive(Clone)]
 pub(super) enum Entry {
+    Command(PathBuf,Choice),
     Button(String, Option<PathBuf>),
     Window(Window),
+}
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(super) enum Choice { Jump,Launch,Pin,Unpin,Admin,Properties,Close }
+impl Choice {
+    fn text(self)->&'static str {
+        match self {
+            Self::Jump=>crate::tr!("Windows 跳转列表","Windows Jump List"),
+            Self::Launch=>crate::tr!("打开","Open"),
+            Self::Pin=>crate::tr!("固定到任务栏","Pin to Dock"),
+            Self::Unpin=>crate::tr!("取消固定","Unpin"),
+            Self::Admin=>crate::tr!("以管理员身份运行","Run as administrator"),
+            Self::Properties=>crate::tr!("属性","Properties"),
+            Self::Close=>crate::tr!("关闭窗口","Close windows"),
+        }
+    }
 }
 impl Entry {
     fn label(&self) -> String {
         match self {
+            Self::Command(_,c)=>c.text().into(),
             Self::Button(n, _) => n
                 .lines()
                 .next()
@@ -173,6 +190,7 @@ impl Entry {
     }
     fn icon(&self) -> Option<&Path> {
         match self {
+            Self::Command(p,_)=>Some(p),
             Self::Button(_, p) => p.as_deref(),
             Self::Window(w) => Some(&w.path),
         }
@@ -238,6 +256,7 @@ pub(super) fn entries() -> Vec<Entry> {
 #[derive(Default)]
 pub(super) struct Panel {
     pub(super) open: bool,
+    pub(super) menu:Option<(String,i32)>,
     rows: Option<Vec<Entry>>,
     away: Option<Instant>,
     page: usize,
@@ -256,6 +275,18 @@ fn position(anchor: i32, y: i32, h: i32, bottom: bool, scale: f32, work: Bounds)
     [px, py, w, ph]
 }
 impl Panel {
+    pub(super) fn context(&mut self,row:&Item,jump:bool,x:i32){
+        self.begin();
+        self.menu=Some((row.app.label.clone(),x));
+        let mut actions=vec![];
+        if jump {actions.push(Choice::Jump);}
+        actions.push(Choice::Launch);
+        actions.push(if row.pin.is_some(){Choice::Unpin}else{Choice::Pin});
+        if row.app.target.extension().is_some_and(|e|e.eq_ignore_ascii_case("lnk")||e.eq_ignore_ascii_case("exe")) {actions.push(Choice::Admin);}
+        actions.push(Choice::Properties);
+        if !row.windows.is_empty(){actions.push(Choice::Close);}
+        self.rows=Some(actions.into_iter().map(|c|Entry::Command(row.app.target.clone(),c)).collect());
+    }
     pub(super) fn begin(&mut self) {
         *self = Self {
             open: true,
@@ -268,12 +299,13 @@ impl Panel {
         }
     }
     pub(super) fn loaded(&mut self, rows: Vec<Entry>) {
-        if self.open {
+        if self.open && self.menu.is_none() {
             self.rows = Some(rows)
         }
     }
     pub(super) fn show(
         &mut self,
+        suffix:&str,
         ctx: &egui::Context,
         anchor: i32,
         dy: i32,
@@ -285,7 +317,7 @@ impl Panel {
         look: Look,
         gpu: Gpu<'_>,
     ) -> Option<Entry> {
-        let [x, y, w, h] = position(anchor, dy, dh, bottom, scale, work);
+        let [x, y, w, h] = position(self.menu.as_ref().map_or(anchor,|v|v.1), dy, dh, bottom, scale, work);
         let margin = (12. * scale) as i32;
         let inside = native::cursor().is_some_and(|(px, py)| {
             (x - margin..x + w + margin).contains(&px)
@@ -307,8 +339,9 @@ impl Panel {
         }
         ctx.request_repaint_after(Duration::from_millis(48));
         let size = vec2(w as f32 / scale, h as f32 / scale);
+        let title=format!("Jino · Tray{suffix}");
         let builder = egui::ViewportBuilder::default()
-            .with_title("Jino · Tray")
+            .with_title(&title)
             .with_taskbar(false)
             .with_decorations(false)
             .with_resizable(false)
@@ -317,7 +350,7 @@ impl Panel {
             .with_visible(false)
             .with_inner_size(size)
             .with_position([x as f32 / scale, y as f32 / scale]);
-        let id = egui::ViewportId::from_hash_of("jino-tray-popup");
+        let id = egui::ViewportId::from_hash_of(&title);
         let mut close = false;
         let mut chosen = None;
         ctx.show_viewport_immediate(id, builder, |child, _| {
@@ -327,6 +360,7 @@ impl Panel {
             let key = (x, y, w, h, exclude);
             if self.placement != Some(key) {
                 let Some(hwnd) = native::place(
+                    &title,
                     x,
                     y,
                     w,
@@ -368,6 +402,24 @@ impl Panel {
         let b = ui.max_rect();
         let (ink, accent) = view::paint_surface(ui, b, look, 20.);
         let dim = crate::paint::alpha(ink, 0.72);
+        if let Some((title,_))=&self.menu{
+            let mut job=crate::paint::island_text(title,13.,ink,W::Bold);
+            job.wrap=egui::text::TextWrapping::truncate_at_width((b.width()-40.).max(1.));
+            let g=ui.painter().layout_job(job);
+            let top=b.center_top()+vec2(0.,18.);
+            ui.painter().galley(top-g.mesh_bounds.center().to_vec2(),g,ink);
+            let rows=self.rows.as_ref()?;
+            let pitch=((b.height()-42.)/rows.len().max(1) as f32).min(35.);
+            for (i,row) in rows.iter().enumerate(){
+                let center=b.center_top()+vec2(0.,34.+(i as f32+0.5)*pitch);
+                let r=Rect::from_center_size(center,vec2(b.width()-18.,pitch));
+                let hit=ui.interact(r,ui.id().with(("dock-command",i)),egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                if hit.hovered(){ui.painter().rect_filled(r,8.,crate::paint::alpha(accent,0.21));}
+                view::ink_text(ui,center,&row.label(),12.,ink,W::Semibold);
+                if hit.clicked(){return Some(row.clone());}
+            }
+            return None;
+        }
         let title = if matches!(
             self.rows.as_ref().and_then(|v| v.first()),
             Some(Entry::Window(_))

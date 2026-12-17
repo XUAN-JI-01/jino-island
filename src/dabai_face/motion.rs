@@ -37,7 +37,7 @@ impl Lights {
     pub(super) fn pixel(&self, pose: &CellPose, x: usize, y: usize, dark: bool) -> Color32 {
         let base = pose.pixel(x, y, dark);
         let Some(t) = self.phase else {
-            if self.id == 4 && y <= 5 && base.a() != 0 && !pose.glint.contains(&Some((x as u8,y as u8))) {
+            if self.id == 4 && y <= 5 && base.a() != 0 {
                 return if dark {
                     Color32::from_rgb(127, 82, 100)
                 } else {
@@ -56,20 +56,9 @@ impl Lights {
             }
         };
         match self.id {
-            0 | 32 if t < 1.35 && cell == b'1' && base.a() != 0 => {
-                for (eye, &[l, top, r, bottom]) in pose.eyes.iter().enumerate() {
-                    let (l, r, top, bottom) =
-                        (l as usize, r as usize, top as usize, bottom as usize);
-                    if x < l || x > r || y < top || y > bottom {
-                        continue;
-                    }
-                    let height = bottom - top + 1;
-                    let index = if x == l { y - top } else { height + bottom - y };
-                    let chasing = ((t * 13.) as usize + eye * 2) % (height * 2);
-                    if index == chasing {
-                        return palette(116,213,255);
-                    }
-                }
+            0 | 32 if t<1.35 && base.a()!=0 && cell<=b'1' => {
+                let wave=(t*std::f32::consts::PI/1.35).sin();
+                return Color32::from_gray(if dark{(32.+wave*8.) as u8}else{(255.-wave*16.) as u8});
             }
             4 if y <= 5 => {
                 let eye = usize::from(x >= 7);

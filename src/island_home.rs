@@ -159,8 +159,7 @@ impl App {
         if !self.dabai.home.edit.as_ref().is_some_and(|d|d.picker) {self.home_dashboard(c,env,cmds);}
         if editing {self.edit_panel(c);return;}
         let width=self.expanded_width();
-        self.edit_button(c,209.5+width*0.5-34.,172.);
-        let mid=209.5-22.;
+        let mid=209.5;
         let left=209.5-width/2.+17.;
         let shortcuts=c.shifted(0.,-6.);
         let c=&shortcuts;
@@ -184,15 +183,15 @@ impl App {
         let start=mid-(apps.len() as f32-1.)*33.;
         for (i,app) in apps.iter().enumerate(){
             let x=start+66.*i as f32;
-            let button=c.hit(x-29.,151.,58.,57.,("home-app",i)).on_hover_text(&app.label).on_hover_cursor(egui::CursorIcon::PointingHand);
+            let button=c.hit(x-29.,157.,58.,40.,("home-app",i)).on_hover_text(&app.label).on_hover_cursor(egui::CursorIcon::PointingHand);
             button.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::Button,c.live,&app.label));
             let (hover,press)=c.hover_t(&button);
             let plate=c.scaled(x,177.,1.+hover*0.035-press*0.055);
-            plate.fill(x-15.,153.,30.,30.,8.,Color32::from_white_alpha((hover*31.) as u8));
-            if !self.system_file_icon(&plate,&app.target,x,168.,22.) {
-                shortcut_fallback(&plate,&app.target,x,168.);
+            plate.fill(x-17.,160.,34.,34.,8.,Color32::from_white_alpha((hover*31.) as u8));
+            if !self.system_file_icon(&plate,&app.target,x,177.,26.) {
+                shortcut_fallback(&plate,&app.target,x,177.);
             }
-            c.centered_text(x,196.,&c.fit(&app.label,11.5,W::Regular,60.),11.5,W::Regular,theme::WHITE,H::Center);
+
             if button.clicked(){cmds.push(Cmd::Open(app.target.clone()));}
         }
     }
@@ -251,7 +250,7 @@ impl ShortcutEditor {
                 }
             });
             if dock {
-                settings_hint(ui, crate::tr!("仅用于任务栏。拖动手柄排序，也可右键固定运行中的应用，连续右键两次取消固定。", "Dock only. Drag to reorder, right-click an app to pin, or right-click twice to unpin."));
+                settings_hint(ui, crate::tr!("拖动手柄调整顺序。在任务栏上右键应用即可固定或取消固定。", "Drag to reorder. Right-click an app on the dock to pin or unpin."));
             } else if apps.is_empty() {
                 settings_hint(ui, crate::tr!("添加应用后，即可从主页打开。", "Add an app to launch it from Home."));
             } else {
@@ -353,7 +352,7 @@ fn shortcut_fallback(c:&Card,path:&Path,x:f32,y:f32){
     let name=path.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
     let (glyph,alternate)=match name.as_str(){
         "calc.exe"=>('\u{e8ef}',"gauge"),
-        "notepad.exe"=>('\u{e70f}',"notebook-pen"),
+        "notepad.exe"=>('\u{e70b}',"notebook-pen"),
         "explorer.exe"=>('\u{e8b7}',"folder-input"),
         _=>('\u{e8a5}',"panels-top-left"),
     };

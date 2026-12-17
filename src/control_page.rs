@@ -326,6 +326,7 @@ fn open_settings(cmds: &mut Vec<Cmd>, uri: &str) {
 }
 
 mod deck;
+pub(crate) use deck::pill as control_pill;
 use deck::*;
 impl App {
     pub(crate) fn draw_controls(&mut self, c: &Card, env: &Env, cmds: &mut Vec<Cmd>) {
@@ -391,7 +392,7 @@ impl State {
             }
         }
         state.shortcuts(c,env,cmds);
-        let brightness_notice = state.brightness.notice(selected);
+        let brightness_notice = state.brightness.notice(selected).filter(|_| value.is_none());
         if let Some(error) = state.radios.error.or(brightness_notice.as_deref()).or(state.proxy.error) {
             let y = 233.;
             repaint_text(c, 36.0, y, &c.fit(error, 10.0, W::Regular, 345.0), 10.0, W::Regular, theme::GRAY);

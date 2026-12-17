@@ -78,6 +78,25 @@ pub(crate) fn accent(ctx:&egui::Context)->Color32{
     system.contrast.map_or_else(||system.accent(ctx.style().visuals.dark_mode),|c|c.highlight)
 }
 
+pub(crate) fn selection(ctx:&egui::Context)->Color32 {
+    let system=windows_colors(ctx);
+    if let Some(c)=system.contrast{return c.highlight;}
+    let a=system.accent(ctx.style().visuals.dark_mode);
+    let lum=crate::glass::rel_luminance([a.r(),a.g(),a.b()].map(|n|n as f32/255.));
+    if lum<=0.175 {return a;}
+    // Scale in linear sRGB so white text maintains at least 4.5:1 contrast.
+    let adjust=|v:u8|{
+        let s=v as f32/255.;
+        let l=if s<=0.04045{s/12.92}else{((s+0.055)/1.055).powf(2.4)}*(0.175/lum);
+        let srgb=if l<=0.0031308 {12.92*l}else{1.055*l.powf(1./2.4)-0.055};
+        (srgb*255.).round() as u8
+    };
+    Color32::from_rgb(adjust(a.r()),adjust(a.g()),adjust(a.b()))
+}
+
+pub(crate) fn selected_ink(ctx:&egui::Context)->Color32 {
+    windows_colors(ctx).contrast.map_or(Color32::WHITE,|c|c.on_highlight)
+}
 pub(crate) fn on_accent(ctx:&egui::Context)->Color32{
     if let Some(c)=windows_colors(ctx).contrast{return c.on_highlight;}
     // WCAG relative luminance selects readable text for any custom Windows accent.

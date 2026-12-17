@@ -6,7 +6,7 @@ impl App {
         let card=base.scaled(center,BAR_H/2.,lerp(self.resident_fit(),1.,p));
         let layout=self.resident.current();
         let lyric=self.paint_row_lyrics(&card,&layout,center,p);
-        let m=anim::ease_in_out(smoothstep(0.,0.85,p));
+
         let clock=self.settings.clock_text(&env.clock);
         let power=self.settings.show_battery&&env.battery.is_some();
         if p<0.02 && self.effective_minimal()&&self.notification_bell().is_none(){return;}
@@ -31,7 +31,7 @@ impl App {
         if self.open && p>0.98 && reveal>0.95 && !self.is_editing() && !self.drag_hot {
             if let Some(screen)=env.screen {self.draw_position_handle(&card,center,screen);}
         }
-        self.header_wave(&card,&layout,center,m,p,reveal,lyric);
+        self.header_wave(&card,&layout,center,p,lyric);
         if let Some(date)=day.filter(|_|compact*clearance>0.004) {
             date.draw_after_clock(&card.faded(compact*clearance),origin,self.settings.show_clock.then_some(clock.as_str()));
         }
@@ -69,7 +69,7 @@ impl App {
             self.resident_lyric_line(lyric.ui.ctx()).paint(&lyric,left+leading+4.,end-LYRIC_TRAILING-4.,BAR_H,
                 bar::animations_enabled()&&lyric.ui.style().animation_time>0.);
         }
-        paint::playback_bars(&lyric,end-12.5,y,self.t,self.media.playing,if self.new_year(){theme::WHITE}else{crate::visual::SIGNAL});
+        self.resident_wave(&lyric,end-12.5,y);
         if !self.open && opacity>0.85 {
             let hit=lyric.hit(left,0.,width,BAR_H,"resident-music-open")
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -79,16 +79,19 @@ impl App {
         opacity
     }
 
-    fn header_wave(&mut self,c:&Card,row:&Layout,center:f32,m:f32,p:f32,reveal:f32,lyrics:f32) {
-        if !self.media.is_music() || p<=0.1&&row.x[bar::MUSIC].is_none(){return;}
-        let from=center+row.x[bar::MUSIC].unwrap_or_default()+row.widths[bar::MUSIC]/2.-7.;
-        let target=crate::paint::island_frame::WAVE;
-        let x=lerp(from,target,m);
-        let y=lerp(15.,crate::paint::island_frame::AXIS,m);
-        if lyrics<0.997 {paint::playback_bars(&c.faded(1.-lyrics),x,y,self.t,self.media.playing,if self.new_year(){theme::WHITE}else{crate::visual::SIGNAL});}
-        if self.open&&reveal>0.6 || !self.open && p<0.05 && lyrics<0.003 {
-            let action=c.hit(x-13.,y-14.,26.,28.,if self.open {"header-music"} else {"resident-music-open"})
-                .on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(crate::tr!("返回音乐播放页","Back to Music"));
+    pub(crate) fn resident_wave(&self,c:&Card,x:f32,y:f32) {
+        let [r,g,b]=self.settings.dabai.wave_rgb;
+        paint::wave(c,x,y,self.t,self.media.playing,Color32::from_rgb(r,g,b),self.settings.dabai.wave_flow);
+    }
+    fn header_wave(&mut self,c:&Card,row:&Layout,center:f32,p:f32,lyrics:f32) {
+        if !self.media.is_music() || p>=0.22 {return;}
+        let Some(offset)=row.x[bar::MUSIC] else{return};
+        let x=center+offset+row.widths[bar::MUSIC]/2.-7.;
+        let alpha=(1.-lyrics)*(1.-smoothstep(0.,0.22,p));
+        if alpha>0.003 {self.resident_wave(&c.faded(alpha),x,15.);}
+        if !self.open && p<0.05 && lyrics<0.003 {
+            let action=c.hit(x-13.,1.,26.,28.,"resident-music-open")
+                .on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(crate::tr!("打开音乐卡片","Open Music"));
             if c.capsule_activated(&action){self.show_page(MUSIC_PAGE);}
         }
     }
