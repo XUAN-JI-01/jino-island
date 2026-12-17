@@ -2009,6 +2009,7 @@ impl App {
         }
         crate::visual::press_light::paint(&ctx,layer,content_from,panel,
             egui::Id::new((self.desk.view as u8,self.page())),
+            env.cursor.or_else(||ctx.pointer_hover_pos()),
             optical && motion && self.open && reveal>0.99 && !sorting,
             palette.is_some_and(|colors|crate::skin_paint::light_surface(&colors)));
         // 原生裁剪还需包含悬停提示；只扩大绘制区域，保持桌面点击穿透。

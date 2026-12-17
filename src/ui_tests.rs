@@ -9631,7 +9631,7 @@ fn shoot_feature(h:&mut H,raster:&mut crate::preview_raster::Raster,dest:&std::p
                         pressed:name.ends_with("-finger") || matches!(name,"press-down"|"lightstep-04"|"glass-down"),modifiers:Default::default()});
                 }
                 events
-            }).unwrap_or_default(),
+            }).unwrap_or_else(||vec![egui::Event::PointerGone]),
             viewports:std::iter::once((egui::ViewportId::ROOT,egui::ViewportInfo{native_pixels_per_point:Some(ppp),..Default::default()})).collect(),..Default::default()};
         let app=&mut h.app;
         let output=h.ctx.run(raw,|ctx|{egui::CentralPanel::default().frame(egui::Frame::new()).show(ctx,|ui|{let win=Rect::from_min_size(ui.max_rect().min,Vec2::new(WIN_W,WIN_H));app.frame(ui,win,&env);});});
@@ -12864,18 +12864,45 @@ fn press_reflection_gallery(){
     shot(&mut h,"press-idle",85,None);
     let loc=h.ctx.read_response(egui::Id::new(("card",true,("control","night")))).expect("night control").rect.center();
     let last=|h:&H|h.ctx.data(|d|d.get_temp::<(u64,usize)>(egui::Id::new("press-reflection-qa")));
-    shot(&mut h,"press-hover",2,Some(loc));
-    assert!(last(&h).is_none());
+    let light=|h:&H|h.ctx.data(|d|d.get_temp::<(u64,Pos2,f32)>(egui::Id::new("hover-light-qa"))).unwrap();
+    shot(&mut h,"press-enter",1,Some(loc));
+    assert!(last(&h).is_some_and(|(_,n)|n>=3));
+    assert!(!h.ctx.input(|i|i.pointer.any_down()));
+    shot(&mut h,"press-soft",3,Some(loc));
+    shot(&mut h,"press-hover",7,Some(loc));
+    let hover=light(&h);
+    assert_eq!(hover.1,loc);
+    assert!(hover.2>0. && hover.2<1.);
+    assert_eq!(crate::visual::emission::count(&h.ctx),0);
     shot(&mut h,"press-down",8,Some(loc));
+    assert!(light(&h).2>hover.2);
     let active=last(&h);
     assert!(active.is_some_and(|(_,n)|n>=3),"source plus neighbours, got {active:?}");
     shot(&mut h,"press-release",7,Some(loc));
     assert!(last(&h).unwrap().0>active.unwrap().0);
+    shot(&mut h,"press-still",24,Some(loc));
+    assert_eq!(light(&h).2,hover.2);
+    assert!(light(&h).0>active.unwrap().0+24);
+    shot(&mut h,"press-leaving",6,None);
+    assert!(light(&h).2<hover.2);
     shot(&mut h,"press-faded",28,None);
     let quiet=last(&h);
     shot(&mut h,"press-rest",6,None);
     assert_eq!(last(&h),quiet);
     assert_eq!(crate::visual::emission::count(&h.ctx),0);
+    for index in 0..2usize {
+        let r=h.ctx.read_response(egui::Id::new(("card-drag",true,("system-control-level",index)))).unwrap().rect;
+        for (i,y) in [0.2,0.8].into_iter().enumerate(){
+            let at=egui::pos2(r.center().x,r.top()+r.height()*y);
+            let before=light(&h).0;
+            shot(&mut h,&format!("meter-hover-{index}-{i}"),3,Some(at));
+            assert!(!h.ctx.input(|i|i.pointer.any_down()));
+            assert_eq!(light(&h).1,at);
+            assert!(light(&h).0>before);
+            assert_eq!(crate::visual::emission::count(&h.ctx),0);
+        }
+    }
+    shot(&mut h,"meter-exit",15,None);
     if std::env::var_os("JINO_MOTION_SHOTS").is_some(){
         for i in 0..41{
             shot(&mut h,&format!("lightstep-{i:02}"),1,Some(loc));
@@ -12884,8 +12911,9 @@ fn press_reflection_gallery(){
     h.app.settings.skin=crate::model::Skin::GlassDark;
     shot(&mut h,"glass-before",25,None);
     let old=last(&h);
-    shot(&mut h,"glass-hover",2,Some(loc));
-    assert_eq!(last(&h),old);
+    shot(&mut h,"glass-hover",10,Some(loc));
+    assert!(!h.ctx.input(|i|i.pointer.any_down()));
+    assert!(last(&h).is_some_and(|(frame,n)|frame>old.unwrap().0 && n>=3));
     shot(&mut h,"glass-down",8,Some(loc));
     assert!(last(&h).is_some_and(|(frame,n)|frame>old.unwrap().0 && n>=3));
     shot(&mut h,"glass-reflection",2,Some(loc));
@@ -12935,11 +12963,25 @@ fn material_cards_gallery(){
             else if name=="clock" {egui::pos2(r.center().x,r.top()-19.)}
             else{r.center()};
         let read=|h:&H|h.ctx.data(|d|d.get_temp::<(u64,usize)>(egui::Id::new("press-reflection-qa")));
-        shot(&mut h,"hover",3,Some(at));
         assert!(read(&h).is_none());
+        if name=="home" && std::env::var_os("JINO_HOVER_FILM").is_some(){
+            let calendar=h.ctx.read_response(egui::Id::new(("card",true,("overview-tile",4usize)))).unwrap().rect;
+            for i in 0..70{
+                let t=((i as f32-12.)/33.).clamp(0.,1.);
+                let point=(6..52).contains(&i).then(||at.lerp(calendar.center(),t*t*(3.-2.*t)));
+                shot(&mut h,&format!("sweep-{i:03}"),1,point);
+                assert!(!h.ctx.input(|i|i.pointer.any_down()));
+                assert_eq!(crate::visual::emission::count(&h.ctx),0);
+            }
+        }
+        shot(&mut h,"hover",10,Some(at));
+        assert!(!h.ctx.input(|i|i.pointer.any_down()));
+        let hover=read(&h);
+        assert!(hover.is_some_and(|(_,n)|n>=2),"{name}: hover {hover:?} at {at:?}");
+        assert_eq!(crate::visual::emission::count(&h.ctx),0);
         shot(&mut h,"finger",7,Some(at));
         let sample=read(&h);
-        assert!(sample.is_some_and(|(_,n)|n>=2),"{name}: {sample:?} at {at:?} in {r:?}");
+        assert!(sample.is_some_and(|(frame,n)|frame>hover.unwrap().0 && n>=2),"{name}: {sample:?} at {at:?} in {r:?}");
         assert_eq!(crate::visual::emission::count(&h.ctx),0);
     }
 }
