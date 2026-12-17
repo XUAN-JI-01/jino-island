@@ -27,6 +27,10 @@ mod timings;
 use timings::Phase;
 pub use timings::WindowUpdateTimings;
 mod appearance;
+pub(crate) fn prepare_auxiliary_glass(hwnd:HWND) {
+    let _=appearance::enable_alpha_composition(hwnd);
+}
+pub(crate) fn allow_auxiliary_glass()->bool{ appearance::compositor_blur_allowed() }
 mod pointer;
 mod messages;
 pub(crate) use messages::redraw_root as wake_for_action;

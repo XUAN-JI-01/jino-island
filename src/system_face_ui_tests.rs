@@ -1144,7 +1144,8 @@ fn board_127_moves_resizes_and_persists_on_save(){
     let board=crate::model::Settings::load().dabai.atmosphere.board.unwrap();
     assert_eq!(board.len(),9);
     let t=board.iter().find(|t|t[0]==4).unwrap();
-    assert!(t[1]>210 && t[3]>107,"{t:?}");
+    // The clock starts on the left in the new default layout.
+    assert!(t[1].abs_diff(17 + 121) <= 8 && t[3].abs_diff(108 + 19) <= 8 && t[4]>37,"{t:?}");
     h.click_card_control("home-layout");settle(&mut h);
     h.click_card_control("home-picker");settle(&mut h);
     h.click_card_control(("pick-board",3usize));settle(&mut h);

@@ -15,6 +15,12 @@ use std::{
     time::{Duration, Instant},
 };
 mod motion;
+#[cfg(windows)]
+mod tray;
+#[cfg(all(windows, feature = "sdk-material"))]
+type Gpu<'a> = Option<&'a eframe::egui_wgpu::RenderState>;
+#[cfg(all(windows, not(feature = "sdk-material")))]
+type Gpu<'a> = Option<&'a ()>;
 mod view;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -153,12 +159,14 @@ enum Job {
     Sample(Vec<PathBuf>, bool),
     Microphone,
     Tray,
+    Invoke(String),
 }
 #[cfg(windows)]
 enum Reply {
     Windows(Vec<Window>, Links, Option<bool>),
     Mute(Option<bool>),
-    Tray(bool),
+    Tray(Vec<tray::Entry>),
+    Invoked(bool),
 }
 #[cfg(windows)]
 struct Live {
@@ -166,6 +174,8 @@ struct Live {
     rx: std::sync::mpsc::Receiver<Reply>,
     region: Option<[i32; 4]>,
     hwnd: isize,
+    panel: tray::Panel,
+    surface: tray::Surface,
     checked: Option<(Instant, [i32; 4], bool)>,
     dodge: motion::Dodge,
     spring: motion::Spring,
@@ -206,7 +216,8 @@ impl Live {
                             )
                         }
                         Job::Microphone => Reply::Mute(native::microphone(true)),
-                        Job::Tray => Reply::Tray(crate::wechat::show_system_overflow()),
+                        Job::Tray => Reply::Tray(tray::entries()),
+                        Job::Invoke(key) => Reply::Invoked(crate::wechat::invoke_dock_button(&key)),
                     };
                     if done.send(result).is_err() {
                         break;
@@ -222,6 +233,8 @@ impl Live {
             entered: Instant::now(),
             placement: None,
             hwnd: 0,
+            panel: Default::default(),
+            surface: Default::default(),
             region: None,
             checked: None,
             dodge: Default::default(),
@@ -235,7 +248,6 @@ impl Live {
 
 #[derive(Debug, PartialEq)]
 enum Action {
-    Home,
     Start,
     Search,
     Desktop,
@@ -256,6 +268,16 @@ impl App {
         ctx: &egui::Context,
         env: &Env,
         full: Option<crate::display_layout::Bounds>,
+    ) -> Option<Cmd> {
+        self.taskbar_viewport(ctx, env, full, None)
+    }
+    #[cfg(windows)]
+    pub fn taskbar_viewport(
+        &mut self,
+        ctx: &egui::Context,
+        env: &Env,
+        full: Option<crate::display_layout::Bounds>,
+        gpu: Gpu<'_>,
     ) -> Option<Cmd> {
         let pref = &self.settings.dabai.taskbar;
         let display = crate::display_layout::selected(&self.displays, &self.settings.display_id);
@@ -278,6 +300,13 @@ impl App {
         let dark = self.settings.settings_theme.dark(self.dabai.colors.dark);
         let festival = self.new_year();
         let classic = self.effective_skin() == crate::model::Skin::Classic;
+        let liquid = self.effective_skin() == crate::model::Skin::Liquid;
+        let look = Look {
+            dark,
+            festival,
+            classic,
+            liquid,
+        };
         let timer = self.module_on(FOCUS_PAGE) && self.pomo.running;
         let clock = if timer {
             let s = self.pomo.remaining.ceil().max(0.) as u32;
@@ -312,8 +341,15 @@ impl App {
                     }
                     Reply::Mute(Some(muted)) => state.status.mic = Some(muted),
                     Reply::Mute(None) => return Some(Cmd::Open("ms-settings:sound".into())),
-                    Reply::Tray(false) => return Some(Cmd::Open("ms-settings:taskbar".into())),
-                    Reply::Tray(true) => {}
+                    Reply::Tray(entries) => live.panel.loaded(entries),
+                    Reply::Invoked(false) => {
+                        self.say(crate::tr!(
+                            "托盘图标已变化或暂不可用，请重新打开",
+                            "Tray icon unavailable. Reopen the tray."
+                        ));
+                        return None;
+                    }
+                    Reply::Invoked(true) => {}
                 }
             }
             if let Some((windows, links)) = incoming {
@@ -447,7 +483,10 @@ impl App {
                 },
             )
         });
-        let engaged = state.drag.is_some() || state.confirm.is_some();
+        if !layout.system {
+            live.panel.close();
+        }
+        let engaged = state.drag.is_some() || state.confirm.is_some() || live.panel.open;
         let active = pointer.is_some_and(|(dx, dist)| {
             dx < layout.width / 2. + 6. && (-3.0..=layout.height + 16.).contains(&dist)
         });
@@ -479,6 +518,7 @@ impl App {
         if closed && hidden {
             // Omitting the child viewport removes its HWND and input surface.
             live.placement = None;
+            live.surface = Default::default();
             live.hwnd = 0;
             live.region = None;
             return None;
@@ -522,7 +562,7 @@ impl App {
             close = child.input(|i| i.viewport().close_requested());
             let live = state.live.as_mut().unwrap();
             if live.placement != Some(key) {
-                let Some(handle) = native::place(x, y, w, h, key.4, raised) else {
+                let Some(handle) = native::place(x, y, w, h, key.4, raised, None) else {
                     child.request_repaint_after(Duration::from_millis(150));
                     return;
                 };
@@ -539,17 +579,22 @@ impl App {
                         child.request_repaint();
                         return;
                     }
-                    let look = Look {
-                        dark,
-                        festival,
-                        classic,
-                    };
                     let handle = motion::bounds(b, t, bottom);
                     let bounds = motion::pixels(handle, b, w, h);
                     let live = state.live.as_mut().unwrap();
                     if live.region != Some(bounds) && native::clip(live.hwnd, bounds) {
                         live.region = Some(bounds);
                     }
+                    let look = live.surface.sync(
+                        ui,
+                        handle,
+                        gpu,
+                        live.hwnd,
+                        bounds,
+                        (bounds[3] - bounds[1]) as f32 * 0.5,
+                        look,
+                        key.4,
+                    );
                     let colors = view::paint_capsule(ui, handle, look);
                     if t < 0.999 {
                         if folded && ui.rect_contains_pointer(handle) {
@@ -562,14 +607,8 @@ impl App {
                         let alpha = k * k * (3. - 2. * k);
                         let center = handle.center();
                         if alpha < 1. {
-                            let eyes =
-                                center + vec2((handle.left() + view::END_INSET - center.x) * k, 0.);
-                            visual::eyes(
-                                ui.painter(),
-                                eyes,
-                                crate::paint::alpha(colors.1, 1. - alpha),
-                                1.45 + k * 0.55,
-                            );
+                            let width=22.*(1.-alpha);
+                            ui.painter().rect_filled(Rect::from_center_size(center,vec2(width,2.5)),1.25,crate::paint::alpha(colors.1,1.-alpha));
                         }
                         if alpha > 0. {
                             let s = (handle.width() / b.width()).min(handle.height() / b.height());
@@ -593,6 +632,34 @@ impl App {
             ctx.request_repaint();
             return None;
         }
+        let live = state.live.as_mut()?;
+        if action.is_some() && action != Some(Action::Tray) {
+            live.panel.close();
+        }
+        if live.panel.open {
+            let anchor = x + ((layout.width - layout.right + 51.) * scale).round() as i32;
+            if let Some(entry) = live
+                .panel
+                .show(ctx, anchor, y, h, bottom, scale, d.work, key.4, look, gpu)
+            {
+                match entry {
+                    tray::Entry::Button(name, _) => {
+                        if live.tx.try_send(Job::Invoke(name)).is_err() {
+                            self.say(crate::tr!("托盘正忙，请重试", "Tray busy. Try again."));
+                        }
+                    }
+                    tray::Entry::Window(win) => {
+                        if !native::activate(&win, false) {
+                            self.say(crate::tr!(
+                                "窗口已变化，请重试",
+                                "Window unavailable. Try again."
+                            ));
+                        }
+                    }
+                }
+                return None;
+            }
+        }
         let action = action?;
         if !matches!(action, Action::Pin(_)) {
             state.confirm = None;
@@ -614,11 +681,17 @@ impl App {
             }
             Action::Tray | Action::Microphone => {
                 let job = if action == Action::Tray {
+                    if live.panel.open {
+                        live.panel.close();
+                        return None;
+                    }
+                    live.panel.begin();
                     Job::Tray
                 } else {
                     Job::Microphone
                 };
-                if state.live.as_ref()?.tx.try_send(job).is_err() {
+                if live.tx.try_send(job).is_err() {
+                    live.panel.close();
                     self.say(crate::tr!(
                         "系统正忙，请稍后再试",
                         "System busy. Try again shortly."
@@ -632,15 +705,6 @@ impl App {
                 } else {
                     Cmd::Open("ms-settings:sound".into())
                 })
-            }
-            Action::Home => {
-                if self.settings.dabai.home_enabled {
-                    self.choose_tab(&crate::dabai::Tab::Home);
-                    self.open = true;
-                    self.forced_open_until = self.t + 4.;
-                } else {
-                    self.open_home_shortcut_settings();
-                }
             }
             Action::Time => self.show_page(if timer { FOCUS_PAGE } else { CALENDAR_PAGE }),
             Action::Settings => {
@@ -709,6 +773,7 @@ struct Look {
     dark: bool,
     festival: bool,
     classic: bool,
+    liquid: bool,
 }
 #[derive(Clone, Copy)]
 struct Layout {
@@ -736,7 +801,7 @@ impl Layout {
         let reserve = if count == 0 { 0. } else { pitch + 42. };
         let room = available - reserve;
         let launcher = pref.system && room >= 172.;
-        let left = if launcher { 116. } else { 54. };
+        let left = if launcher { 84. } else { 18. };
         let clock = pref.clock && room >= left + 56. + 80.;
         let side = if power { 154. } else { 122. };
         let mut right = 56. + if clock { 80. } else { 0. };

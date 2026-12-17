@@ -66,7 +66,7 @@ pub(super) fn notice_button(c: &Card, x: f32, y: f32, width: f32, label: &str, i
         width,
         20.,
         id,
-        Color32::from_gray(35),
+        theme::BTN,
         theme::BTN_HOVER,
     );
     surface.centered_text(
@@ -119,7 +119,9 @@ fn progress_ring(c: &Card, progress: Option<f32>, start: f32, arc: Color32) {
         if fraction>=1. {
             c.ring(x,y,RADIUS,STROKE,arc);
         } else {
-            c.arc(x,y,RADIUS,start,start+std::f32::consts::TAU*fraction,STROKE,arc);
+            let end=start+std::f32::consts::TAU*fraction;
+            c.arc(x,y,RADIUS,start,end,STROKE,arc);
+            for a in [start,end]{c.circle(x+RADIUS*a.cos(),y+RADIUS*a.sin(),STROKE/2.,arc);}
         }
     }
 }

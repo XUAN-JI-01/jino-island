@@ -562,32 +562,9 @@ impl State {
             state.refresh(ctx, displays);
         }
         if state.brightness.picker { return state.brightness.draw_picker(c, target); }
-        c.section_heading(33.,48.,"settings-2","系统控制",ACCENT);
-        let settings = c
-            .hit(310.0, 35.0, 74.0, 23.0, "open-windows-settings")
-            .on_hover_text("打开 Windows 设置");
-        settings.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Windows 设置"));
-        c.centered_text(
-            365.0,
-            47.0,
-            "Windows 设置",
-            10.5,
-            W::Regular,
-            theme::GRAY,
-            H::Right,
-        );
-        crate::desk_ui::icon(
-            c,
-            "arrow-up-right",
-            370.0,
-            40.0,
-            13.0,
-            if settings.hovered() {
-                theme::WHITE
-            } else {
-                theme::GRAY
-            },
-        );
+        let header=c.shifted(0.,crate::desk_ui::HEADER);
+        header.card_heading("系统控制");
+        let settings=header.card_action_response(310.,84.,"open-windows-settings","Windows 设置 ↗",true,false).on_hover_text("打开 Windows 设置");
         if settings.clicked() && c.live {
             open_settings(cmds, "ms-settings:");
         }

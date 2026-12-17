@@ -40,9 +40,9 @@ impl Tile {
                 radius: 23.,
                 stroke: 3.5,
                 symbol: 19.,
-                y: 78.,
-                number: (118., 13.),
-                name: (136., 9.5),
+                y: 95.,
+                number: (137., 13.),
+                name: (52., 10.),
             },
             _ => Self {
                 width: 82.,
@@ -50,9 +50,9 @@ impl Tile {
                 radius: 29.,
                 stroke: 4.,
                 symbol: 24.,
-                y: 80.,
-                number: (127., 15.),
-                name: (146., 10.),
+                y: 95.,
+                number: (145., 15.),
+                name: (49., 10.5),
             },
         }
     }
@@ -102,23 +102,24 @@ impl App {
         for (column, d) in self.wireless_devices[start..end].iter().enumerate() {
             let left = edge + column as f32 * (cell + tile.gap);
             let center = left + cell * 0.5;
-            let top = tile.y - tile.radius - 6.;
+            let top = tile.name.0-10.;
             let hit = c.hit(
                 left,
                 top,
                 cell,
-                tile.name.0 + 8. - top,
+                tile.number.0 + 12. - top,
                 ("wireless-device", &d.id),
             );
             let over = hit.hovered();
             let opened = hit.clicked();
             let meter = Meter::new(self, d, Some(column));
             if over {
-                hit.on_hover_text(details_tip(d, meter.linked, self.settings.dabai.wireless_name(&d.id, &d.name)));
+                hit.clone().on_hover_text(details_tip(d, meter.linked, self.settings.dabai.wireless_name(&d.id, &d.name)));
             }
             let card = c.faded(if d.connected { 1. } else { 0.68 });
+            let scale=1.+0.05*card.hover_t(&hit).0;
             meter.ring(
-                &card,
+                &card.scaled(center,tile.y,scale),
                 center,
                 tile.y,
                 tile.radius,

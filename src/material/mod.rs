@@ -207,6 +207,21 @@ impl Runtime {
             _ => return Ok(None),
         };
         let hwnd = window.material_window().ok_or("透明交换链不可用")?;
+        self.finish_surface(ctx,hwnd,&window.material_omissions(),layer,out.animating,time,screen_pointer)
+    }
+
+    // Each viewport has its own timing, plate and GPU tile. All share the
+    // island's refraction shader, capture safeguards and local luminance model.
+    pub(crate) fn finish_surface(
+        &mut self,
+        ctx:&egui::Context,
+        hwnd:windows::Win32::Foundation::HWND,
+        omissions:&[Option<windows::Win32::Foundation::HWND>;4],
+        layer:Layer,
+        animating:bool,
+        time:f64,
+        screen_pointer:Option<(i32,i32)>,
+    )->Result<Option<Duration>,String>{
         let visible =
             unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(hwnd) }.as_bool();
         if !visible {
@@ -220,7 +235,7 @@ impl Runtime {
             Some(pair) => pair,
             None => {
                 self.epoch.ready = false;
-                let next = self.epoch.cadence.interval(started, out.animating);
+                let next = self.epoch.cadence.interval(started, animating);
                 return Ok(Some(next));
             }
         };
@@ -235,7 +250,7 @@ impl Runtime {
             .map(|elapsed| elapsed.as_secs_f32())
             .unwrap_or(1. / 60.);
         let (speed, morph) = self.epoch.motion.sample_expansion(layer.expansion, dt);
-        let moving = out.animating || morph > 0.01 || contact.active;
+        let moving = animating || morph > 0.01 || contact.active;
         let capture_origin = (viewport.min.to_vec2() * ppp).round().to_pos2();
         let mut registrations = std::mem::take(&mut self.epoch.registrations);
         if self.options.glass_foreground && layer.expansion < 0.985 {
@@ -262,7 +277,7 @@ impl Runtime {
             self.epoch.cadence.last_sample = Some(started);
             self.epoch.screen = Some(geometry.screen);
             backdrop
-                .capture(hwnd, &window.material_omissions(), geometry)
+                .capture(hwnd, omissions, geometry)
                 .map_err(str::to_owned)?
         } else {
             backdrop.current(geometry)

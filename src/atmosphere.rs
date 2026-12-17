@@ -15,15 +15,15 @@ mod transfers;
 mod winter;
 // The leading edge has its own clock. Reading time must not slow down the reveal.
 fn message_fill(age: f64) -> f32 {
-    let t = (age / 1.6).clamp(0., 1.) as f32;
+    let t = (age / 1.05).clamp(0., 1.) as f32;
     t * (1. + 0.45 * (1. - t))
 }
 #[test]
 fn message_light_reaches_the_edge_before_reading_ends() {
     assert_eq!(message_fill(-1.), 0.);
-    assert!(message_fill(0.4) > 0.3 && message_fill(0.4) < 0.4);
+    assert!(message_fill(0.4) > 0.45 && message_fill(0.4) < 0.55);
     assert!(message_fill(0.8) > 0.6);
-    assert_eq!(message_fill(1.6), 1.);
+    assert_eq!(message_fill(1.05), 1.);
     assert_eq!(message_fill(message_duration(true)), 1.);
 }
 pub(crate) fn message_duration(lit:bool)->f64{if lit {7.75}else{2.75}}

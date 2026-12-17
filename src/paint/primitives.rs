@@ -30,7 +30,9 @@ impl Card<'_> {
     pub(crate) fn empty_state(&self, y:f32, key:&str, ink:Color32, title:&str, detail:&str) {
         use crate::{paint::H,theme::{self,W}};
         let mid=crate::app::PW*0.5;
-        crate::desk_ui::icon(self,key,mid-13.,y-42.,26.,ink);
+        let cy=y-29.;
+        self.circle(mid,cy,17.,crate::paint::alpha(ink,0.11));
+        crate::desk_ui::icon(self,key,mid-11.,cy-11.,22.,ink);
         self.centered_text(mid,y,&self.fit(title,13.5,W::Semibold,336.),13.5,W::Semibold,theme::WHITE,H::Center);
         if !detail.is_empty() {
             self.centered_text(mid,y+19.,&self.fit(detail,10.5,W::Regular,336.),10.5,W::Regular,theme::GRAY,H::Center);

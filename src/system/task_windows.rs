@@ -137,14 +137,21 @@ pub(crate) fn place(
     height: i32,
     exclude: bool,
     raised: bool,
+    popup_diameter: Option<i32>,
 ) -> Option<isize> {
     unsafe {
         let mut after = HWND::default();
-        while let Ok(hwnd) = FindWindowExW(HWND::default(), after, None, w!("Jino · Dock")) {
+        let name = if popup_diameter.is_some() {
+            w!("Jino · Tray")
+        } else {
+            w!("Jino · Dock")
+        };
+        while let Ok(hwnd) = FindWindowExW(HWND::default(), after, None, name) {
             after = hwnd;
             if GetWindowThreadProcessId(hwnd, None) != GetCurrentThreadId() {
                 continue;
             }
+            crate::native::prepare_auxiliary_glass(hwnd);
             let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
             let desired = (ex | WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) & !WS_EX_APPWINDOW.0;
             if desired != ex {
@@ -165,7 +172,11 @@ pub(crate) fn place(
             }
             // The viewport can be backed by an opaque swapchain. Mask it
             // before showing it so even its very first frame has curved ends.
-            if !clip(hwnd.0 as isize, [0, 0, width, height]) {
+            if !clip_round(
+                hwnd.0 as isize,
+                [0, 0, width, height],
+                popup_diameter.unwrap_or(i32::MAX),
+            ) {
                 return None;
             }
             return SetWindowPos(
@@ -185,9 +196,12 @@ pub(crate) fn place(
 }
 
 /// Window regions are in physical pixels. SetWindowRgn takes ownership on success.
-pub(crate) fn clip(handle: isize, [l, t, r, b]: [i32; 4]) -> bool {
+pub(crate) fn clip(handle: isize, bounds: [i32; 4]) -> bool {
+    clip_round(handle, bounds, i32::MAX)
+}
+fn clip_round(handle: isize, [l, t, r, b]: [i32; 4], max: i32) -> bool {
     use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn};
-    let diameter = (b - t).min(r - l);
+    let diameter = (b - t).min(r - l).min(max);
     if diameter <= 0 {
         return false;
     }

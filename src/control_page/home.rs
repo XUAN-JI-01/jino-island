@@ -30,19 +30,19 @@ impl State {
             let r = c
                 .hit(19., y - 11., 86., 22., ("overview-radio", i))
                 .on_hover_text(format!("{} · {}", title, state.text()));
-            c.circle(34., y, if r.hovered() { 10. } else { 9. }, ink);
-            glyph(&c.scaled(34., y, 0.78), i, 34., y, theme::WHITE);
-            c.centered_text(48., y, title, 10., W::Semibold, theme::WHITE, H::Left);
+            c.circle(29., y, if r.hovered() { 10. } else { 9. }, ink);
+            glyph(&c.scaled(29., y, 0.78), i, 29., y, theme::WHITE);
+            c.centered_text(42., y, title, 10., W::Semibold, theme::WHITE, H::Left);
             let label = if self.switching_radio == Some(i) || state==RadioState::Pending {
                 "…"
             } else {
                 state.text()
             };
             c.centered_text(
-                99.,
+                104.,
                 y,
-                &c.fit(label, 8., W::Regular, 24.),
-                8.,
+                &c.fit(label, 9., W::Regular, 33.),
+                9.,
                 W::Regular,
                 theme::GRAY,
                 H::Right,

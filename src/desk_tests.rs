@@ -235,7 +235,7 @@ fn capsule_desk_message_banner_privacy_read_and_close() {
     capture(&mut h,&mut raster,"peek.png");
     assert!(h.app.dabai.peek.is_some()&&!h.app.open);
     let labels:Vec<_>=h.shapes.iter().filter_map(|s|match &s.shape{egui::Shape::Text(t)=>Some(t.galley.text()),_=>None}).collect();
-    assert!(labels.contains(&"有新消息 · 请到微信查看") && labels.contains(&"查看") && labels.contains(&"已读") && labels.contains(&"关闭"));
+    assert!(labels.contains(&"微信") && labels.contains(&"收到一条新消息") && labels.contains(&"查看") && labels.contains(&"已读") && labels.contains(&"关闭"));
     assert!(!labels.iter().any(|x|x.contains("联系人")||x.contains("这段话")||x.contains("定位原会话")));
     assert_eq!((h.app.w.target,h.app.h.target),crate::desk_ui::MESSAGE_BANNER);
     h.click_text("关闭");h.frame(vec![]);
@@ -244,7 +244,7 @@ fn capsule_desk_message_banner_privacy_read_and_close() {
     h.app.desk.add("微信","项目协作组","明天下午的方案评审改在三号会议室，记得带电脑。",wechat(),false);
     capture(&mut h,&mut raster,"peek-content.png");
     assert!(!h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains("项目协作组") || t.galley.text().contains("明天下午"))));
-    let texts=["有新消息","查看","关闭"].map(|label|h.shapes.iter().find_map(|s|match &s.shape{
+    let texts=["收到一条新消息","查看","关闭"].map(|label|h.shapes.iter().find_map(|s|match &s.shape{
         egui::Shape::Text(t) if t.galley.text().starts_with(label)=>Some(t.visual_bounding_rect()),_=>None}).unwrap());
     assert!(texts[0].right()<texts[1].left() && texts[1].right()<texts[2].left());
     h.frame(vec![]);h.click(h.hit.center()-egui::vec2(15.0,0.0));h.frame(vec![]);

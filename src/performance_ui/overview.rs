@@ -44,12 +44,14 @@ impl App {
         let (left, right) = (x + 9.0, x + w - 9.0);
         let value = metric(r, slot).filter(|n| n.is_finite());
         let peak = minute.peak(slot);
-        header(c, left, left + 76., y + 8., view, None);
-        if value.is_some() {
-            c.centered_text(left, y + 26., &percent(value), 19., W::Bold, INK, H::Left);
-        } else {
-            c.centered_text(left,y+26.,crate::tr!("暂无读数","No data"),10.,W::Regular,MUTED,H::Left);
-        }
+        let mid=x+w*0.5;
+        let peak_note=peak.map(|n|format!("↑{n:.0}%"));
+        header(c,left,right,y+9.,view,peak_note.as_deref());
+        let center=y+43.;
+        let label=if value.is_some(){percent(value)}else{"—".into()};
+        let font=14.*(37./c.text_w(&label,14.,W::Bold).max(1.)).min(1.);
+        c.capacity_ring(mid,center,22.,3.6,value.unwrap_or_default()/100.,hue);
+        c.centered_text(mid,center,&label,font,W::Bold,INK,H::Center);
         let subtitle = match view {
             View::Cpu => {
                 let clocks = r.cpu_mhz.map(|n| format!("{:.2} GHz", n / 1000.0));
@@ -79,18 +81,10 @@ impl App {
             }
             _ => capacity(r.memory),
         };
-        let description = left + 74.;
-        let graph = right - 113.;
-        if subtitle != "—" {
-            c.centered_text(description,y+8.,&c.fit(&subtitle,10.,W::Regular,graph-description-10.),10.,W::Regular,MUTED,H::Left);
-        }
-        self.overview_breakdown(c, view, r, [description, y + 22., graph - description - 15.]);
-        let peak_text = peak.map(|n| crate::tr!("峰值 {n:.0}%", "Peak {n:.0}%";)).unwrap_or_default();
-        c.centered_text(graph, y + 8., crate::tr!("60 秒", "60 s"), 8., W::Regular, MUTED, H::Left);
-        c.centered_text(right, y + 8., &peak_text, 8., W::Regular, hue, H::Right);
-        c.seg((graph, y+34.), (right, y+34.), 0.7, alpha(hue, 0.26));
-        minute.draw(c, slot, [graph, y+16., right-graph, 18.], 100., hue, true);
-        c.seg((left, y+40.), (right, y+40.), 0.6, alpha(INK, 0.14));
+        let note=if value.is_none(){crate::tr!("暂未采样","No sample")}else{&subtitle};
+        c.centered_text(mid,y+76.,&c.fit(note,9.5,W::Regular,right-left),9.5,W::Regular,MUTED,H::Center);
+        minute.draw(c,slot,[left,y+86.,right-left,14.],100.,hue,true);
+        self.overview_breakdown(c,view,r,[left,y+109.,right-left]);
     }
 
     fn overview_breakdown(&self, c: &Card, view: View, r: &Reading, [left, y, width]: [f32; 3]) {

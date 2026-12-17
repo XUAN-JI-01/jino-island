@@ -150,6 +150,9 @@ impl<'a> Meter<'a> {
             c.ring_centered(x, y, middle, width, ink);
         } else if progress > 0.001 {
             c.arc(x, y, middle, start, start + angle, width, ink);
+            for a in [start,start+angle] {
+                c.circle(x+middle*a.cos(),y+middle*a.sin(),width*0.5,ink);
+            }
         }
         if self.live {
             if let Some(fx) = self.fx {

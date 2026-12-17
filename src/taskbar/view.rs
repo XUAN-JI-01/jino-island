@@ -4,7 +4,7 @@ use crate::extras::{
 };
 use egui::{Align2, CursorIcon, Sense};
 
-fn ink_text(ui: &Ui, at: egui::Pos2, s: &str, size: f32, color: Color32, w: W) {
+pub(super) fn ink_text(ui: &Ui, at: egui::Pos2, s: &str, size: f32, color: Color32, w: W) {
     let g = ui
         .painter()
         .layout_job(crate::paint::island_text(s, size, color, w));
@@ -42,6 +42,9 @@ fn end_button(center: egui::Pos2) -> Rect {
 
 // Use the same silhouette at rest, during folding and in the settings preview.
 pub(super) fn paint_capsule(ui: &Ui, b: Rect, look: Look) -> (Color32, Color32) {
+    paint_surface(ui, b, look, b.height().min(b.width()) * 0.5)
+}
+pub(super) fn paint_surface(ui: &Ui, b: Rect, look: Look, radius: f32) -> (Color32, Color32) {
     let p = ui.painter();
     let dark = look.dark || look.festival;
     let contrast = crate::settings_theme::windows_colors(ui.ctx()).contrast;
@@ -67,16 +70,31 @@ pub(super) fn paint_capsule(ui: &Ui, b: Rect, look: Look) -> (Color32, Color32) 
         || {
             if look.festival {
                 Color32::from_rgba_unmultiplied(87, 10, 22, 236)
+            } else if look.classic {
+                if dark { Color32::BLACK } else { Color32::from_rgb(246, 246, 248) }
             } else if dark {
-                Color32::from_rgba_unmultiplied(5, 8, 15, if look.classic { 222 } else { 124 })
+                let (r, g, b) = crate::glass::GROUND_DARK;
+                Color32::from_rgba_unmultiplied(r, g, b, if look.liquid { 87 } else { 145 })
             } else {
-                Color32::from_rgba_unmultiplied(244, 248, 255, if look.classic { 237 } else { 178 })
+                Color32::from_rgba_unmultiplied(248, 248, 250, if look.liquid { 109 } else { 179 })
             }
         },
         |c| c.surface,
     );
-    let radius = b.height().min(b.width()) * 0.5;
     p.rect_filled(b, radius, fill);
+    if look.classic && !look.festival && contrast.is_none() {
+        return (ink, accent);
+    }
+    if look.liquid && !look.festival && contrast.is_none() {
+        for (inset, a) in [(0.5, 0.44), (1.7, 0.21), (3., 0.08)] {
+            p.rect_stroke(
+                b.shrink(inset),
+                (radius - inset).max(1.),
+                (1.3, crate::paint::alpha(Color32::WHITE, a)),
+                egui::StrokeKind::Inside,
+            );
+        }
+    }
     if contrast.is_none() {
         let glint = if dark {
             Color32::WHITE
@@ -118,22 +136,6 @@ impl Runtime {
         let at = |x: f32| pos2(b.left() + x, y);
         let box_at = |x: f32, w: f32| Rect::from_center_size(at(x), vec2(w, b.height() - 8.));
         let mut action = None;
-        let home = ui.interact(
-            end_button(at(END_INSET)),
-            ui.id().with("dock-home"),
-            if live { Sense::click() } else { Sense::hover() },
-        );
-        let eye_hover = live && home.hovered();
-        p.rect_filled(
-            Rect::from_center_size(at(END_INSET), vec2(32., 26.)),
-            13.,
-            crate::paint::alpha(accent, if eye_hover { 0.26 } else { 0.12 }),
-        );
-        let eye = if eye_hover { ink } else { accent };
-        visual::eyes(p, at(END_INSET), eye, 2.);
-        if home.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-            action = Some(Action::Home);
-        }
         let mut control = |x: f32, width: f32, cmd: Action, label: &str| {
             let id = ui.id().with(("system", x.to_bits()));
             let r = Rect::from_center_size(at(x), vec2(width, 32.));
@@ -157,14 +159,14 @@ impl Runtime {
         };
         if l.launcher {
             control(
-                59.,
+                27.,
                 30.,
                 Action::Start,
                 crate::tr!("开始菜单", "Start menu"),
             );
-            control(91., 30., Action::Search, crate::tr!("搜索", "Search"));
+            control(59., 30., Action::Search, crate::tr!("搜索", "Search"));
+            divider(ui, b.left() + l.left - 6., y, ink);
         }
-        divider(ui, b.left() + l.left - 6., y, ink);
         if l.system {
             let right = b.width() - l.right;
             control(
@@ -177,7 +179,7 @@ impl Runtime {
                 right + 51.,
                 26.,
                 Action::Tray,
-                crate::tr!("系统托盘", "System tray"),
+                crate::tr!("小岛托盘", "Island tray"),
             );
             control(
                 right + 79.,
@@ -277,8 +279,8 @@ impl Runtime {
             let delta = pointer
                 .map(|pos| (hit.center().x - pos.x) / l.pitch)
                 .unwrap_or(9.);
-            let strength = if delta.abs() < 1.65 {
-                (1. + (delta * std::f32::consts::PI / 1.65).cos()) * 0.5
+            let strength = if delta.abs() < 1.95 {
+                (1. + (delta * std::f32::consts::PI / 1.95).cos()) * 0.5
             } else {
                 0.
             };
@@ -298,8 +300,13 @@ impl Runtime {
             );
             let pitch = l.pitch;
             let bounce = (self.reveal - 1.).max(0.) * 1.35;
-            let center = at(x) + vec2(slide * 4.4, -1.2 - t * 3.1 - bounce * 6.);
-            let size = ((pitch * 0.79).round() * (1. + t * 0.244 + bounce)).min(l.height - 15.);
+            let size = ((pitch * 0.74).round() * (1. + t * 0.44 + bounce)).min(l.height - 14.);
+            let lift = (1. + t * 5.8 + bounce * 6.).min((l.height - size) * 0.5 - 3.);
+            let displaced = (x + slide * 7.5).clamp(
+                start + size * 0.5,
+                start + l.slots as f32 * pitch - size * 0.5,
+            );
+            let center = at(displaced) - vec2(0., lift);
             let tile = Rect::from_center_size(center, Vec2::splat(size + 3.));
             let icon = Rect::from_center_size(center, Vec2::splat(size));
             if let Some(tex) = self
@@ -469,6 +476,7 @@ impl App {
             dark: ui.visuals().dark_mode,
             festival: self.new_year(),
             classic: self.effective_skin() == crate::model::Skin::Classic,
+            liquid: self.effective_skin() == crate::model::Skin::Liquid,
         };
         let pref = &mut self.settings.dabai.taskbar;
         let pins = &self.settings.dabai.home_apps;

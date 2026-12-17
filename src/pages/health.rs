@@ -32,9 +32,6 @@ fn value(c: &Card, big: &str, small: &str) {
 fn meter(c: &Card, amount: f32, color: Color32) {
     c.measure_bar(44.,83.,151.,5.,10,amount,color);
 }
-fn dial(c:&Card,amount:f32,track:Color32,ink:Color32) {
-    crate::paint::instrument_arc(c,(292.,78.),31.,4.5,132_f32.to_radians(),276_f32.to_radians(),amount,24,track,ink);
-}
 fn waiting_title(c: &Card, message: &str, color: Color32) {
     c.text(44., 59., message, 24., W::Bold, color, H::Left);
 }
@@ -62,8 +59,7 @@ impl App {
     pub(crate) fn health_tabs(&mut self, c: &Card, x: f32, animation: f32) {
         let selected = mix(theme::BLUE, theme::SIT_GREEN, animation);
         let name=crate::tr!("健康提醒","Health");
-        let origin=x+c.text_w(name,12.5,W::Semibold)+9.;
-        c.centered_text(x,18.,name,12.5,W::Semibold,theme::WHITE,H::Left);
+        let origin=if self.subpage.is_some(){c.card_heading(name);x+4.}else{crate::paint::island_frame::LEAD};
         c.fill(origin,9.,47.,20.,10.,Color32::from_white_alpha(17));
         c.fill(origin+1.5+22.*animation,10.5,22.,17.,8.5,paint::alpha(selected,0.23));
         for (idx, tip, amount, color) in [
@@ -104,6 +100,8 @@ impl App {
         }
     }
     pub(crate) fn page_water(&mut self, c: &Card, header: &Card, env: &Env) {
+        let body=c.shifted(0.,14.);
+        let c=&body;
         let position = self.sit_view_t.pos.clamp(0., 1.);
         let accent = mix(theme::BLUE, theme::SIT_GREEN, position);
         self.health_tabs(header, 20., position);
@@ -172,9 +170,9 @@ impl App {
             (126., 149., size::BODY)
         };
         paint::sliders(&face, icon, 110.5, theme::WHITE);
-        face.text(
+        face.centered_text(
             label,
-            114.,
+            110.5,
             crate::tr!("设置", "Settings"),
             font,
             W::Regular,
@@ -252,9 +250,9 @@ impl App {
             Color32::from_rgb(22, 92, 165),
         );
         paint::droplet(&face, 56., 110.5, 11., Color32::from_rgb(120, 200, 255));
-        face.text(
+        face.centered_text(
             65.,
-            114.,
+            110.5,
             crate::tr!("喝一口", "Drink"),
             size::BODY,
             W::Semibold,
@@ -311,26 +309,10 @@ impl App {
         let gauge = 1. - smoothstep(0., 0.6, t);
         if gauge > 0. {
             let face = c.faded(gauge).scaled(292., 78., 1. + 0.22 * t);
-            dial(&face, amount, theme::WATER_TRACK, theme::BLUE);
-            face.text(
-                292.,
-                86.,
-                &format!("{done:.0}"),
-                26.,
-                W::Bold,
-                theme::WHITE,
-                H::Center,
-            );
-            paint::droplet(&face, 287., 97., 7., theme::CYAN);
-            face.text(
-                292.5,
-                100.,
-                "%",
-                10.5,
-                W::Semibold,
-                Color32::from_gray(217),
-                H::Left,
-            );
+            face.capacity_ring(292.,78.,33.,5.,amount,theme::BLUE);
+            let label=format!("{done:.0}%");
+            let size=18.*(50./face.text_w(&label,18.,W::Bold).max(1.)).min(1.);
+            face.centered_text(292.,78.,&label,size,W::Bold,theme::WHITE,H::Center);
         }
         let bars = smoothstep(0.25, 1., t);
         if bars > 0. {
@@ -420,9 +402,9 @@ impl App {
             Color32::from_rgb(30, 104, 64),
         );
         paint::chair(&face, 55.5, 110.5, 0.36, Color32::from_rgb(150, 230, 180));
-        face.text(
+        face.centered_text(
             64.,
-            114.,
+            110.5,
             crate::tr!("起身了", "Stood up"),
             if crate::locale::is_english() {
                 9.

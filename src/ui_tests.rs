@@ -2298,16 +2298,22 @@ fn minimal_mode_stays_a_line_with_music_and_after_media_changes(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let mut h=H::new();
     h.app.settings.minimal=true;
+    h.app.settings.island_lyrics=false; // Exercise minimal mode without the separate lyric takeover.
     h.media=crate::smtc::NowPlaying{title:"Track".into(),artist:"Artist".into(),playing:true,duration:120.0,..Default::default()};
+    for _ in 0..12 {h.frame(vec![]);}
+    assert!(h.app.notice.is_some(),"should show a short now-playing alert when lyrics are off");
+    h.t+=10.;
     for _ in 0..90 {h.frame(vec![]);}
-    assert!(h.region.height()<20.0,"播放音乐时仍应遵守极简开关");
-    assert!(h.hit.height()<=crate::app::BAR_H_MIN+0.1,"鼠标命中范围也应收回细线");
+    assert!(h.app.notice.is_none() && h.app.effective_minimal() && (h.app.h.pos-crate::app::BAR_H_MIN).abs()<0.5,"播放提示结束后仍应遵守极简开关");
+    // Pill mode keeps the six-point activation gap at the screen edge.
+    let gap=if h.app.settings.island_shape==crate::model::IslandShape::Pill {crate::app::PILL_GAP}else{0.};
+    assert!((h.hit.height()-gap-crate::app::BAR_H_MIN).abs()<0.1,"鼠标命中范围也应收回细线");
     h.media.title="Another Track".into();h.media.playing=false;
     for _ in 0..90 {h.frame(vec![]);}
-    assert!(h.region.height()<20.0,"暂停或切歌不能覆盖极简开关");
+    assert!(h.app.effective_minimal() && (h.app.h.pos-crate::app::BAR_H_MIN).abs()<0.5,"暂停或切歌不能覆盖极简开关");
     h.media=Default::default();
     for _ in 0..90 {h.frame(vec![]);}
-    assert!(h.region.height()<20.0,"没有媒体时恢复用户选择的极简状态");
+    assert!(h.app.effective_minimal() && (h.app.h.pos-crate::app::BAR_H_MIN).abs()<0.5,"没有媒体时恢复用户选择的极简状态");
 }
 
 #[test]
@@ -5353,7 +5359,7 @@ fn todo_edit_choice_reaches_scrolled_items_and_cancels_without_changes(){
 #[test]
 fn todo_completed_reordering_does_not_complete_the_next_item_on_a_double_click(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());let mut h=H::new();h.app.todos.items=["任务甲","任务乙","任务丙"].into_iter().map(crate::model::TodoItem::new).collect();h.app.show_page(4);h.hover(H::local(300.0,60.0),1.0);
-    let point=H::local(212.0,46.0+crate::desk_ui::HEADER);h.click(point);h.frame(vec![]);h.click(point);h.frame(vec![]);
+    let point=h.ctx.read_response(egui::Id::new(("card",true,("todo",0usize,"任务甲")))).unwrap().interact_rect.center();h.click(point);h.frame(vec![]);h.click(point);h.frame(vec![]);
     assert!(h.app.todos.items[0].done_on.is_some());assert!(h.app.todos.items[1].done_on.is_none(),"首项下移后，快速连点不能误完成下一项");
     h.click_text("任务甲");h.frame(vec![]);assert!(h.app.todos.items.iter().all(|t|t.done_on.is_none()));assert_eq!(h.app.todos.display_order("2026-10-28"),vec![0,1,2]);
 }
@@ -8206,6 +8212,7 @@ fn settings_theme_follows_system_and_classic_island() {
     assert_eq!(h.app.settings.settings_theme,SettingsTheme::System);
     assert_eq!(SettingsTheme::parse("unknown"),SettingsTheme::System);
     let mut raster=crate::preview_raster::Raster::new(690,1240);
+    let mut native_dark=None;
     for (mode,system,dark) in [(SettingsTheme::System,false,false),(SettingsTheme::System,true,true),
         (SettingsTheme::System,false,false),(SettingsTheme::Dark,false,true),(SettingsTheme::Light,true,false)] {
         h.app.settings.settings_theme=mode;
@@ -8235,7 +8242,13 @@ fn settings_theme_follows_system_and_classic_island() {
                 let root=h.ctx.run(Default::default(),|ctx|h.app.settings_ui(ctx,false));
                 assert!(h.ctx.style().visuals.dark_mode,"设置页主题不能泄漏到岛体");
                 let commands=&root.viewport_output[&egui::ViewportId::from_hash_of("daozai-settings")].commands;
-                assert!(commands.iter().any(|c|matches!(c,egui::ViewportCommand::SetTheme(t) if *t==if dark{egui::SystemTheme::Dark}else{egui::SystemTheme::Light})),"原生边框必须与页面一致");
+                // The host updates the native frame only when its theme changes.
+                for c in commands {
+                    if let egui::ViewportCommand::SetTheme(theme)=c {
+                        native_dark=Some(*theme==egui::SystemTheme::Dark);
+                    }
+                }
+                assert_eq!(native_dark,Some(dark),"原生边框必须与页面一致");
                 let child=output.lock().unwrap().take().unwrap();
                 if tab==3 && frame<=1 {
                     if frame==0 && !child.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="每日目标")) {
@@ -8276,7 +8289,7 @@ fn settings_theme_follows_system_and_classic_island() {
                         for choice in choices {assert!((center(label)-center(choice)).abs()<1.0,"{label}与{choice}应垂直居中：{} / {}",center(label),center(choice));}
                     }
                 }
-                let background=if dark{egui::Color32::from_gray(0x20)}else{egui::Color32::from_gray(0xf3)};
+                let background=if dark{egui::Color32::from_rgb(16,18,22)}else{egui::Color32::from_rgb(243,245,250)};
                 assert!(child.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Rect(r) if r.fill==background && r.rect.width()>400.0)));
                 raster.update_textures(&root.textures_delta);raster.update_textures(&child.textures_delta);
                 if frame==last {

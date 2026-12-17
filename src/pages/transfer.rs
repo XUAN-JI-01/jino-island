@@ -1,4 +1,5 @@
-//! File shelf and local clipboard share only the top strip. The model is changed after the hovered row has been resolved.
+use crate::paint::island_frame::{LEAD,CAP,AUX,AXIS,WAVE};
+// File shelf and local clipboard share only the top strip. The model is changed after the hovered row has been resolved.
 use super::*;
 use std::path::Path;
 #[derive(Clone, Copy)]
@@ -9,44 +10,13 @@ enum ClipAction {
 }
 fn confirm_panel(
     c: &Card,
-    right: f32,
-    y: f32,
     id: &str,
     armed: bool,
-    glass: bool,
     tip: &str,
 ) -> bool {
     let idle = crate::tr!("清空", "Clear");
     let ask = crate::tr!("确认", "Confirm");
-    let width = [idle, ask]
-        .map(|s| c.text_w(s, size::SMALL, W::Regular))
-        .into_iter()
-        .fold(0., f32::max)
-        + 16.;
-    let x = right - width;
-    let (response, card) = if glass && !armed {
-        paint::glass_capsule(c, x, y, width, 17., id, 0.14, 0.42)
-    } else {
-        let colors = if armed {
-            (
-                Color32::from_rgb(120, 28, 36),
-                Color32::from_rgb(150, 34, 44),
-            )
-        } else {
-            (theme::BTN, theme::BTN_HOVER)
-        };
-        capsule(c, x, y, width, 17., id, colors.0, colors.1)
-    };
-    card.text(
-        x + width / 2.,
-        y + 12.,
-        if armed { ask } else { idle },
-        size::SMALL,
-        W::Regular,
-        theme::WHITE,
-        H::Center,
-    );
-    response.on_hover_text(tip).clicked()
+    c.card_action_response(LEAD,CAP,id,if armed {ask}else{idle},true,armed).on_hover_text(tip).clicked()
 }
 fn empty_frame(c: &Card) {
     c.dashed(
@@ -81,16 +51,7 @@ fn empty_text(c: &Card, title: &str, caption: &str) {
     );
 }
 fn clear_placeholder(c: &Card) {
-    // Disabled actions are plain captions and carry no false hit affordance.
-    c.centered_text(
-        39.5,
-        19.,
-        crate::tr!("清空", "Clear"),
-        10.,
-        W::Regular,
-        theme::GRAY,
-        H::Center,
-    );
+    c.card_action(LEAD,CAP,"clear-disabled",crate::tr!("清空","Clear"),false,false);
 }
 fn image(c: &Card, texture: &egui::TextureHandle, center: (f32, f32), span: f32) {
     let px = texture.size_vec2();
@@ -108,15 +69,11 @@ fn image(c: &Card, texture: &egui::TextureHandle, center: (f32, f32), span: f32)
 }
 impl App {
     pub(crate) fn page_clipboard(&mut self, c: &Card, commands: &mut Vec<Cmd>) {
-        c.centered_text(
-            209.5,
-            20.,
-            crate::tr!("剪贴板", "Clipboard"),
-            15.,
-            W::Semibold,
-            theme::WHITE,
-            H::Center,
-        );
+        c.card_heading(crate::tr!("剪贴板", "Clipboard"));
+        if self.media.is_music(){
+            paint::playback_bars(c,WAVE,AXIS,self.t,self.media.playing,crate::visual::SIGNAL);
+            if c.hit(WAVE-13.,AXIS-13.,26.,26.,"clipboard-music").on_hover_cursor(egui::CursorIcon::PointingHand).clicked(){self.show_page(crate::app::MUSIC_PAGE);}
+        }
         self.clipboard_panel(c, c, commands);
     }
     pub(crate) fn page_shelf(
@@ -127,22 +84,14 @@ impl App {
         commands: &mut Vec<Cmd>,
     ) {
         let drag = self.drag_a;
-        header.centered_text(
-            209.5,
-            20.,
-            crate::tr!("中转站", "Shelf"),
-            15.,
-            W::Semibold,
-            theme::WHITE,
-            H::Center,
-        );
-        let add = if self.media.is_music() { 279. } else { 339. };
+        header.card_heading(crate::tr!("中转站","Shelf"));
+        let add = AUX;
         let (pick, f) = capsule(
             header,
             add - 14.,
-            8.,
+            AXIS-10.,
             28.,
-            22.,
+            20.,
             "shelf-add",
             theme::BTN,
             theme::BTN_HOVER,
@@ -200,12 +149,9 @@ impl App {
                 crate::tr!("清空中转站", "Clear the shelf")
             };
             if confirm_panel(
-                &c.faded(1. - drag),
-                62.,
-                10.5,
+                &header.faded(1. - drag),
                 "shelf-clear",
                 armed,
-                self.glassy(),
                 tip,
             ) {
                 if armed {
@@ -502,7 +448,7 @@ impl App {
             } else {
                 crate::tr!("清空未固定的记录", "Clear unpinned items")
             };
-            if confirm_panel(header, 62., 10.5, "clip-clear", armed, self.glassy(), hint) {
+            if confirm_panel(header, "clip-clear", armed, hint) {
                 if armed {
                     clearing = true;
                 } else {
@@ -516,9 +462,9 @@ impl App {
         let shift = c.scroll_lead("clipboard", self.clip_first, 12.);
         let last = (self.clip_first + CLIP_ROWS).min(count);
         c.centered_text(
-            327.,
-            20.,
-            &format!("{}–{last} / {count}", self.clip_first + 1),
+            AUX,
+            AXIS,
+            &format!("{}–{last}/{count}", self.clip_first + 1),
             10.,
             W::Semibold,
             theme::GRAY,
@@ -628,16 +574,11 @@ fn clip_row(c: &Card, index: usize, y: f32, item: &crate::clipboard::Clip) -> Op
         ("T", Color32::from_rgb(118, 193, 255))
     };
     let tone = if item.pinned { theme::CYAN } else { accent };
-    c.fill(
-        40.,
-        y - 13.,
-        333.,
-        26.,
-        9.,
-        paint::alpha(tone, if item.pinned { 0.12 } else { 0.04 } + hover * 0.09),
-    );
-    c.fill(45., y - 9., 20., 18., 6., paint::alpha(tone, 0.17));
-    c.centered_text(55., y, glyph, 11., W::Bold, tone, H::Center);
+    if hover>0.002 || item.pinned {
+        c.fill(40.,y-13.,333.,26.,13.,paint::alpha(tone,if item.pinned{0.12}else{0.} + hover*0.11));
+    }
+    c.circle(55.,y,10.,paint::alpha(tone,0.16));
+    c.centered_text(55.,y,glyph,11.,W::Bold,tone,H::Center);
     // Only the beginning can fit inside a 210-point row. Keep a very long saved clip out of the text atlas.
     let snippet = item
         .text
@@ -646,18 +587,18 @@ fn clip_row(c: &Card, index: usize, y: f32, item: &crate::clipboard::Clip) -> Op
         .skip(1)
         .take(256)
         .collect::<String>();
-    c.text(
+    c.centered_text(
         73.,
-        y + 3.8,
+        y,
         &c.fit(&snippet, size::BODY, W::Regular, 201.),
         size::BODY,
         W::Regular,
         Color32::from_gray(235),
         H::Left,
     );
-    c.text(
+    c.centered_text(
         312.,
-        y + 3.5,
+        y,
         &item.at,
         size::TINY,
         W::Regular,

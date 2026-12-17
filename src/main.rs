@@ -647,7 +647,10 @@ impl eframe::App for Shell {
         }
         for command in out.cmds {self.run_command(ctx,command,env.screen_locked);}
         #[cfg(windows)]
-        if let Some(cmd) = self.app.taskbar_ui(ctx, &env, self.fullscreen) {
+        if let Some(cmd) = self.app.taskbar_viewport(ctx, &env, self.fullscreen,
+            #[cfg(feature="sdk-material")] _frame.wgpu_render_state().filter(|_| self.material.is_some()),
+            #[cfg(not(feature="sdk-material"))] None,
+        ) {
             self.run_command(ctx,cmd,env.screen_locked);
         }
         self.clock.recycle(&mut env);

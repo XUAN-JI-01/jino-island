@@ -5,7 +5,6 @@ use crate::{
     desk_ui::icon,
 };
 use chrono::{Datelike, NaiveDate};
-use std::f32::consts::{FRAC_PI_2, TAU};
 const AQUA: Color32 = Color32::from_rgb(76, 214, 206);
 const CORAL: Color32 = Color32::from_rgb(255, 116, 112);
 const GOLD: Color32 = Color32::from_rgb(255, 210, 88);
@@ -14,10 +13,7 @@ fn label(c: &Card, x: f32, y: f32, text: &str, size: f32, ink: Color32) {
     c.centered_text(x, y, text, size, W::Semibold, ink, H::Left);
 }
 fn gauge(c: &Card, x: f32, y: f32, r: f32, t: f32, ink: Color32) {
-    c.ring(x, y, r, 3., crate::paint::alpha(ink, 0.20));
-    if t > 0. {
-        c.arc(x, y, r, -FRAC_PI_2, t.min(1.) * TAU - FRAC_PI_2, 3., ink);
-    }
+    c.capacity_ring(x,y,r,3.,t,ink);
 }
 fn calendar(c: &Card, d: NaiveDate) {
     let first = d.with_day(1).unwrap();
@@ -244,54 +240,22 @@ impl App {
                 let cpu = m.latest.cpu.filter(|_| perf);
                 let no_data = if perf {crate::tr!("采样中","Loading")} else {crate::tr!("已关闭","Off")};
                 let blue = Color32::from_rgb(112, 180, 255);
-                c.fill(121., 87., 10., 10., 3., blue);
-                c.fill(123., 89., 6., 6., 1., Color32::from_rgb(32, 81, 142));
-                for j in 0..3 {
-                    c.seg(
-                        (123. + j as f32 * 3., 85.),
-                        (123. + j as f32 * 3., 87.),
-                        1.,
-                        blue,
-                    );
-                    c.seg(
-                        (123. + j as f32 * 3., 97.),
-                        (123. + j as f32 * 3., 99.),
-                        1.,
-                        blue,
-                    );
+                icon(c,"cpu",118.,81.,12.,blue);
+                label(c,134.,87.,"CPU",10.,theme::GRAY);
+                if let Some(mhz)=m.latest.cpu_mhz.filter(|v| *v>0. && perf){
+                    c.centered_text(212.,87.,&format!("{:.1} GHz",mhz/1000.),9.,W::Regular,theme::GRAY,H::Right);
                 }
-                label(c, 137., 92., "CPU", 10., theme::GRAY);
-                label(
-                    c,
-                    120.,
-                    111.,
-                    &cpu.map_or_else(|| no_data.into(), |v| format!("{v:.0}%")),
-                    if cpu.is_some() {17.} else {11.},
-                    theme::WHITE,
-                );
-                if let Some(mhz) = m.latest.cpu_mhz.filter(|v| *v > 0. && perf) {
-                    c.centered_text(
-                        210.,
-                        92.,
-                        &format!("{:.1} GHz", mhz / 1000.),
-                        9.,
-                        W::Regular,
-                        theme::GRAY,
-                        H::Right,
-                    );
-                }
-                for (k, (_, sample)) in m.history.iter().rev().take(10).enumerate() {
-                    if let Some(v) = sample.cpu.filter(|_| perf) {
-                        let h = 2. + (v / 100.).clamp(0., 1.) * 16.;
-                        c.fill(
-                            207. - k as f32 * 4.5,
-                            119. - h,
-                            3.,
-                            h,
-                            1.5,
-                            if v > 80. { CORAL } else { blue },
-                        );
-                    }
+                label(c,118.,110.,&cpu.map_or_else(||no_data.into(),|v|format!("{v:.0}%")),
+                    if cpu.is_some(){16.}else{11.},theme::WHITE);
+                let mut last=None;
+                for (k,(_,sample)) in m.history.iter().rev().take(15).enumerate(){
+                    let Some(v)=sample.cpu.filter(|_|perf) else {last=None;continue;};
+                    let x=211.-k as f32*3.2;
+                    let y=119.-(v/100.).clamp(0.,1.)*20.;
+                    let color=if v>80.{CORAL}else{blue};
+                    if let Some(prev)=last {c.seg(prev,(x,y),1.65,color);}
+                    else if k==0 {c.circle(x,y,2.2,color);}
+                    last=Some((x,y));
                 }
             }
             6 => {
@@ -472,6 +436,8 @@ impl App {
                 .hit(x, 173., width, 24., ("home-app", i))
                 .on_hover_text(&app.label)
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
+            let hover=c.hover_t(&r).0;
+            if hover>0. {c.fill(x+2.,173.,width-4.,24.,12.,crate::paint::alpha(AQUA,0.14*hover));}
             let title = c.fit(&app.label, 10., W::Regular, width - 26.);
             let cx = x + (width - c.text_w(&title, 10., W::Regular) - 21.) * 0.5 + 8.;
             if !self.system_file_icon(c, &app.target, cx, 185., 16.) {

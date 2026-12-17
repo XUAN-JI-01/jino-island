@@ -11,16 +11,7 @@ impl App {
         } else {
             crate::tr!("稍后刷新", "Try later")
         };
-        c.text(
-            326.,
-            23.,
-            text,
-            10.5,
-            W::Regular,
-            if ready { theme::GRAY } else { theme::DIM },
-            H::Center,
-        );
-        let click=c.hit(304.,8.,44.,21.,"weather-refresh")
+        let click=c.card_action_response(crate::paint::island_frame::AUX-23.,46.,"weather-refresh",text,ready,false)
             .on_hover_text(crate::tr!("重新获取天气；自动模式会重新定位。请求间隔至少 30 秒，失败后至少 2 分钟","Refresh weather and recheck your location in Auto mode. Wait 30 seconds between requests, or two minutes after an error."));
         if click.clicked() && ready {
             self.weather_refresh();

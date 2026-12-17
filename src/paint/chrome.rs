@@ -118,7 +118,7 @@ fn button<'u>(c: &Card<'u>, b: Bounds, id: impl Hash, fill: Fill) -> (Response, 
                 default
             }
         }
-        _ => 1. - 0.05 * press,
+        _ => 1. + 0.025 * hover - 0.085 * press,
     };
     let inner = c.scaled(b.x + b.w / 2., b.y + b.h / 2., scale);
     match fill {

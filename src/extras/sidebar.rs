@@ -35,25 +35,22 @@ fn sidebar_item(ui: &mut Ui, tab: usize, name: &str, selected: bool, height: f32
         _ => (Brush::SecondaryText.get(ctx),None),
     };
     let painter=ui.painter();
-    if let Some(fill)=background {painter.rect_filled(row,10.,fill);}
+    if let Some(fill)=background {painter.rect_filled(row,row.height()*0.5,fill);}
     let cy=row.center().y;
     let icon=Rect::from_center_size(egui::pos2(row.left()+21.,cy),egui::Vec2::splat(17.));
     let text=row.shrink2(egui::vec2(5.,0.));
     let glyph=settings_navigation::glyph_for_tab(tab);
     if let Some(font)=settings_navigation::symbol_font(ui,glyph,16.) {
-        painter.text(icon.center(),egui::Align2::CENTER_CENTER,glyph,font,ink);
+        let g=painter.layout_no_wrap(glyph.to_string(),font,ink);
+        painter.galley(icon.center()-g.mesh_bounds.center().to_vec2(),g,ink);
     } else if tab==super::SETTINGS_TAB_DOCK {
         crate::visual::glyph(ui,"panels-top-left",icon,ink);
     } else {
         egui::Image::new(settings_fluent_icon(tab)).paint_at(ui,icon);
     }
-    painter.with_clip_rect(text).text(
-        egui::pos2(row.left() + 40., cy+0.5),
-        egui::Align2::LEFT_CENTER,
-        name,
-        crate::theme::font(14.,if selected {crate::theme::W::Semibold} else {crate::theme::W::Regular}),
-        ink,
-    );
+    let weight=if selected {crate::theme::W::Semibold} else {crate::theme::W::Regular};
+    let g=painter.layout_no_wrap(name.to_owned(),crate::theme::font(14.,weight),ink);
+    painter.with_clip_rect(text).galley(egui::pos2(row.left()+40.,cy-g.mesh_bounds.center().y),g,ink);
     settings_navigation::focus_ring(ui, &hit);
     hit
 }

@@ -1825,7 +1825,7 @@ impl App {
         if strip_settled {
             // The slim handle needs a visible edge even over a matching desktop color.
             let light = env.backdrop.map_or(self.liquid_light, |rgb| glass::rel_luminance(rgb) > 0.20);
-            let rim = if light { Color32::from_gray(41) } else { Color32::from_rgb(141,175,206) };
+            let rim = if light { Color32::from_gray(41) } else { Color32::from_rgb(168,192,215) };
             let cap = panel.width().min(panel.height()) / 2.;
             if env.fullscreen_hidden {
                 painter.rect_filled(panel, cap, if light { Color32::from_gray(223) } else { Color32::from_gray(65) });
@@ -2414,36 +2414,25 @@ impl App {
 
 
     fn page_title(&self, page: usize, c: &Card) {
-        let (a, b, col) = match page {
-            0 | CALENDAR_PAGE => return,
-            PAYROLL_PAGE => (crate::tr!("实时","Live "),crate::tr!("工资","Pay"), crate::payroll::ACCENT),
-            FOCUS_PAGE => return,
-            // 健康页的标题由页面自己画（「健康提醒」+ 喝水/久坐分段切换）。
-            2 => return,
-            // The transfer card owns its centered heading.
-            3 => return,
-            4 => (crate::tr!("待办", "Tasks"), crate::tr!("清单", ""), theme::GREEN),
-            5 => (crate::tr!("邮箱", "Mail"), "", theme::CYAN),
-            6 => (crate::tr!("AI", "AI "), crate::tr!("额度", "Usage"), self.quota_page_tint()),
-            8 if self.weather.snapshot.is_some() => return,
-            PERFORMANCE_PAGE => (crate::tr!("系统", "Performance"), crate::tr!("性能", ""), crate::performance_ui::CPU_COLOR),
-            8 => (crate::tr!("当地", "Local "), crate::tr!("天气", "Weather"), theme::CYAN),
-            // 详情页的标题带返回箭头，由页面自己画。
-            BLUETOOTH_PAGE if self.wireless_focus.is_some() && self.wireless_devices.len()>1 => return,
-            BLUETOOTH_PAGE => (crate::tr!("无线", "Wireless "), crate::tr!("设备", "Devices"), theme::CYAN),
-            _ => (crate::tr!("Jino的小岛", "Jino的小岛 "), crate::tr!("设置", "Settings"), theme::WHITE),
+        let label = match page {
+            MUSIC_PAGE => crate::tr!("音乐播放","Now playing"),
+            WATER_PAGE => crate::tr!("健康提醒","Health"),
+            TODO_PAGE => crate::tr!("待办清单","Tasks"),
+            MAIL_PAGE => crate::tr!("邮箱","Mail"),
+            QUOTA_PAGE => crate::tr!("AI 额度","AI usage"),
+            CALENDAR_PAGE => crate::tr!("日历与日程","Calendar"),
+            WEATHER_PAGE => crate::tr!("天气","Weather"),
+            PERFORMANCE_PAGE => crate::tr!("系统性能","Performance"),
+            BLUETOOTH_PAGE => crate::tr!("无线设备","Devices"),
+            PAYROLL_PAGE => crate::tr!("实时工资","Live pay"),
+            _ => return,
         };
-        let key = self.tab_icon(&crate::dabai::Tab::Page(page));
-        c.section_heading(20.,18.,key,&format!("{a}{b}"),col);
+        c.card_heading(label);
     }
-
-
-
-
 
     fn render_page(&mut self, page: usize, c: &Card, header: &Card, env: &Env, cmds: &mut Vec<Cmd>) {
         // 页面内容横向滑动，右侧操作只随切页淡入淡出，避免滑过图钉。
-        let actions=header.shifted(-self.header_music_shift(),0.0);
+        let actions=header;
         match page {
             0 => self.page_music(c, env, cmds),
             1 => self.page_focus(c, header, env),
@@ -2452,9 +2441,9 @@ impl App {
             4 => {self.page_todo(c, env, cmds);
             }
             5 => self.page_mail(c, env, cmds),
-            6 => self.page_quota(c,&actions),
+            6 => self.page_quota(c,actions),
             PERFORMANCE_PAGE => self.page_performance(c),
-            8 => self.page_weather(c,&actions,env,cmds),
+            8 => self.page_weather(c,actions,env,cmds),
             BLUETOOTH_PAGE => self.page_wireless(c,env),
             CALENDAR_PAGE => self.page_calendar(c,header,env),
             PAYROLL_PAGE => self.payroll_page(c),

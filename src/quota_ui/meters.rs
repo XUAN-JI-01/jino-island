@@ -186,15 +186,14 @@ pub(super) fn ring(
 
 /// Each interval has its own calibrated semicircle. The needle rotates from 0 to 100.
 pub(super) fn period_gauge(c: &Card, window: &quota::Window, hue: Color32, index: usize, count: usize) {
-    let single = count == 1;
-    let y = if single {89.} else {77. + index as f32 * 33.};
-    let tone = if index == 0 {hue} else {crate::paint::mix(hue, theme::WHITE, 0.12)};
-    let value = window.value_text();
-    let size = if single {27.} else {15.};
-    let limit = if single {98.} else {79.};
-    let font = size * (limit / c.text_w(&value,size,W::Bold).max(1.)).min(1.);
-    let label = c.fit(&window.display_label(),11.,W::Regular,153.-c.text_w(&value,font,W::Bold));
-    c.centered_text(44.,y,&value,font,W::Bold,tone,H::Left);
-    c.centered_text(202.,y,&label,11.,W::Regular,theme::GRAY,H::Right);
-    c.measure_bar(44.,y+if single{19.}else{11.},158.,if single{10.}else{5.},20,window.remaining/100.,tone);
+    let single=count==1;
+    let x=if single {125.} else {83.+index as f32*82.};
+    let y=93.;
+    let r=if single {31.}else{27.};
+    c.capacity_ring(x,y,r,5.,window.remaining/100.,hue);
+    let value=window.value_text();
+    let size=if single{17.}else{14.5};
+    let font=size*((2.*r-11.)/c.text_w(&value,size,W::Bold).max(1.)).min(1.);
+    c.centered_text(x,y,&value,font,W::Bold,theme::WHITE,H::Center);
+    c.centered_text(x,133.,&c.fit(&window.display_label(),10.,W::Semibold,80.),10.,W::Semibold,theme::GRAY,H::Center);
 }

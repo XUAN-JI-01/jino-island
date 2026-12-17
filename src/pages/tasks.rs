@@ -123,19 +123,19 @@ fn task_row(
     } else {
         98. - c.text_w(&tag, size::TINY, W::Regular)
     };
-    let width = row.text(
-        223.,
-        y + 3.8,
-        &c.fit(&item.text, size::BODY, W::Regular, available),
+    let name=c.fit(&item.text,size::BODY,W::Regular,available);
+    let width=row.text_w(&name,size::BODY,W::Regular);
+    row.centered_text(
+        223.,y,&name,
         size::BODY,
         W::Regular,
         mix(Color32::from_gray(235), Color32::from_gray(110), check),
         H::Left,
     );
     if !tag.is_empty() {
-        row.text(
+        row.centered_text(
             228. + width,
-            y + 3.2,
+            y,
             &tag,
             size::TINY,
             W::Regular,
@@ -252,6 +252,8 @@ impl App {
     }
 
     pub(crate) fn page_todo(&mut self, c: &Card, env: &Env, _commands: &mut Vec<Cmd>) {
+        let body=c.shifted(0.,if self.editing.is_some()||self.adding{0.}else{14.});
+        let c=&body;
         let order = self.todos.display_order(&env.today);
         let count = order.len();
         let (done, total) = self.todos.progress(&env.today);
@@ -265,47 +267,24 @@ impl App {
             if add.clicked() { self.apply_task_action(Edit::Add,&env.today); }
             return;
         }
-        if total > 0 {
-            c.measure_bar(42.,82.,144.,5.,total,done as f32/total as f32,theme::SOFT_GREEN);
-        }
-        let counter = c.scaled(60., 50., 1. + 0.25 * self.todo_pop.pos.abs().min(0.4));
-        let width = counter.text(
-            42.,
-            61.,
-            &done.to_string(),
-            size::HERO,
-            W::Bold,
-            if done > 0 && done == total {
-                theme::GREEN
-            } else {
-                theme::WHITE
-            },
-            H::Left,
-        );
-        counter.text(
-            42. + width,
-            61.,
-            &format!("/{total}"),
-            17.,
-            W::Regular,
-            theme::GRAY,
-            H::Left,
-        );
+        let ink=if total>0 && done==total{theme::GREEN}else{theme::SOFT_GREEN};
+        let t=done as f32 / total.max(1) as f32;
+        let counter=c.scaled(70.,65.,1.+0.16*self.todo_pop.pos.abs().min(0.4));
+        counter.capacity_ring(70.,65.,25.,4.,t,ink);
+        let progress=format!("{done}/{total}");
+        let font=15.*(38./counter.text_w(&progress,15.,W::Bold).max(1.)).min(1.);
+        counter.centered_text(70.,65.,&progress,font,W::Bold,theme::WHITE,H::Center);
         let upcoming = order.iter().map(|&i| &self.todos.items[i])
             .find(|item| item.scheduled_on(&env.today) && !item.done_for(&env.today));
-        let caption = upcoming.map_or_else(|| {
-            if total == 0 { crate::tr!("今天没有待办", "Nothing due today").to_owned() }
-            else { crate::tr!("今日清单已完成", "All done today").to_owned() }
-        }, |item| crate::tr!("下一项 · {}", "Next · {}";item.text));
-        c.text(
-            42.,
-            77.,
-            &c.fit(&caption, size::SMALL, W::Regular, 135.),
-            size::SMALL,
-            W::Regular,
-            theme::GRAY,
-            H::Left,
-        );
+        let (label,caption)=if let Some(item)=upcoming {
+            (crate::tr!("下一项","Next"),item.text.as_str())
+        }else if total==0 {
+            (crate::tr!("今天","Today"),crate::tr!("暂无安排","Nothing due"))
+        }else{
+            (crate::tr!("今天","Today"),crate::tr!("已全部完成","All done"))
+        };
+        c.centered_text(107.,55.,label,10.,W::Semibold,ink,H::Left);
+        c.centered_text(107.,73.,&c.fit(caption,11.,W::Semibold,81.),11.,W::Semibold,theme::WHITE,H::Left);
         let glass = self.glassy();
         let can_edit = count > 0 && !draft;
         let (add, add_card) = strip(c, 41., 74., "t-add", glass, true);

@@ -1,22 +1,19 @@
 use super::*;
 
 /// Final positions on the expanded header. Layout and hit testing use the same reserved lane.
-struct ClockLane { left:f32, right:f32, start:f32, date:f32, clock:f32, size:f32, clock_width:f32 }
+struct ClockLane { start:f32, date:f32, clock:f32, size:f32 }
 impl ClockLane {
-    fn measure(card:&Card,center:f32,shift:f32,clock:&str,date:&str,has_power:bool)->Self {
-        let (left,right)=(155_f32,300.-shift);
+    fn measure(card:&Card,clock:&str,date:&str,has_power:bool)->Self {
+        let (left,right)=(crate::paint::island_frame::LEAD,133.);
         let space=if has_power{24.}else{0.};
         let prefix=card.text_w(date,size::DATE,W::Regular)+8.;
         let clock_width=paint::clock_width(card,clock,size::CLOCK);
         let width=space+prefix+clock_width;
         let target=((right-left)/width).min(1.);
-        let occupied=width*target;
-        let x=(center-occupied/2.+if has_power{6.}else{0.}).min(right-occupied).max(left);
-        let ctx=card.ui.ctx();
-        let size=ctx.animate_value_with_time(egui::Id::new("header-clock-fit"),target,0.18);
-        let start=ctx.animate_value_with_time(egui::Id::new("header-clock-x"),x,0.18);
+        let size=target;
+        let start=left;
         let date=start+space*size;
-        Self{start,date,clock:date+prefix*size,size,clock_width,left,right}
+        Self{start,date,clock:date+prefix*size,size}
     }
 }
 
@@ -29,7 +26,7 @@ impl App {
         let m=anim::ease_in_out(smoothstep(0.,0.85,p));
         let clock=self.settings.clock_text(&env.clock);
         let power=self.settings.show_battery&&env.battery.is_some();
-        let lane=ClockLane::measure(&card,center,self.header_music_shift(),&clock,&env.date,power);
+        let lane=ClockLane::measure(&card,&clock,&env.date,power);
         if p<0.02 && self.effective_minimal()&&self.notification_bell().is_none(){return;}
         let compact=1.-smoothstep(0.,0.22,p);
         let clearance=if day.is_some(){layout.date_group_clearance()}else{layout.clearance(bar::CLOCK)};
@@ -38,8 +35,9 @@ impl App {
             center+offset-width*0.5
         });
         let x=lerp(origin,lane.clock,m);
-        let focus_title=matches!(self.page,FOCUS_PAGE|SHELF_PAGE) && self.subpage.is_none() && self.desk.view==crate::capsule_desk::View::Original;
-        let title_t=card.ui.ctx().animate_bool_with_time(egui::Id::new("focus-heading"),focus_title,0.10);
+        let focus_title = self.subpage.is_some() || matches!(self.page,FOCUS_PAGE|SHELF_PAGE|WATER_PAGE|CALENDAR_PAGE|WEATHER_PAGE)
+            || self.page==BLUETOOTH_PAGE && self.wireless_focus.is_some() && self.wireless_devices.len()>1;
+        let title_t=f32::from(focus_title);
         let clock_card=card.faded(1.-m*title_t);
         if power{
             let old=center+layout.x[bar::BATTERY].unwrap_or_default();
@@ -57,7 +55,7 @@ impl App {
             clock_card.faded(reveal).text(lane.date+10.*(1.-reveal),22.5,&env.date,size::DATE*lane.size,W::Regular,Color32::from_rgb(210,210,214),H::Left);
         }
         if self.open && p>0.98 && reveal>0.95 && !self.is_editing() && !self.drag_hot {
-            if let Some(screen)=env.screen {self.draw_position_handle(&card,center,&lane,screen);}
+            if let Some(screen)=env.screen {self.draw_position_handle(&card,center,screen);}
         }
         self.header_wave(&card,&layout,center,m,p,reveal,lyric);
         if let Some(date)=day.filter(|_|compact*clearance>0.004) {
@@ -110,8 +108,9 @@ impl App {
     fn header_wave(&mut self,c:&Card,row:&Layout,center:f32,m:f32,p:f32,reveal:f32,lyrics:f32) {
         if !self.media.is_music() || p<=0.1&&row.x[bar::MUSIC].is_none(){return;}
         let from=center+row.x[bar::MUSIC].unwrap_or_default()+row.widths[bar::MUSIC]/2.-7.;
-        let x=lerp(from,367.-self.header_music_shift(),m);
-        let y=lerp(15.,18.,m);
+        let target=crate::paint::island_frame::WAVE;
+        let x=lerp(from,target,m);
+        let y=lerp(15.,crate::paint::island_frame::AXIS,m);
         if lyrics<0.997 {paint::playback_bars(&c.faded(1.-lyrics),x,y,self.t,self.media.playing,if self.new_year(){theme::WHITE}else{crate::visual::SIGNAL});}
         if self.open&&reveal>0.6 || !self.open && p<0.05 && lyrics<0.003 {
             let action=c.hit(x-13.,y-14.,26.,28.,if self.open {"header-music"} else {"resident-music-open"})
@@ -120,9 +119,9 @@ impl App {
         }
     }
 
-    fn draw_position_handle(&mut self,c:&Card,center:f32,lane:&ClockLane,screen:Rect) {
-        let a=(lane.date-12.).max(lane.left).max(140.);
-        let b=(lane.clock+lane.clock_width*lane.size+12.).min(lane.right).min(303.);
+    fn draw_position_handle(&mut self,c:&Card,center:f32,screen:Rect) {
+        let a=center-50.;
+        let b=center+50.;
         if b<=a{return;}
         let response=c.hit_drag(a,4.,b-a,26.,"island-position").on_hover_text(crate::tr!("按住拖动位置","Drag to move"));
         let (_,press)=c.hover_t(&response);
@@ -130,11 +129,11 @@ impl App {
         let age=if response.hovered(){(now-*self.grip_hover_since.get_or_insert(now)) as f32}else{self.grip_hover_since.take();0.};
         if response.hovered()&&age<1.2 || response.is_pointer_button_down_on(){c.ui.ctx().request_repaint();}
         let ease=|key:&str,start:f32,end:f32|c.ui.ctx().animate_value_with_time(response.id.with(key),smoothstep(start,end,age),0.12).max(press);
-        let mark=ease("grip",0.30,0.65).max(0.40);
+        let mark=ease("grip",0.30,0.65);
         let fill=ease("grip-fill",0.50,1.);
         if fill>0.003 {c.fill(a-6.,5.,b-a+12.,26.,13.,Color32::from_white_alpha((fill*7.+press*12.) as u8));}
         let width=lerp(14.,22.,press)*lerp(0.5,1.,mark);
-        c.fill(center-width/2.,7.5,width,2.6,2.6,Color32::from_white_alpha(((mark+press)*60.) as u8));
+        if mark+press>0.01{c.fill(center-width/2.,2.,width,2.,1.,Color32::from_white_alpha(((mark+press)*60.) as u8));}
         let held=response.is_pointer_button_down_on()&&c.ui.input(|i|i.pointer.primary_down()&&i.pointer.press_start_time().is_some_and(|t|i.time-t>=LIFT_HOLD));
         if held||response.drag_started_by(egui::PointerButton::Primary) {
             if let Some(first)=c.ui.input(|i|i.pointer.press_origin()){self.start_position_drag(first,screen);}

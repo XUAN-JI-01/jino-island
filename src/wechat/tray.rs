@@ -224,25 +224,58 @@ pub(super) unsafe fn tray_overflow_button(
     }
     candidate
 }
-// Reuse the shell button lookup without entering any client-specific code.
-pub(crate) fn show_system_overflow() -> bool {
+// Re-resolve on activation. Neither HWNDs nor automation interfaces cross threads.
+// Only actual notification buttons qualify. In particular never invoke the shell chevron.
+fn with_dock_buttons<R: Default>(f:impl FnOnce(Vec<(String,IUIAutomationElement)>)->R) -> R {
     unsafe {
-        let initialized = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-        let clicked = (|| {
+        if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() {return R::default()}
+        let result=(|| {
             let bar = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).ok()?;
             let pid = window_pid(bar);
             if pid == 0 || window_pid(GetShellWindow()) != pid { return None; }
             let ui: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).ok()?;
             if let Ok(bounds) = ui.cast::<IUIAutomation2>() {
-                let _ = bounds.SetConnectionTimeout(1200);
-                let _ = bounds.SetTransactionTimeout(1200);
+                let _ = bounds.SetConnectionTimeout(650);
+                let _ = bounds.SetTransactionTimeout(650);
             }
-            let button = tray_overflow_button(&ui, bar)?;
-            Some(click(&button))
+            let mut entries=Vec::new();
+            let legacy=FindWindowExW(bar,None,w!("TrayNotifyWnd"),PCWSTR::null()).ok();
+            for (root,legacy_area) in [
+                (FindWindowW(w!("TopLevelWindowForOverflowXamlIsland"),PCWSTR::null()).ok(),false),
+                (FindWindowW(w!("NotifyIconOverflowWindow"),PCWSTR::null()).ok(),true),
+                (legacy,true),(Some(bar),false)] {
+                let Some(root)=root.filter(|h|window_pid(*h)==pid) else {continue};
+                let Some(items)=elements(&ui,root) else {continue};
+                for i in 0..items.Length().unwrap_or(0).min(512) {
+                    let Ok(item)=items.GetElement(i) else {continue};
+                    let standard=item.CurrentClassName().is_ok_and(|c| c.to_string()=="SystemTray.NormalButton");
+                    if !standard && !(legacy_area && item.CurrentControlType()==Ok(UIA_ButtonControlTypeId)
+                        && ui.ControlViewWalker().and_then(|w|w.GetParentElement(&item)).and_then(|p|p.CurrentClassName()).is_ok_and(|c|c.to_string()=="ToolbarWindow32")) {continue}
+                    let Ok(text)=item.CurrentName() else {continue};
+                    let name=text.to_string();
+                    if name.trim().is_empty() || overflow_label(&name) || !item.CurrentIsEnabled().is_ok_and(|v|v.as_bool()){continue}
+                    if entries.iter().any(|(_,el)|ui.CompareElements(&item,el).is_ok_and(|v|v.as_bool())){continue}
+                    if item.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId).is_ok() {
+                        entries.push((name,item));
+                    }
+                }
+            }
+            Some(f(entries))
         })();
-        if initialized { CoUninitialize(); }
-        clicked.unwrap_or(false)
+        CoUninitialize();
+        result.unwrap_or_default()
     }
+}
+pub(crate) fn dock_buttons()->Vec<String>{
+    with_dock_buttons(|items| items.into_iter().map(|(n,_)|n).collect())
+}
+pub(crate) fn invoke_dock_button(name:&str)->bool{
+    with_dock_buttons(|items| unsafe {
+        let mut found=items.iter().filter(|(n,_)| n==name);
+        let Some((_,button))=found.next() else {return false};
+        found.next().is_none() && button.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+            .and_then(|p|p.Invoke()).is_ok()
+    })
 }
 unsafe fn overflow(explorer: u32) -> Option<HWND> {
     [

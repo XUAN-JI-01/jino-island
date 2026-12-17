@@ -31,7 +31,7 @@ fn icon_button(c:&Card,key:&str,label:&str,id:impl std::hash::Hash,x:f32,active:
     // Selection follows a single baseline; the glyph does not jump on activation.
     if highlight>0.001 {
         let tint=if active{accent}else{theme::WHITE};
-        icon_card.fill(x+0.5,4.5,22.,22.,11.,crate::paint::alpha(tint,highlight*if active{0.18}else{0.09}));
+        icon_card.fill(x+0.5,4.5,22.,22.,11.,crate::paint::alpha(tint,highlight*if active{0.10}else{0.07}));
     }
     let muted=Color32::from_rgb(188,199,214);
     icon(&icon_card,key,x+4.,8.,15.,if active{accent}else{crate::paint::mix(muted,theme::WHITE,highlight)});
@@ -93,7 +93,8 @@ fn connect_button(ui:&mut egui::Ui,label:&str)->egui::Response {
 fn desk_action(ui:&mut egui::Ui,label:&str,ink:Color32,alpha:u8,height:f32)->egui::Response{
     let g=ui.painter().layout_no_wrap(label.into(),theme::font(11.,theme::W::Semibold),ink);
     let (rect,r)=ui.allocate_exact_size(egui::vec2(g.size().x+16.,height),egui::Sense::click());
-    ui.painter().rect_filled(rect,height*0.5,Color32::from_white_alpha(if r.hovered(){alpha+20}else{alpha}));
+    let intensity=ui.ctx().animate_bool_with_time(r.id.with("action"),r.hovered(),0.11);
+    ui.painter().rect_filled(rect,height*0.5,crate::paint::alpha(if ink==theme::WHITE{ACCENT}else{ink},alpha as f32/200.+0.12*intensity));
     ui.painter().galley(rect.center()-g.mesh_bounds.center().to_vec2(),g,ink);
     r.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::Button,ui.is_enabled(),label));
     r.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -261,15 +262,18 @@ impl App {
         let actions_x=width-152.0;
         let text_w=actions_x-text_x-10.0;
         let title=msg.source.clone();
-        let text=format!("有新消息 · 请到{}查看",msg.source);
+        let text=crate::tr!("收到一条新消息","New message");
         c.centered_text(text_x,mid-8.5,&c.fit(&title,12.5,W::Semibold,text_w),12.5,W::Semibold,theme::WHITE,H::Left);
         let secondary=if self.settings.dabai.atmosphere.message_light {Color32::from_gray(222)}else{theme::GRAY};
         c.centered_text(text_x,mid+9.0,&c.fit(&text,11.5,W::Regular,text_w),11.5,W::Regular,secondary,H::Left);
         let body=c.hit(6.0,3.0,actions_x-10.0,height-6.0,("peek-read",msg.id)).on_hover_text("查看这条提醒").on_hover_cursor(egui::CursorIcon::PointingHand);
         let button=|x:f32,label:&str,id:&str|{
-            let (r,card)=crate::paint::capsule(c,x,mid-12.0,42.0,24.0,(id,msg.id),theme::BTN,theme::BTN_HOVER);
+            let primary=id=="peek-open";
+            let normal=if primary{theme::WHITE}else{theme::BTN};
+            let lit=if primary{Color32::from_gray(220)}else{theme::BTN_HOVER};
+            let (r,card)=crate::paint::capsule(c,x,mid-12.0,42.0,24.0,(id,msg.id),normal,lit);
             r.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::Button,true,label));
-            card.centered_text(x+21.0,mid,label,11.5,W::Semibold,theme::WHITE,H::Center);
+            card.centered_text(x+21.0,mid,label,11.5,W::Semibold,if primary{Color32::BLACK}else{theme::WHITE},H::Center);
             r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
         };
         let open=button(actions_x,"查看","peek-open");
@@ -300,22 +304,32 @@ impl App {
         let extra=(self.expanded_width()-crate::app::PW)*0.5;
         let left=18.-extra;
         let settings_x=380.+extra;
-        let end=if self.desk.view==View::Original && self.shows_hold_open() {349.} else {settings_x-15.};
+        let end=if self.shows_hold_open() && self.desk.view==View::Original && self.page!=crate::app::SHELF_PAGE {349.} else {settings_x-15.};
         let room=end-left;
         let capacity=(room/24.).floor().max(1.) as usize;
         let slots=if !self.settings.show_page_shortcuts {0} else if tabs.len()>capacity {capacity-1} else {tabs.len()};
         let visible=slots+usize::from(tabs.len()>slots);
         let pitch=(room/visible.max(1) as f32).min(32.);
+        let left=left+(room-pitch*visible as f32)*0.5+(pitch-23.)*0.5;
+        // One tracking marker for the selected module, shared across the whole toolbar.
+        let mut current=None;
         for (i,tab) in tabs.iter().take(slots).enumerate(){
             let x=left+i as f32*pitch;
             let active=match tab{Tab::Home=>self.desk.view==View::Home, Tab::Controls=>self.desk.view==View::Controls,Tab::Agent=>self.desk.view==View::Agent,Tab::Messages=>self.desk.view==View::Messages || self.desk.view==View::Original && self.page()==5,
                 Tab::Clipboard=>self.desk.view==View::Clipboard,
                 Tab::Page(p)=>self.desk.view==View::Original&&self.page()==*p};
+            if active{current=Some((x+11.5,self.tab_color(tab)));}
             if icon_button(c,self.tab_icon(tab),self.tab_name(tab),("desk-tab",tab),x,active){self.choose_tab(tab);}
             if matches!(tab,Tab::Messages)&&self.settings.dabai.unread_light&&self.desk.inbox.iter().any(|m|m.unread){
                 c.circle(x+19.0,8.0,2.2,self.settings.dabai.indicator_colors.color(crate::dabai::IndicatorKind::Unread));
             }
             if matches!(tab,Tab::Agent)&&!self.desk.approvals.is_empty(){c.circle(x+19.0,8.0,2.2,AMBER);}
+        }
+        if let Some((cx,tint))=current {
+            let center=c.ui.ctx().animate_value_with_time(egui::Id::new("desk-active-position"),cx,if crate::bar_layout::animations_enabled(){0.16}else{0.});
+            if (center-cx).abs()<0.8 || (center>=left && center<end) {
+                c.fill(center-5.,27.,10.,2.5,1.25,tint);
+            }
         }
         if tabs.len()>slots&&icon_button(c,"ellipsis","更多功能","desk-more",left+slots as f32*pitch,self.desk.overflow){self.desk.overflow=!self.desk.overflow;}
         if self.desk.view!=View::Original && icon_button(c,"settings","设置","desk-settings",settings_x,false){
@@ -501,18 +515,11 @@ impl App {
             }
         }
         let count=self.desk.answered_sessions().filter(|(s,_,_)|self.settings.dabai.enabled(s.event.agent)).count();
-        ui.horizontal(|ui|{
-            let (rect,_) = ui.allocate_exact_size(egui::Vec2::splat(15.),egui::Sense::hover());
-            crate::visual::glyph(ui,"bot",rect,ACCENT);
-            ui.label(heading("AI 会话").size(12.5));
-            if count>0{
-                ui.label(small(format!("{count} 个对话"),theme::GRAY));
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-                if chip(ui,"接入工具",false).clicked(){self.desk.setup=true;self.desk.detect_connections();}
-            });
-        });
-        ui.add_space(2.0);
+        let header=c.shifted(0.,HEADER);
+        header.card_heading("AI 会话");
+        if count>0{header.centered_text(28.,19.,&format!("{count} 个对话"),10.5,theme::W::Regular,theme::GRAY,crate::paint::H::Left);}
+        if header.card_action(crate::paint::island_frame::AUX-32.5,65.,"agent-connect","接入工具",true,false){self.desk.setup=true;self.desk.detect_connections();}
+        ui.add_space(26.);
         let can_read = self.desk.replies.iter().any(|r| self.desk.dismissed.unread(r.agent, &r.session, r.at));
         let can_clear = !self.desk.replies.is_empty();
         if let Some(action) = inbox_toolbar(&mut ui, "agent-actions", can_read, can_clear, |left| self.agent_balances(left)) {
@@ -627,7 +634,8 @@ impl App {
     }
     pub(crate) fn draw_messages(&mut self,c:&Card,cmds:&mut Vec<Cmd>){
         let h=self.desk.height();
-        let mut ui=region(c,"desk-inbox",40.0,h-11.0);
+        let mut ui=region(c,"desk-inbox",37.0,h-11.0);
+        if self.desk.selected.is_none(){c.shifted(0.,HEADER).card_heading("消息");}
         if let Some(msg)=self.desk.inbox.iter().find(|m|Some(m.id)==self.desk.selected).cloned(){
             let mut open=false;
             ui.horizontal(|ui|{

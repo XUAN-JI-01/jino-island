@@ -316,10 +316,10 @@ impl App {
         let page_link = (!self.dabai.jimeng.selected).then(|| self.quota.config.selected_index())
             .flatten().and_then(|i| self.quota.config.accounts[i].official_usage_page());
         if page_link.is_none() {
-            if header.hit(303.0,8.0,32.0,21.0,"quota-refresh").on_hover_text(crate::tr!("刷新额度", "Refresh quota")).clicked(){
+            if header.card_action(crate::paint::island_frame::AUX-23.,46.,"quota-refresh",if self.quota.busy.is_empty(){crate::tr!("刷新","Refresh")}else{crate::tr!("更新中","Updating")},true,false){
                 if (self.dabai.jimeng.selected || self.quota.config.selected_index().is_none()) && self.settings.dabai.jimeng_enabled{self.refresh_jimeng(c.ui.ctx());}else{self.pending.push(Cmd::QuotaRefresh);}
             }
-            header.text(319.0,23.0,if self.quota.busy.is_empty(){crate::tr!("刷新", "Refresh")}else{crate::tr!("更新中", "Updating")},10.5,W::Regular,theme::GRAY,H::Center);
+
         }
         let sources = self.quota.config.sources(SourceList::Enabled, !self.settings.dabai.jimeng_hidden);
         if sources.is_empty(){
@@ -415,9 +415,6 @@ impl App {
             let plan=snapshot.map(|s|s.plan.as_str()).filter(|s|!s.is_empty()).unwrap_or("—");
             let mut details=vec![(crate::tr!("套餐","Plan").into(),plan.to_string())];
             let now=chrono::Local::now();
-            if windows.len() < 2 {
-                c.centered_text(44.,64.,crate::tr!("剩余额度","Remaining"),10.,W::Regular,theme::GRAY,H::Left);
-            }
             for (i,w) in windows.iter().enumerate(){
                 meters::period_gauge(c, w, inks[i], i, windows.len());
                 if let Some(at)=w.reset.and_then(|v|chrono::DateTime::from_timestamp(v,0)).map(|v|v.with_timezone(&chrono::Local)){
@@ -587,11 +584,21 @@ impl App {
         };
         ui.label(label);
         ui.horizontal(|ui|{
-            let height=ui.spacing().interact_size.y;
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-                if ui.add_sized([62.,height],egui::Button::new(crate::tr!("选择…","Browse…"))).clicked(){self.pending.push(picker);}
-                ui.add_sized([ui.available_width(),height],egui::TextEdit::singleline(&mut state.source).hint_text(hint));
-            });
+            let height=30.;
+            ui.spacing_mut().interact_size.y=height;
+            let width=(ui.available_width()-62.-ui.spacing().item_spacing.x).max(42.);
+            let field=ui.add(egui::TextEdit::singleline(&mut state.source)
+                .desired_width((width-8.).max(30.)).min_size(egui::vec2(width,height))
+                .vertical_align(egui::Align::Center));
+            let browse=crate::visual::action_button(ui,62.,crate::tr!("选择…","Browse…"),None);
+            if state.source.is_empty() && !field.has_focus() {
+                let color=ui.visuals().weak_text_color();
+                let area=field.rect.shrink2(egui::vec2(5.,0.));
+                let painter=ui.painter().with_clip_rect(area);
+                let text=painter.layout_no_wrap(hint.into(),egui::TextStyle::Body.resolve(ui.style()),color);
+                painter.galley(egui::pos2(area.left(),browse.rect.center().y-text.mesh_bounds.center().y),text,color);
+            }
+            if browse.clicked(){self.pending.push(picker);}
         });
         let action=if state.connect_target.is_some(){crate::tr!("重新连接","Reconnect")}else{crate::tr!("添加账号","Add account")};
         if !ui.add_enabled(!state.source.trim().is_empty(),egui::Button::new(action)).clicked(){return;}

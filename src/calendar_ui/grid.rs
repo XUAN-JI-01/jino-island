@@ -194,6 +194,7 @@ impl App {
         }
     }
     pub(super) fn calendar_header(&mut self, bar: &Card, today: NaiveDate) -> bool {
+        let bar=&bar.shifted(crate::paint::island_frame::LEAD-34.,1.);
         bar.fill(34.,8.,92.,20.,10.,Color32::from_white_alpha(16));
         for (list, label, x) in [
             (true, crate::tr!("列表", "List"), 80.),
@@ -229,6 +230,7 @@ impl App {
                 }
             }
         }
+        let bar=&bar.shifted(34.-crate::paint::island_frame::LEAD+crate::paint::island_frame::AUX-362.,0.);
         let today_button = bar.hit(303., 8., 30., 20., "calendar-today")
             .on_hover_text(crate::tr!("回到今天","Go to today"));
         source_icon(bar, Source::Calendar(None), 311., 11., 14.);
@@ -242,9 +244,9 @@ impl App {
         let (add, surface) = paint::material_capsule(
             bar,
             339.,
-            9.,
+            8.,
             46.,
-            18.,
+            20.,
             "calendar-add-local",
             theme::BTN,
             theme::BTN_HOVER,
@@ -257,8 +259,8 @@ impl App {
             362.,
             18.,
             crate::tr!("＋ 新增", "+ Add"),
-            9.,
-            W::Regular,
+            10.,
+            W::Semibold,
             theme::WHITE,
             H::Center,
         );

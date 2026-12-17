@@ -124,6 +124,7 @@ fn dock_hits_and_drag_reorder_dispatch_only_the_intended_action() {
                                 Look {
                                     dark: true,
                                     classic: true,
+                                    liquid: false,
                                     festival: false,
                                 },
                             ),
@@ -139,15 +140,14 @@ fn dock_hits_and_drag_reorder_dispatch_only_the_intended_action() {
     };
     frame(25., None);
     for (x, button, want) in [
-        (25., Button::Primary, Action::Home),
-        (59., Button::Primary, Action::Start),
-        (91., Button::Primary, Action::Search),
-        (137., Button::Primary, Action::Launch(0)),
-        (180., Button::Secondary, Action::Pin(1)),
-        (224., Button::Primary, Action::Desktop),
-        (253., Button::Primary, Action::Tray),
-        (281., Button::Primary, Action::Microphone),
-        (313., Button::Primary, Action::Volume),
+        (27., Button::Primary, Action::Start),
+        (59., Button::Primary, Action::Search),
+        (105., Button::Primary, Action::Launch(0)),
+        (148., Button::Secondary, Action::Pin(1)),
+        (192., Button::Primary, Action::Desktop),
+        (221., Button::Primary, Action::Tray),
+        (249., Button::Primary, Action::Microphone),
+        (281., Button::Primary, Action::Volume),
         (layout.width - 86., Button::Primary, Action::Time),
         (layout.width - 26., Button::Primary, Action::Settings),
     ] {
@@ -155,11 +155,11 @@ fn dock_hits_and_drag_reorder_dispatch_only_the_intended_action() {
         frame(x, Some((button, true)));
         assert_eq!(frame(x, Some((button, false))), Some(want));
     }
-    frame(137., None);
-    frame(137., Some((Button::Primary, true)));
-    frame(180., None);
+    frame(105., None);
+    frame(105., Some((Button::Primary, true)));
+    frame(148., None);
     assert_eq!(
-        frame(180., Some((Button::Primary, false))),
+        frame(148., Some((Button::Primary, false))),
         Some(Action::Move(0, 1))
     );
 }
@@ -182,6 +182,7 @@ fn dock_capsule_keeps_full_semicircles_at_every_size() {
                         Look {
                             dark: true,
                             classic: true,
+                            liquid: false,
                             festival: false,
                         },
                     );
@@ -288,6 +289,7 @@ fn hovering_apps_keeps_unread_badges_inside_the_capsule() {
                             Look {
                                 dark: true,
                                 classic: true,
+                                liquid: false,
                                 festival: false,
                             },
                         );

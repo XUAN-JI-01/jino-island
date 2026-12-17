@@ -192,7 +192,7 @@ pub(crate) fn settings_segmented<T: Copy + PartialEq>(
     );
     egui::Frame::new()
         .fill(track)
-        .corner_radius(8)
+        .corner_radius(16)
         .inner_margin(3)
         .show(ui, |ui| {
             ui.spacing_mut().interact_size.y = 26.;
@@ -201,11 +201,10 @@ pub(crate) fn settings_segmented<T: Copy + PartialEq>(
                 for &(choice, label) in options {
                     let checked = *value == choice;
                     let text = if checked {
-                        Brush::Text
+                        crate::settings_theme::on_accent(ui.ctx())
                     } else {
-                        Brush::SecondaryText
-                    }
-                    .get(ui.ctx());
+                        Brush::SecondaryText.get(ui.ctx())
+                    };
                     let galley = ui.painter().layout_no_wrap(
                         label.to_owned(),
                         FontId::proportional(12.),
@@ -217,31 +216,13 @@ pub(crate) fn settings_segmented<T: Copy + PartialEq>(
                     );
                     if checked || click.hovered() {
                         let color = if checked {
-                            settings_color(ui.ctx(), Color32::from_rgb(49, 59, 75), Color32::WHITE)
+                            crate::settings_theme::accent(ui.ctx())
                         } else {
                             Brush::HoveredControl.get(ui.ctx())
                         };
-                        if checked {
-                            ui.painter().rect_filled(
-                                rect.translate(vec2(0., 1.5)),
-                                6.,
-                                Color32::from_black_alpha(if ui.visuals().dark_mode {
-                                    60
-                                } else {
-                                    27
-                                }),
-                            );
-                        }
-                        ui.painter().rect_filled(rect, 6., color);
+                        ui.painter().rect_filled(rect, rect.height() * 0.5, color);
                     }
                     let center = rect.center();
-                    if checked {
-                        ui.painter().hline(
-                            center.x - 8. ..=center.x + 8.,
-                            rect.bottom() - 1.,
-                            Stroke::new(2., crate::settings_theme::accent(ui.ctx())),
-                        );
-                    }
                     ui.painter().galley(
                         pos2(
                             center.x - galley.mesh_bounds.center().x,

@@ -78,8 +78,7 @@ fn card_column(index: usize, count: usize, top: f32, height: f32) -> [f32; 4] {
 }
 
 fn top_card(index: usize) -> [f32; 4] {
-    let step = TOP_H / 3.;
-    [LEFT, TOP_Y + index as f32 * step, RIGHT - LEFT, step - 2.]
+    card_column(index,3,TOP_Y,TOP_H)
 }
 fn io_card(index: usize) -> [f32; 4] {
     card_column(index, 2, IO_Y, IO_H)

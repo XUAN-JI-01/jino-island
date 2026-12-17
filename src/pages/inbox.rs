@@ -601,7 +601,7 @@ impl App {
         let account = item.account.as_str();
         let hit = c.hit(0., 0., width, height - 1., ("mail-row", uid, account));
         if over {
-            c.fill(0., 0., width, height - 1., 5., Color32::from_gray(29));
+            c.fill(0., 0., width, height - 1., 10., crate::paint::alpha(theme::CYAN,0.10));
         }
         if !trash && read == Some(false) {
             c.circle(5., if compact { 10.5 } else { 8. }, 2.1, theme::BLUE);

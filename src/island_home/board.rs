@@ -59,7 +59,15 @@ pub(super) fn rect([_, x, y, w, h]: Tile) -> Rect {
     Rect::from_min_size(pos2(x as f32, y as f32), vec2(w as f32, h as f32))
 }
 pub(super) fn standard() -> Board {
-    BASE[..10].to_vec()
+    // Slot specifications are independent from BASE, the intrinsic widget
+    // dimensions. Saved per-user coordinates continue to use the same units.
+    vec![
+        [4,17,35,108,37], [5,17,75,108,48],
+        [7,130,38,177,76],
+        [0,313,35,89,22], [1,313,58,89,22],
+        [2,313,81,89,19], [3,313,101,89,19],
+        [6,17,130,194,38], [8,216,124,116,45], [9,340,124,62,45],
+    ]
 }
 fn minsize(id: usize) -> (u16, u16) {
     match id {
@@ -337,13 +345,7 @@ impl App {
                 H::Center,
             );
         }
-        // Preserve clear gutters when the user rearranges the overview.
-        if !edit && BASE[..10].iter().all(|t|tiles.contains(t)) {
-            let divider=Color32::from_white_alpha(35);
-            for (x,top,bottom) in [(109.,44.,121.),(222.,43.,160.),(342.,125.,158.)] {
-                c.seg((x,top),(x,bottom),0.8,divider);
-            }
-        }
+        // Keep the desktop and editable preview on the same coordinate system.
         let sel = self.dabai.home.board.selected;
         let drag = self.dabai.home.board.dragging;
         let pos = c.ui.ctx().pointer_interact_pos().map(|p| c.to_local(p));
@@ -363,6 +365,9 @@ impl App {
             } else {
                 theme::CYAN
             };
+            if !edit && c.live && c.ui.rect_contains_pointer(c.rect(b.min.x,b.min.y,b.width(),b.height())) {
+                c.fill(b.left(),b.top(),b.width(),b.height(),10.,crate::paint::alpha(ink,0.085));
+            }
             if edit {
                 let hit = c
                     .movable_tile(b, ("overview-slot", i))

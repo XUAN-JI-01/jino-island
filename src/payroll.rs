@@ -330,7 +330,7 @@ impl PayPortrait {
         c.path(&[(left + 5.5, top + 5.0), (left + 7.5, top + 3.3), (left + 10.2, top + 2.7)],
             1.0, Color32::from_white_alpha(205));
         crate::skin_paint::tone_since(ctx, layer, first, |color, _| color);
-        let face_rect = c.rect(x - 17.3, TRACK_CENTER - 9., 34.6, 18.);
+        let face_rect = c.rect(x - 17., TRACK_CENTER - 8., 34., 16.);
         crate::dabai_face::on_progress(c, face_rect, from, face, mix, time, gaze);
     }
 }
@@ -546,7 +546,7 @@ impl App {
             _ => theme::GRAY,
         };
         c.circle(TRACK_RIGHT-c.text_w(s.state_name(),10.5,W::Semibold)-7.,44.,2.6,state_ink);
-        c.centered_text(TRACK_RIGHT,44.,s.state_name(),10.5,W::Semibold,state_ink,H::Right);
+        c.centered_text(TRACK_RIGHT,43.5,s.state_name(),10.5,W::Semibold,state_ink,H::Right);
         let span=(s.shift_end-s.shift_start).max(1) as f32;
         let progress=if s.phase=="day-off"{0.0}else{((now-s.shift_start) as f32/span).clamp(0.,1.)};
         let (left, right, y, thickness) = (TRACK_LEFT, TRACK_RIGHT, TRACK_CENTER - TRACK_HEIGHT / 2., TRACK_HEIGHT);
@@ -578,8 +578,8 @@ impl App {
         for (i,(label,value)) in [(if s.active {"距离下班"} else {"距离上班"},s.countdown(now)),("时薪",hourly),(pay_label,pay_value)].into_iter().enumerate(){
             let x=TRACK_LEFT+i as f32*113.;
             if i>0 { c.seg((x-10.,128.),(x-10.,153.),0.7,Color32::from_white_alpha(45)); }
-            c.text(x,134.,label,9.5,W::Regular,theme::GRAY,H::Left);
-            c.text(x,154.,&c.fit(&value,13.,W::Semibold,101.),13.,W::Semibold,theme::WHITE,H::Left);
+            c.centered_text(x,131.,label,10.,W::Regular,theme::GRAY,H::Left);
+            c.centered_text(x,150.,&c.fit(&value,13.,W::Semibold,101.),13.,W::Semibold,theme::WHITE,H::Left);
         }
     }
     pub(crate) fn payroll_settings(&mut self, ui: &mut egui::Ui) {
@@ -741,7 +741,8 @@ mod tests {
         let mut gestures=crate::dabai_gestures::Behavior::default();
         let reaction=std::cell::Cell::new(None);
         let working = Summary { phase: "working".into(), ..Default::default() };
-        let mut time = 0.;
+        // Probe each side outside the timed marquee and the first blink.
+        let mut time = 2.85;
         let mut frame = |pet: &mut PayPortrait, state: &Summary, progress: f32, pos: Option<egui::Pos2>, press: Option<bool>| {
             time += 1. / 60.;
             let mut events = pos.map_or_else(|| vec![egui::Event::PointerGone], |p| vec![egui::Event::PointerMoved(p)]);
@@ -762,7 +763,7 @@ mod tests {
                 });
             });
             let eyes = frame.shapes.iter().filter_map(|s| match &s.shape {
-                egui::Shape::Mesh(m) if m.texture_id == egui::TextureId::default() && m.vertices.len() >= 48
+                egui::Shape::Mesh(m) if m.texture_id == egui::TextureId::default() && !m.vertices.is_empty()
                     => Some(m.calc_bounds()),
                 _ => None,
             }).fold(egui::Rect::NOTHING, |a,b|a.union(b));
@@ -771,18 +772,29 @@ mod tests {
                     => Some(r.rect),
                 _ => None,
             }).expect("complete Dabai capsule body");
-            (eyes, body, target)
+            // Tracking re-lights cells inside the grid. Compare the centre of
+            // the lit area, not the outermost LED, which can stay anchored.
+            let (sum,n)=frame.shapes.iter().filter_map(|s|match &s.shape {
+                egui::Shape::Mesh(m) if m.texture_id==egui::TextureId::default()=>Some(m.vertices.iter()),
+                _=>None,
+            }).flatten().fold((0.,0usize),|(sum,n),v|(sum+v.pos.x,n+1));
+            (eyes, body, target, sum/n.max(1) as f32)
         };
         let still = frame(&mut pet,&working,0.5,None,None);
-        assert!(still.0.width() > 18. && still.0.height() > 3. && still.1.contains_rect(still.0));
-        let cursor = Some(still.1.center() + egui::vec2(13., 0.));
+        // Two eyes cover columns 3–10, less a column during a glance.
+        assert!(still.0.width() >= 6.9*34./15. && still.0.height()>3. && still.1.contains_rect(still.0),
+            "neutral LED bounds {:?}",still.0);
+        let left=Some(still.1.center()-egui::vec2(20.,0.));
+        let cursor=Some(still.1.center()+egui::vec2(20.,0.));
+        let mut looking_left=still;
+        for _ in 0..28 { looking_left=frame(&mut pet,&working,0.5,left,None); }
         let mut looking = still;
         for _ in 0..28 { looking = frame(&mut pet,&working,0.5,cursor,None); }
         frame(&mut pet,&working,0.5,cursor,Some(true));
         let mut down = looking;
         for _ in 0..28 { down = frame(&mut pet,&working,0.5,cursor,None); }
         if crate::bar_layout::animations_enabled() && ctx.style().animation_time > 0. {
-            assert!(looking.0.center().x > still.0.center().x + 0.35, "the gaze follows the real pointer");
+            assert!(looking.3 > looking_left.3 + 0.35, "the gaze follows the real pointer: {} vs {}",looking.3,looking_left.3);
             assert!(down.1.width() > looking.1.width() + 1. && down.1.height() < looking.1.height() - 1.,
                 "holding squeezes the whole soft body");
             assert!(down.1.center().distance(looking.1.center()) < 0.5, "the body squeezes about the track center");
@@ -793,7 +805,9 @@ mod tests {
         for _ in 0..36 { frame(&mut pet,&working,0.5,cursor,None); }
         frame(&mut pet,&working,0.5,cursor,Some(true));
         frame(&mut pet,&working,0.5,cursor,Some(false));
-        assert!(matches!(reaction.get(),Some(3|2|1|16|15|19)));
+        // If the earlier hold was short enough to count as a click, this
+        // triggers the second greeting in the current rotation.
+        assert!(matches!(reaction.get(),Some(3|37)), "greeting: {:?}",reaction.get());
         frame(&mut pet,&working,0.5,cursor,Some(true));
         frame(&mut pet,&working,0.5,cursor,Some(false));
         assert_eq!(reaction.get(),Some(20));
@@ -803,13 +817,13 @@ mod tests {
             let shift = Summary { phase: phase.into(), ..Default::default() };
             for progress in [0.0, 0.25, 0.50, 0.75, 1.0] {
                 let center = egui::pos2(TRACK_LEFT + progress * (TRACK_RIGHT - TRACK_LEFT), TRACK_CENTER);
-                let (_, idle, target) = frame(&mut pet, &shift, progress, None, None);
+                let (_, idle, target, _) = frame(&mut pet, &shift, progress, None, None);
                 assert!(idle.center().distance(center) < 0.5, "{phase} at {progress}: {idle:?}");
                 assert!(idle.left() > 0. && idle.right() < crate::app::PW);
                 assert!(target.center().distance(center) < 0.5, "hit box {target:?}, center {center:?}");
                 frame(&mut pet, &shift, progress, Some(center), Some(true));
                 for _ in 0..18 {
-                    let (_, pressed, target) = frame(&mut pet, &shift, progress, Some(center), None);
+                    let (_, pressed, target, _) = frame(&mut pet, &shift, progress, Some(center), None);
                     assert!(pressed.center().distance(center) < 0.5,
                         "squeezing {phase} at {progress} shifted the body off the rail");
                     assert!(target.center().distance(center) < 0.5);

@@ -43,9 +43,9 @@ pub(crate) fn strip_eyes(painter:&Painter, panel:Rect, cursor:Option<Pos2>, side
             let pixel=lights.pixel(&eyes,x,y,false);
             if pixel.a()==0 {continue;}
             let (along,across)=((x as f32-7.)*pitch,(y as f32-4.)*pitch);
-            let along=along*1.32;
+            let along=along*1.55;
             let offset=if side {vec2(across,along)} else {vec2(along,across)};
-            mesh.add_colored_rect(Rect::from_center_size(panel.center()+offset,if side{vec2(0.97*pitch,1.28*pitch)}else{vec2(1.28*pitch,0.97*pitch)}),
+            mesh.add_colored_rect(Rect::from_center_size(panel.center()+offset,if side{vec2(pitch,1.5*pitch)}else{vec2(1.5*pitch,pitch)}),
                 ink);
         }
     }
@@ -289,13 +289,13 @@ pub(crate) fn capsule_rect(c: &Card<'_>, cx: f32) -> Rect {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum FaceStyle { Robot, Eyes { dark: bool } }
+pub(crate) enum FaceStyle { Robot, Eyes { dark: bool }, Progress }
 
 fn draw(painter: &Painter, rect: Rect, from: usize, to: usize, mix: f32, style: FaceStyle, gesture: Gesture) {
     if !rect.is_positive() || !painter.clip_rect().intersects(rect) { return; }
     let u = match style {
         FaceStyle::Robot => (rect.width()/94.).min(rect.height()/48.),
-        FaceStyle::Eyes { .. } => (rect.width()/57.).min(rect.height()/27.),
+        FaceStyle::Eyes { .. } | FaceStyle::Progress => (rect.width()/57.).min(rect.height()/27.),
     };
     let center = rect.center();
     let press = gesture.press.clamp(-0.15,1.);
@@ -315,7 +315,18 @@ fn draw(painter: &Painter, rect: Rect, from: usize, to: usize, mix: f32, style: 
     let pose = MatrixPose { from, to, mix: blend, blink: [gesture.blink, gesture.other_blink.unwrap_or(gesture.blink)], press, peek: gesture.peek, gaze: gesture.look, time:gesture.time };
     let mut mesh = Mesh::default();
     let bounds=if matches!(style,FaceStyle::Robot) {Rect::from_center_size(center,vec2(61.,28.)*u)}else{rect};
-    pose.dots(bounds, u, painter.ctx().pixels_per_point(), dark, |rect, color| mesh.add_colored_rect(rect, color));
+    if matches!(style, FaceStyle::Progress) {
+        // The rail already supplies a light capsule. Keep its LEDs on a fixed
+        // 15 x 10 grid, leaving the bottom of the shell clear for the paws.
+        let step = vec2(bounds.width()/15., bounds.height()/10.);
+        for (i, color) in pose.colors(true).into_iter().enumerate() {
+            if color.a() == 0 {continue;}
+            let at = center + vec2((i%15) as f32 - 7., (i/15) as f32 - 4.5) * step;
+            mesh.add_colored_rect(Rect::from_center_size(at, step * 0.91), color);
+        }
+    } else {
+        pose.dots(bounds, u, painter.ctx().pixels_per_point(), dark, |rect, color| mesh.add_colored_rect(rect, color));
+    }
     painter.add(Shape::mesh(mesh));
 }
 
@@ -394,7 +405,7 @@ fn scheduled_lids(c: &Card<'_>, time: f64, napping: bool, music: bool) -> Gestur
 /// Draw the same fixed-cell portrait in the compact progress indicator.
 pub(crate) fn on_progress(c: &Card<'_>, rect: Rect, from: usize, to: usize, mix: f32, time: f64, gaze: Vec2) {
     if !c.painter.clip_rect().intersects(rect) || c.painter.opacity() <= 0.001 { return; }
-    in_rect(c, rect, from, to, mix, time, FaceStyle::Robot, gaze, 0., None);
+    in_rect(c, rect, from, to, mix, time, FaceStyle::Progress, gaze, 0., None);
 }
 
 pub(crate) fn in_rect(

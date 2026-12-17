@@ -65,53 +65,10 @@ impl App {
         let active =
             c.ui.ctx()
                 .animate_bool_with_time(egui::Id::new("pomo-run"), self.pomo.running, 0.22);
-        header.centered_text(
-            209.5,
-            22.,
-            if rest {
-                crate::tr!("休息时间", "Break time")
-            } else {
-                crate::tr!("专注时间", "Focus time")
-            },
-            16.,
-            W::Semibold,
-            theme::WHITE,
-            H::Center,
-        );
-        for (x, id, text) in [
-            (20., "f-reset", crate::tr!("重置", "Reset")),
-            (
-                if self.media.is_music() {
-                    293. - self.header_music_shift()
-                } else if self.shows_hold_open() {
-                    294.
-                } else {
-                    345.
-                },
-                "focus-settings",
-                crate::tr!("设置", "Settings"),
-            ),
-        ] {
-            let (button, f) = capsule(
-                header,
-                x,
-                12.,
-                54.,
-                20.,
-                id,
-                theme::BTN,
-                theme::BTN_HOVER,
-            );
-            f.centered_text(
-                x + 27.,
-                22.,
-                text,
-                10.5,
-                W::Semibold,
-                theme::WHITE,
-                H::Center,
-            );
-            if button.clicked() {
+        use crate::paint::island_frame::{LEAD,CAP,AUX};
+        header.card_heading(if rest {crate::tr!("休息时间","Break time")}else{crate::tr!("专注时间","Focus time")});
+        for (x,id,text) in [(LEAD,"f-reset",crate::tr!("重置","Reset")),(AUX-CAP/2.,"focus-settings",crate::tr!("设置","Settings"))] {
+            if header.card_action(x,CAP,id,text,true,false) {
                 if id == "f-reset" {
                     self.pomo.running = false;
                     self.pomo.reset_remaining(total);

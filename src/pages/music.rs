@@ -53,7 +53,7 @@ impl App {
     }
 
     fn track_header(&self, c: &Card, has: bool, lyrics: bool) {
-        let (y, side) = (34., 46.);
+        let (y, side) = (36., 46.);
         if let Some((art, texture)) = &self.music_artwork {
             let [w, h] = art.size;
             let square = w.min(h) as f32;
@@ -91,12 +91,9 @@ impl App {
         }
         let split = if lyrics { self.music_split(c) } else { self.music_content_right(c) + 2. };
         let (x, room) = (97., split - 106.);
-        let title = if self.media.artist.is_empty() {57.} else {47.};
-        let artist = 68.;
+        let title = if self.media.artist.is_empty() {59.} else {49.};
+        let artist = 70.;
         let font = (room*15./c.text_w(&self.media.title,15.,W::Bold).max(1.)).clamp(12.5,15.);
-        if lyrics && self.music_content_right(c) > 260. {
-            c.seg((split - 3.,39.),(split - 3.,75.),0.8,Color32::from_white_alpha(44));
-        }
         for (s, center_y, sz, weight, ink) in [
             (&self.media.title, title, font, W::Bold, theme::WHITE),
             (
@@ -344,12 +341,10 @@ impl App {
     }
     fn playback_controls(&mut self, c: &Card, has: bool, commands: &mut Vec<Cmd>) {
         // Keep the card and the collapsed lyric switch independent.
-        let cover=c.hit(40.,34.,46.,46.,"m-lyr").on_hover_cursor(egui::CursorIcon::PointingHand);
+        let cover=c.hit(40.,36.,46.,46.,"m-lyr").on_hover_cursor(egui::CursorIcon::PointingHand);
         let mut toggle=cover.on_hover_text(if self.show_lyrics{crate::tr!("隐藏卡片歌词","Hide card lyrics")}else{crate::tr!("显示卡片歌词","Show card lyrics")}).clicked();
         if has && !self.show_lyrics && !self.music_lyrics_limited(){
-           let (action,chip)=capsule(c,38.,9.,68.,18.,"m-lyric-on",theme::BTN,theme::BTN_HOVER);
-           chip.centered_text(72.,18.,crate::tr!("显示歌词","Show lyrics"),10.,W::Regular,theme::WHITE,H::Center);
-           toggle|=action.clicked();
+           toggle|=c.card_action(crate::paint::island_frame::AUX-28.,55.,"m-lyric-on",crate::tr!("显示歌词","Show lyrics"),true,false);
         }
         if has && toggle {
            self.show_lyrics=!self.show_lyrics;

@@ -64,7 +64,7 @@ pub(crate) fn action_button(ui: &mut egui::Ui, width: f32, label: &str, dot: Opt
     let (rect, r) = ui.allocate_exact_size(vec2(width, 30.), egui::Sense::click());
     let style = ui.style().interact(&r);
     let p = ui.painter();
-    p.rect(rect, 9., style.weak_bg_fill, style.bg_stroke, StrokeKind::Inside);
+    p.rect(rect, rect.height() * 0.5, style.weak_bg_fill, style.bg_stroke, StrokeKind::Inside);
     let prefix = if dot.is_some() { 16. } else { 0. };
     let ink = ui.visuals().override_text_color.unwrap_or(style.text_color());
     let layout = |size| p.layout_no_wrap(label.to_owned(), egui::FontId::proportional(size), ink);
