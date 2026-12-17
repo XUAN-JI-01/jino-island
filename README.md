@@ -1,10 +1,10 @@
 # Jino的小岛
 
-**Windows 10 / 11 x64 · V1.2.8 轻按与长按 · XUAN-JI**
+**Windows 10 / 11 x64 · V1.2.9 悬停预览 · XUAN-JI**
 
 Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。专注时，把它收成一条进度条。想调音量、看日历或打开常用应用，把鼠标移到那双点阵眼睛上就好。
 
-[下载安装包](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.8/Jino-Island-v1.2.8-windows-x64-Setup.exe)　[便携版 ZIP](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.8/Jino-Island-v1.2.8-windows-x64.zip)　[让 AI 帮我安装](docs/AI-INSTALL.md)　[本版更新](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.2.8)
+[下载安装包](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.9/Jino-Island-v1.2.9-windows-x64-Setup.exe)　[便携版 ZIP](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.9/Jino-Island-v1.2.9-windows-x64.zip)　[让 AI 帮我安装](docs/AI-INSTALL.md)　[本版更新](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.2.9)
 
 ## 单击切换，长按展开
 
@@ -20,9 +20,11 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 
 ## 自己安排悬浮任务栏
 
-<p align="center"><img src="docs/images/v1.2.8/dock.png" alt="左侧为开始和搜索，中间为固定应用，右侧为系统入口和时钟"></p>
+<p align="center"><img src="docs/images/v1.2.9/dock.png" alt="左侧为开始和搜索，中间为固定应用，右侧为系统入口和时钟"></p>
 
-在 **设置 → 悬浮任务栏** 打开「显示悬浮任务栏」。鼠标经过应用时，图标抬起，相邻图标向两侧让开。点上箭头打开小岛托盘，移开鼠标或按 Esc 就能收起。Windows 没有提供可用图标时，面板会列出运行中的应用。
+在 **设置 → 悬浮任务栏** 打开「显示悬浮任务栏」。鼠标经过时，整条胶囊随指针伸展，相邻图标向两侧让开。在运行中的应用上稍停，移入预览后点击想切换的窗口。多个窗口可翻页，移开鼠标或按 Esc 收起预览。
+
+点上箭头打开小岛托盘，移开鼠标或按 Esc 就能收起。Windows 没有提供可用图标时，面板会列出运行中的应用。
 
 任务栏跟随小岛主题，大小和固定的应用可单独设置。支持导入可读取的 Windows 固定快捷方式。单点表示一个窗口，双点表示多个窗口，短线表示当前应用。选「智能避让」后，窗口挡住它时自动隐藏。在对应的工作区边缘中央稍停就能唤出。默认关闭，开启后保留 Windows 自带任务栏。[查看任务栏设置](docs/images/v1.2.8/settings.png) · [使用方法](使用说明.md)
 
@@ -30,9 +32,9 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 
 ## 看日程，也看时间花在哪里
 
-<p align="center"><img src="docs/images/v1.2.8/calendar.png" width="48%" alt="左边的当日安排与右边的月历"> <img src="docs/images/v1.2.8/health.png" width="48%" alt="屏幕使用时间与应用分布"></p>
+<p align="center"><img src="docs/images/v1.2.9/calendar.png" width="48%" alt="左边的当日安排与右边的月历"> <img src="docs/images/v1.2.8/health.png" width="48%" alt="屏幕使用时间与应用分布"></p>
 
-在月历上点一天，左侧列出当天安排。「健康」中的屏幕使用时间可按应用查看今天和近七天的前台使用时长，默认关闭。启用后只在本机统计。
+在月历上点一天，左侧列出当天安排。日程多时可以滚动查看，底部的「添加日程」始终可见。「健康」中的屏幕使用时间可按应用查看今天和近七天的前台使用时长，默认关闭。启用后只在本机统计。
 
 ## 用圆环对比额度和电量
 
@@ -84,11 +86,11 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 
 <p align="center"><img src="docs/images/v1.2.7/capsule.png" alt="胶囊里的点阵 Jino、歌词与律动条"></p>
 
-<p align="center"><img src="docs/images/v1.2.7/music.png" width="48%" alt="音乐封面、同步歌词和播放控制"> <img src="docs/images/v1.2.8/weather.png" width="48%" alt="小雨实况和五日预报示例"></p>
+<p align="center"><img src="docs/images/v1.2.7/music.png" width="48%" alt="音乐封面、同步歌词和播放控制"> <img src="docs/images/v1.2.9/weather.png" width="48%" alt="七日预报和返回概览按钮"></p>
 
 **音乐**　歌词长句在固定宽度内滚动，点歌词或律动条进入音乐卡片。网易云音乐的时间信息不完整时，小岛会尝试读取播放控件。[标有「估算」的进度条](docs/images/v1.2.4/estimate.png)仅供参考，点当前歌词可校准。内置字体补充彝、藏、泰、日、韩等文字的缺字。
 
-**天气**　展开先看实况和未来五天，点击五日预报区域查看[分时和七日预报](docs/images/v1.2.4/forecast.png)。天气图标来自 [Meteocons](https://github.com/basmilius/weather-icons)。和风天气支持预警提醒。可在天气设置里点「配置教程」查看十步图解。测试连接并选好城市后即可开启。组合模式用 Open-Meteo 获取常规天气，和风提供城市查询和预警。用量以和风控制台为准。
+**天气**　展开先看实况和未来五天，点击五日预报区域查看[分时和七日预报](docs/images/v1.2.9/weather.png)。点「返回概览」或按 Esc 退出详情。天气图标来自 [Meteocons](https://github.com/basmilius/weather-icons)。和风天气支持预警提醒。可在天气设置里点「配置教程」查看十步图解。测试连接并选好城市后即可开启。组合模式用 Open-Meteo 获取常规天气，和风提供城市查询和预警。用量以和风控制台为准。
 
 <p align="center"><img src="docs/images/v1.2.0/alert.png" width="360" alt="高温橙色预警示例"></p>
 
@@ -114,7 +116,7 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 
 这是个人非盈利项目。图中为 Windows 客户端使用示例数据运行的界面。不同硬件、播放器和第三方接口的能力有差异。WorkBuddy 部分个人账户仍可能遇到 HTTP 403，真实余额自动同步有待验证。
 
-[使用说明](使用说明.md) · [隐私说明](PRIVACY.md) · [更新日志](CHANGELOG.md) · [校验文件](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.8/SHA256SUMS.txt)
+[使用说明](使用说明.md) · [隐私说明](PRIVACY.md) · [更新日志](CHANGELOG.md) · [校验文件](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.9/SHA256SUMS.txt)
 
 ## 源码
 

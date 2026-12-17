@@ -992,11 +992,33 @@ impl Viewport {
 
         let viewport_id = self.ids.this;
 
-        match egui_winit::create_window(egui_ctx, event_loop, &self.builder) {
+        // A standard HWND swapchain discards alpha on DX12. Give transparent
+        // tool windows the same premultiplied composition surface as the root.
+        // Fall back to a new redirected HWND if creation or configuration fails.
+        let window = (|| {
+            #[cfg(all(windows, feature = "direct-composition"))]
+            if viewport_id != ViewportId::ROOT
+                && self.builder.transparent == Some(true)
+                && self.builder.taskbar == Some(false)
+                && egui_wgpu::winit::has_direct_composition_surface()
+            {
+                if let Ok(window) = egui_winit::create_window_without_redirection(
+                    egui_ctx, event_loop, &self.builder,
+                ) {
+                    let window = Arc::new(window);
+                    match pollster::block_on(painter.add_direct_composition_surface(
+                        viewport_id, window.clone(),
+                    )) {
+                        Ok(()) => return Ok(window),
+                        Err(err) => log::warn!("Transparent viewport {viewport_id:?}: {err}"),
+                    }
+                }
+            }
+            egui_winit::create_window(egui_ctx, event_loop, &self.builder).map(Arc::new)
+        })();
+        match window {
             Ok(window) => {
                 windows_id.insert(window.id(), viewport_id);
-
-                let window = Arc::new(window);
 
                 if let Err(err) =
                     pollster::block_on(painter.set_window(viewport_id, Some(window.clone())))

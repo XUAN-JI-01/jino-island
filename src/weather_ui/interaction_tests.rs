@@ -27,7 +27,7 @@ fn city_switch_solar_and_attribution_use_the_painted_controls_at_each_scale() {
     }
     let _clean = Restore(old, area.clone());
     std::env::set_var("DAOZAI_DATA_DIR", area);
-    for scale in [1., 1.25, 1.5] {
+    for scale in [1., 1.25, 1.5, 2.] {
         let ctx = egui::Context::default();
         ctx.set_pixels_per_point(scale);
         let app = App::new(
@@ -70,6 +70,18 @@ fn city_switch_solar_and_attribution_use_the_painted_controls_at_each_scale() {
             temp: 18.,
             ..Default::default()
         });
+        panel.rest();
+        panel.app.weather.snapshot.as_mut().unwrap().days = vec![weather::Day::default(); 5];
+        panel.rest();
+        panel.click("weather-details");
+        panel.rest();
+        assert!(panel.app.weather_source.forecast_detail);
+        panel.app.weather.show_week = true;
+        panel.app.weather.loading = true;
+        panel.app.weather.snapshot = None;
+        panel.rest();
+        panel.click("weather-back");
+        assert!(!panel.app.weather_source.forecast_detail && !panel.app.weather.show_week);
         panel.rest();
         panel.click("weather-source");
         assert!(panel

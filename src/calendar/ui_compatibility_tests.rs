@@ -47,7 +47,7 @@ fn fourth_agenda_row_remains_inside_the_card_and_can_scroll_and_select() {
     h.click_text("日程 2");
     h.frame(vec![]);
     assert!(h.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t)
-        if t.galley.text()=="12:00" && t.galley.job.sections[0].format.font_id.size >= 23.)));
+        if t.galley.text()=="12:00" && t.galley.job.sections[0].format.color == crate::calendar_ui::CALENDAR_ACCENT)));
 }
 
 #[cfg(windows)]

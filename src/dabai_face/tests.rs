@@ -422,3 +422,34 @@ fn compact_lights_keep_uniform_gaps_and_safe_margins() {
         }
     }
 }
+
+#[test]
+fn payroll_lattice_keeps_both_eyes_at_fractional_dpi() {
+    for scale in [1., 1.25, 1.5, 2.] {
+        for height in [14., 17.] {
+            let size = vec2(28., height);
+            let bounds = Rect::from_min_size(pos2(0.37, 0.23), size);
+            let grid = DotGrid::compact(bounds, scale);
+            for row in 0..10 {
+                for col in 0..15 {
+                    let cell = grid.cell(col, row);
+                    assert!(bounds.contains_rect(cell));
+                    if row > 0 {
+                        let delta = cell.center().y - grid.cell(col, row-1).center().y;
+                        assert!((delta * scale - grid.pitch).abs() < 0.001);
+                    }
+                }
+            }
+            for face in [0, 14, 22] {
+                for blink in [0., 0.5, 1.] {
+                    let img = render(size, scale, face, face, 1., FaceStyle::Progress,
+                        Gesture { blink, ..Default::default() });
+                    for half in [false,true] {
+                        assert!(img.enumerate_pixels().any(|(x,_,p)|
+                            (x < img.width()/2) == half && p[3] > 135 && p[0] < 100));
+                    }
+                }
+            }
+        }
+    }
+}

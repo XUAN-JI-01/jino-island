@@ -333,7 +333,7 @@ impl Panel {
                     h,
                     exclude,
                     true,
-                    Some((40. * scale).round() as i32),
+                    Some((native::Popup::Tray, (40. * scale).round() as i32)),
                 ) else {
                     return;
                 };

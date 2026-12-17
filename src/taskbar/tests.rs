@@ -267,9 +267,12 @@ fn hovering_apps_keeps_unread_badges_inside_the_capsule() {
         ..Default::default()
     };
     let dir = std::env::var_os("CAPSULE_DESK_SHOTS").map(PathBuf::from);
-    let l = Layout::with_power(&Preferences::default(), 5, 800., true);
-    let b = Rect::from_min_size(pos2(0., 0.), vec2(l.width, l.height));
-    let mut raster = crate::preview_raster::Raster::new(l.width as usize, l.height as usize);
+    let mut l = Layout::with_power(&Preferences::default(), 5, 800., true);
+    let room = motion::Stretch::room(l, 960.);
+    let canvas = Rect::from_min_size(pos2(0., 0.), vec2(l.width, l.height) + room);
+    let mut hover = motion::Hover::default();
+    let mut b = canvas;
+    let mut raster = crate::preview_raster::Raster::new(canvas.width() as usize, canvas.height() as usize);
     for f in 0..55 {
         let x = if (10..34).contains(&f) {
             l.left + 2.5 * l.pitch
@@ -278,15 +281,18 @@ fn hovering_apps_keeps_unread_badges_inside_the_capsule() {
         } else {
             -12.
         };
-        state.local_pointer=Some(pos2(x,b.center().y));
+        let px = x + room.x * 0.5;
+        state.local_pointer=Some(pos2(px,b.center().y));
         let out = ctx.run(
             egui::RawInput {
-                screen_rect: Some(b),
+                screen_rect: Some(canvas),
                 time: Some(f as f64 / 60.),
-                events: vec![egui::Event::PointerMoved(pos2(x, b.center().y))],
+                events: vec![egui::Event::PointerMoved(pos2(px, b.center().y))],
                 ..Default::default()
             },
             |ctx| {
+                l.stretch = hover.advance(ctx, l, room, (x >= 0.).then_some(x), false, true);
+                b = l.stretch.rect(canvas, l, true);
                 egui::CentralPanel::default()
                     .frame(egui::Frame::NONE)
                     .show(ctx, |ui| {
@@ -315,6 +321,7 @@ fn hovering_apps_keeps_unread_badges_inside_the_capsule() {
             })
             .expect("missing unread count");
         assert!(b.shrink(2.).contains_rect(badge));
+        if f == 32 || f == 54 { assert!(b.width() > l.width + 25. && b.height() > l.height + 10.); }
         if let Some(dir) = &dir {
             raster.update_textures(&out.textures_delta);
             if [9, 13, 19, 32, 40, 54].contains(&f) {

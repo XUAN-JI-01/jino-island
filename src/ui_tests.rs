@@ -127,6 +127,43 @@ fn weather_sun_times_remain_in_the_forecast_after_clicks(){
 }
 
 #[test]
+fn weather_detail_esc_closes_one_layer_at_a_time_and_navigation_resets() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = H::new();
+    h.app.weather.snapshot = Some(crate::weather::Snapshot {
+        place: "杭州".into(), day: true, days: vec![crate::weather::Day::default(); 7],
+        hours: vec![crate::weather::Hour { at: chrono::Utc::now().timestamp() + 3600, ..Default::default() }],
+        ..Default::default()
+    });
+    h.app.show_page(crate::app::WEATHER_PAGE);
+    let rest = |h:&mut H| h.hover(H::local(210., 65.), 0.4);
+    let esc = |pressed| egui::Event::Key {
+        key: egui::Key::Escape, physical_key: None, pressed, repeat: false, modifiers: Default::default()
+    };
+    rest(&mut h);
+    h.click_card_control("weather-details");
+    rest(&mut h);
+    h.click_card_control("weather-forecast-period");
+    assert!(h.app.weather.show_week);
+    h.click_card_control("weather-place");
+    rest(&mut h);
+    assert!(h.app.weather.picker_open);
+    h.frame(vec![esc(true)]);
+    h.frame(vec![esc(false)]);
+    assert!(!h.app.weather.picker_open && h.app.weather_source.forecast_detail);
+    h.frame(vec![esc(true)]);
+    h.frame(vec![esc(false)]);
+    assert!(h.app.open && !h.app.weather_source.forecast_detail && !h.app.weather.show_week);
+    rest(&mut h);
+    h.click_card_control("weather-details");
+    rest(&mut h);
+    h.click_card_control("nav-r");
+    rest(&mut h);
+    assert_ne!(h.app.page(), crate::app::WEATHER_PAGE);
+    assert!(!h.app.weather_source.forecast_detail);
+}
+
+#[test]
 fn weather_content_tap_keeps_other_controls_independent(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     for key in ["weather-source","weather-place","nav-r","nav-l"] {
@@ -152,6 +189,9 @@ fn weather_week_shows_all_seven_days(){
         days:["今天","明天","周五","周六","周日","周一","周二"].into_iter().map(|label|crate::weather::Day{label:label.into(),high:23.0,low:15.0,..Default::default()}).collect(),
         at:chrono::Utc::now().timestamp(),..Default::default()});
     h.app.show_page(8);h.hover(H::local(250.0,65.0),1.0);
+    h.click_card_control("weather-details");
+    h.frame(vec![]);
+    assert!(h.app.weather_source.forecast_detail);
     for label in ["今天","明天","周五","周六","周日","周一","周二"] {
         assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text()==label)),"七天预报缺少 {label}");
     }
@@ -163,6 +203,9 @@ fn weather_week_keeps_each_forecast_date_visible(){
     h.app.weather.snapshot=Some(crate::weather::parse("杭州",&serde_json::json!({"current":{"temperature_2m":19},
         "daily":{"time":["2026-11-28","2026-11-29","2026-11-30","2026-12-01","2026-12-02","2026-12-03","2026-12-04"]}})).unwrap());
     h.app.show_page(8);h.hover(H::local(250.0,65.0),1.0);
+    h.click_card_control("weather-details");
+    h.frame(vec![]);
+    assert!(h.app.weather_source.forecast_detail);
     for date in ["11/28","11/29","11/30","12/01","12/02","12/03","12/04"] {
         assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)if t.galley.text()==date)),"七天预报缺少日期 {date}");
     }
@@ -844,7 +887,7 @@ fn calendar_hides_ended_events_and_keeps_all_day_out_of_featured_card() {
     h.app.open_calendar(None);h.hover(H::local(300.0,40.0),1.0);
     let contains=|h:&H,text:&str|h.shapes.iter().any(|shape|matches!(&shape.shape,egui::Shape::Text(t) if t.galley.text()==text));
     assert!(!contains(&h,"过去的安排"));assert!(contains(&h,"全天安排"));
-    assert!(h.shapes.iter().any(|shape|matches!(&shape.shape,egui::Shape::Text(t) if t.galley.text()=="11:00" && t.galley.job.sections[0].format.font_id.size>=23.0)));
+    assert!(h.shapes.iter().any(|shape|matches!(&shape.shape,egui::Shape::Text(t) if t.galley.text()=="11:00" && t.galley.job.sections[0].format.color == crate::calendar_ui::CALENDAR_ACCENT)));
     h.click_card_control("calendar-toggle-ended");h.frame(vec![]);assert!(contains(&h,"过去的安排"));
     h.click_card_control("calendar-toggle-ended");h.frame(vec![]);assert!(!contains(&h,"过去的安排"));
 }
@@ -6254,7 +6297,7 @@ fn calendar_lunar_annotation_follows_the_selected_day() {
 }
 
 #[test]
-fn calendar_first_schedule_has_a_large_time_and_keeps_the_lower_list_scrollable() {
+fn calendar_compact_schedule_keeps_focus_and_quick_add_while_scrolling() {
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());let mut h=H::new();
     let day=chrono::NaiveDate::from_ymd_opt(2026,10,28).unwrap();
     let start=day.and_hms_opt(10,0,0).unwrap().and_local_timezone(chrono::Local).earliest().unwrap().timestamp();
@@ -6262,19 +6305,19 @@ fn calendar_first_schedule_has_a_large_time_and_keeps_the_lower_list_scrollable(
     h.app.calendar.view.events=(0..7).map(|i|crate::mail::Meeting{ all_day:false,title:format!("会议 {i}"),start:start+i*3600,end:Some(start+i*3600+2700),at:String::new(),uid:format!("layout-{i}")}).collect();
     h.app.open_calendar(None);h.hover(H::local(300.0,40.0),1.0);
     let text=|label:&str|h.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label=>Some(t),_=>None}).unwrap();
-    assert!(text("10:00").galley.job.sections[0].format.font_id.size>=23.0);
+    assert!((text("10:00").visual_bounding_rect().center().y - text("会议 0").visual_bounding_rect().center().y).abs() < 2.);
     assert!(text("会议 0").galley.job.sections[0].format.font_id.size>text("会议 1").galley.job.sections[0].format.font_id.size);
-    assert!(text("10:45 结束").visual_bounding_rect().bottom()<text("会议 1").visual_bounding_rect().top());
+    assert!(text("会议 0").visual_bounding_rect().bottom()<text("会议 1").visual_bounding_rect().top());
     let last = text("会议 4").visual_bounding_rect();
     assert!(h.hit.contains_rect(last));
-    assert!(last.bottom() < text("列表 1–4 / 6").visual_bounding_rect().top());
+    assert!(last.bottom() < text("添加日程").visual_bounding_rect().top());
     h.hover(last.center(),0.25);h.wheel(-40.0);
     assert_eq!(h.app.calendar.view.first,1,"列表底部也应滚动日程");assert_eq!(h.app.page,7);
-    assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="会议 0")),"滚动不能切换大卡片");
+    assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="会议 0")),"滚动时首场日程应保持可见");
     h.click_text("会议 2");h.hover(last.center(),0.2);
-    assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="12:00" && t.galley.job.sections[0].format.font_id.size>=23.0)),"点击才切换大卡片");
+    assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="12:00" && t.galley.job.sections[0].format.color == crate::calendar_ui::CALENDAR_ACCENT)),"点击才切换首行");
     h.wheel(-40.0);
-    assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="12:00" && t.galley.job.sections[0].format.font_id.size>=23.0)),"选中后滚动仍保持详情");
+    assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="12:00" && t.galley.job.sections[0].format.color == crate::calendar_ui::CALENDAR_ACCENT)),"选中后滚动仍保持详情");
     h.app.open_calendar(Some(h.app.calendar.view.events[6].clone()));h.hover(H::local(300.0,40.0),0.3);
     assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="会议 6")),"提醒定位的末条日程应完整可见");
 }
@@ -6308,7 +6351,7 @@ fn issue_quick_calendar_lists_and_opens_later_events() {
     h.frame(vec![]);
     assert!(text(&h,"当天安排 4").is_some());
     assert!(text(&h,"跨月安排").is_none());
-    h.hover(H::local(300.0,187.0),0.2);
+    h.hover(text(&h,"当天安排 4").unwrap().center(),0.2);
     h.wheel(-40.0);
     assert!(text(&h,"当天安排 4").unwrap().bottom()<text(&h,"跨月安排").unwrap().top());
     h.click_text("跨月安排");
@@ -6417,13 +6460,18 @@ fn calendar_month_results_preserve_reminders_and_ignore_old_requests() {
 }
 
 #[test]
-fn calendar_island_collapses_and_reopens_on_the_same_page() {
+fn calendar_reopens_on_selected_day_after_collapsing() {
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());let mut h=H::new();
     h.app.open_calendar(None);h.hover(H::local(300.0,60.0),1.0);
     assert_eq!(h.app.page,7);assert!(h.app.open);
     assert!(h.hit.bottom()>=crate::app::CALENDAR_H,"月历最后一行必须位于可操作区域内");
     h.hover(Pos2::new(600.0,WIN_H+30.0),5.0);assert!(!h.app.open);
-    h.hover(Pos2::new(WIN_W/2.0,12.0),1.0);assert!(h.app.open);
+    // Hovering the clock now opens Focus. Reopen through the calendar action.
+    let selected = h.app.calendar.view.day;
+    h.app.open_calendar(None);
+    h.hover(H::local(300.,60.),1.);
+    assert!(h.app.open);
+    assert_eq!(h.app.calendar.view.day,selected);
     assert_eq!(h.app.page,7);assert!(!h.app.settings_open);
 }
 
@@ -7541,6 +7589,7 @@ fn calendar_notice_overrides_island_lyrics_and_restores_the_current_line(){
     h.media=crate::smtc::NowPlaying{title:"Track".into(),artist:"Artist".into(),playing:true,position:7.0,duration:180.0,..Default::default()};
     h.app.set_lyrics("Track","Artist",180.0,crate::lyrics::parse_lrc("[00:00]首句歌词\n[00:20]后续歌词"));
     for _ in 0..60{h.frame(vec![]);}
+    let original_hit_height = h.hit.height();
     assert!(h.app.compact_notices());
     h.app.meeting_alert(crate::mail::Meeting{ all_day:false,title:"优先会议".into(),start:chrono::Local::now().timestamp()+600,end:None,at:String::new(),uid:"priority".into()},"飞书".into(),7);
     for _ in 0..90{h.frame(vec![]);}
@@ -7555,7 +7604,8 @@ fn calendar_notice_overrides_island_lyrics_and_restores_the_current_line(){
         if h.app.notice.is_none(){assert!(!h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="Track" || t.galley.text()=="Artist")),"恢复歌词时不能闪出展开的播放器");}
     }
     assert!(h.app.notice.is_none() && h.app.settings.island_lyrics && h.app.compact_notices());
-    assert!((h.hit.height()-(crate::app::BAR_H+4.0)).abs()<0.2,"提醒结束后应恢复单行高度");
+    assert!((h.app.h.target-crate::app::BAR_H).abs()<0.2,"提醒结束后应恢复单行高度");
+    assert!((h.hit.height()-original_hit_height).abs()<0.2,"胶囊边缘唤醒区应恢复");
     assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="后续歌词")),"应恢复当前进度的歌词");
 }
 
@@ -7726,7 +7776,7 @@ fn page_management_actions_and_switches_share_columns_across_widths(){
             let track=page_management_switch(&h,page,true).0;
             assert!(title.right()<action.left() && action.right()<track.left() && track.right()<width);
             let frame=h.shapes.iter().find_map(|shape|match &shape.shape {
-                egui::Shape::Rect(fill) if fill.rect.size()==egui::vec2(48.0,32.0) && fill.rect.contains(action.center()) => Some(fill.rect),
+                egui::Shape::Rect(fill) if fill.rect.size()==egui::vec2(60.0,30.0) && fill.rect.contains(action.center()) => Some(fill.rect),
                 _=>None,
             }).expect("设置按钮应有完整的固定大小");
             assert!((frame.center().y-track.center().y).abs()<=1.0,"{page} 的按钮和轨道应当垂直居中");
@@ -7819,10 +7869,7 @@ fn weather_status_switch_controls_the_badge_and_keeps_the_page_available(){
         let mut h=H::new();h.app.settings.settings_theme=theme;h.app.settings_tab=10;h.app.open_settings();h.ctx.set_embed_viewports(false);
         h.app.weather.snapshot=Some(crate::weather::Snapshot{temp:9.0,..Default::default()});
         for _ in 0..3 {draw_page_management(&mut h,vec![]);}
-        let text_rect=|h:&H,label:&str|h.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()==label=>Some(t.visual_bounding_rect()),_=>None}).unwrap();
-        let heading=text_rect(&h,"岛上显示");let bottom=text_rect(&h,"功能页面").top();
-        let title=h.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Text(t) if t.galley.text()=="天气"&&t.pos.x>=heading.left()&&t.pos.y>heading.bottom()&&t.pos.y<bottom=>Some(t.visual_bounding_rect()),_=>None}).expect("岛上显示应有独立的天气开关");
-        let point=h.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Rect(r) if (r.rect.width()-34.0).abs()<0.01&&(r.rect.height()-20.0).abs()<0.01&&r.rect.center().y>title.top()&&r.rect.center().y<title.bottom()+24.0=>Some(r.rect.center()),_=>None}).unwrap();
+        let point = page_management_switch(&h, "天气", false).0.center();
         for expected in [false,true] {
             for pressed in [true,false] {draw_page_management(&mut h,vec![egui::Event::PointerMoved(point),egui::Event::PointerButton{pos:point,button:egui::PointerButton::Primary,pressed,modifiers:Default::default()}]);}
             assert_eq!(h.app.weather_pill().is_some(),expected);
@@ -10944,7 +10991,7 @@ fn shelf_menu_last_action_fits_inside_window_and_works(){
 }
 
 #[test]
-fn calendar_add_button_does_not_overlap_the_battery_ring(){
+fn calendar_quick_add_stays_clear_of_grid_and_header_at_each_scale(){
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     for seconds in [false,true] {
     for (index,(day_number,date,period,twelve,battery,scale)) in [
@@ -10980,24 +11027,24 @@ fn calendar_add_button_does_not_overlap_the_battery_ring(){
         let image=image::RgbaImage::from_raw((crate::app::CANVAS_W*2.0) as u32,(WIN_H*2.0) as u32,rgba).unwrap();
         image::imageops::crop_imm(&image,200,0,880,470).to_image().save(path).unwrap();
     }
-    let text=shapes.iter().find_map(|shape|match &shape.shape{egui::Shape::Text(text) if text.galley.text()=="＋ 新增"=>Some(text.visual_bounding_rect()),_=>None}).unwrap();
-    let button=shapes.iter().find_map(|shape|match &shape.shape{egui::Shape::Rect(rect) if rect.rect.contains(text.center()) && (rect.rect.width()-46.0).abs()<0.1 && (rect.rect.height()-18.0).abs()<0.1=>Some(rect.rect),_=>None}).unwrap();
-    if battery.is_some(){
-        let ring=shapes.iter().find_map(|shape|match &shape.shape{
-            egui::Shape::Circle(circle) if circle.stroke.width>0.0
-                && (circle.radius*2.6-circle.stroke.width*8.2).abs()<0.1
-                && (circle.center.y-button.center().y-0.6).abs()<0.1
-                =>Some(Rect::from_center_size(circle.center,Vec2::splat(circle.radius*2.0+circle.stroke.width))),
-            _=>None,
-        }).expect("展开的日程顶栏应显示充电圆环");
-        assert!(!button.expand(3.0).intersects(ring),"日程新增按钮与电量圆环应留有间距：按钮 {button:?}，圆环 {ring:?}");
+    let add = h.ctx.read_response(egui::Id::new(("card", true, "calendar-add-local"))).unwrap();
+    let button = add.interact_rect;
+    assert!(button.width() >= 95. && button.height() >= 20.);
+    let label = shapes.iter().find_map(|s| match &s.shape {
+        egui::Shape::Text(t) if t.galley.text()=="添加日程" => Some(t.pos + t.galley.mesh_bounds.center().to_vec2()),
+        _ => None,
+    }).expect("快速添加入口");
+    assert!(button.shrink(3.).contains(label));
+    assert!((label.y - button.center().y).abs() * scale <= 1.01);
+    for day in crate::calendar::month_grid(day) {
+        if let Some(cell) = h.ctx.read_response(egui::Id::new(("card",true,("calendar-day",day)))) {
+            assert!(button.right() + 4. < cell.interact_rect.left());
+        }
     }
-    let clock=h.app.settings.clock_text("17:43:00");
-    for text in shapes.iter().filter_map(|shape|match &shape.shape{egui::Shape::Text(text) if text.galley.text()==date || clock.split_whitespace().any(|part|part==text.galley.text())=>Some(text),_=>None}){
-        let bounds=text.visual_bounding_rect();
-        assert!(!button.expand(3.0).intersects(bounds),"新增按钮不能覆盖日期或时间：{}",text.galley.text());
-        assert!(bounds.right()<h.app.content_origin(Rect::from_min_size(Pos2::ZERO,Vec2::new(WIN_W,WIN_H))).x+355.0,"日期与时间应留出右侧播放和设置按钮的位置");
-    }
+    let today = h.ctx.read_response(egui::Id::new(("card",true,"calendar-today"))).unwrap();
+    assert!(button.top() > today.interact_rect.bottom());
+    assert!(!shapes.iter().any(|s| matches!(&s.shape,egui::Shape::Text(t)
+        if t.galley.text()=="＋ 新增" || t.galley.text()==date || t.galley.text().starts_with("17:43"))));
     }
     }
 }

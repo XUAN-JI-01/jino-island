@@ -354,6 +354,7 @@ impl App {
                 client.gate.store(false, Ordering::Release);
             }
         }
+        draft.forecast_detail = false;
         draft.displayed = draft.selected;
         self.weather = draft.load_weather(&self.settings.weather_city, self.settings.weather_position.as_ref());
         draft.key.clear();

@@ -100,9 +100,7 @@ impl App {
             self.agenda_panel(body, today, now);
         } else {
             self.month_grid_panel(body, today);
-            let left=body.shifted(-143.,0.);
-            self.paint_day(&left, env, now, today);
-            self.sync_caption(&body.shifted(-4.,154.),theme::GRAY);
+            self.paint_day(body, now, today);
         }
     }
 }

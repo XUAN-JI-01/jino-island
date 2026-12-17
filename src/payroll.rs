@@ -320,7 +320,8 @@ impl PayPortrait {
         c.fill(left, top, width, height, height / 2., rim);
         c.fill(left + 0.85, top + 0.8, width - 1.7, height - 2.4, (height - 2.4) / 2., pearl);
         crate::skin_paint::tone_since(ctx, layer, first, |color, _| color);
-        let face_rect = c.rect(x - 14., TRACK_CENTER - 8.5, 28., 16.);
+        let face_h = height - 3.;
+        let face_rect = c.rect(x - 14., TRACK_CENTER - face_h * 0.5, 28., face_h);
         crate::dabai_face::on_progress(c, face_rect, from, face, mix, time, gaze);
     }
 }
@@ -805,7 +806,7 @@ mod tests {
         assert!(reaction.get().is_none());
         for phase in ["working", "unpaid-break", "done"] {
             let shift = Summary { phase: phase.into(), ..Default::default() };
-            for progress in [0.0, 0.25, 0.50, 0.75, 1.0] {
+            for progress in [0.0, 0.25, 0.49, 0.50, 0.75, 1.0] {
                 let center = egui::pos2(TRACK_LEFT + progress * (TRACK_RIGHT - TRACK_LEFT), TRACK_CENTER);
                 let (_, idle, target, _) = frame(&mut pet, &shift, progress, None, None);
                 assert!(idle.center().distance(center) < 0.5, "{phase} at {progress}: {idle:?}");

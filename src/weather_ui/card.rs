@@ -2,6 +2,12 @@ use super::*;
 use egui::{CursorIcon, Id};
 
 impl App {
+    pub(crate) fn leave_forecast(&mut self) {
+        self.weather.picker_open = false;
+        self.weather_source.forecast_detail = false;
+        self.weather.show_week = false;
+    }
+
     fn forecast_refresh_control(&mut self, c: &Card) {
         let ready = self.weather_can_refresh();
         let text = if self.weather.loading {
@@ -172,12 +178,6 @@ impl App {
                 c.centered_text(100., WEATHER_H - 10., "CAMS · Open-Meteo", 8.5,
                     W::Regular, theme::GRAY, H::Center);
             }
-            c.centered_text(243., WEATHER_H - 10., crate::tr!("五日概览", "5 days"),
-                10., W::Semibold, theme::CYAN, H::Center);
-            if !self.weather.picker_open && c.hit(215., WEATHER_H - 18., 56., 16., "weather-back")
-                .on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                self.weather_source.forecast_detail = false;
-            }
         }
         if has_hours && !self.weather.picker_open {
             let toggle=c.hit(300.,103.,84.,14.,"weather-forecast-period").on_hover_cursor(CursorIcon::PointingHand);
@@ -190,6 +190,13 @@ impl App {
     pub(crate) fn page_weather(&mut self, c: &Card, header: &Card, env: &Env, cmds: &mut Vec<Cmd>) {
         self.weather_scene(c,env);
         self.forecast_refresh_control(header);
+        // Keep navigation independent of fetched days, provider credits and refresh state.
+        if self.weather_source.forecast_detail && header.card_action(
+            crate::paint::island_frame::END - 116., 64., "weather-back",
+            crate::tr!("返回概览", "Overview"), !self.weather.picker_open, false,
+        ) {
+            self.leave_forecast();
+        }
         let overview = !self.weather_source.forecast_detail
             && self.weather.snapshot.as_ref().is_some_and(|s| s.days.len() > 1);
         if self.weather.snapshot.is_some() {

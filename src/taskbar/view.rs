@@ -164,12 +164,15 @@ impl Runtime {
             hover_light(p,b,x,arrival,accent);
         }
         let y = b.center().y - arrival*z;
-        let at = |x: f32| pos2(b.left() + x, y);
-        let box_at = |x: f32, w: f32| Rect::from_center_size(at(x), vec2(w, b.height() - 8.));
+        let at = |x: f32| pos2(b.left() + l.stretch.local(x), y);
+        let box_at = |x: f32, w: f32| Rect::from_min_max(
+            pos2(at(x - w * 0.5).x, b.top() + 3. * z),
+            pos2(at(x + w * 0.5).x, b.bottom() - 3. * z),
+        );
         let mut action = None;
         let mut control = |x: f32, width: f32, cmd: Action, label: &str| {
-            let id = ui.id().with(("system", x.to_bits()));
-            let r = Rect::from_center_size(at(x), vec2(width, 42.)*z);
+            let id = ui.id().with(("system", std::mem::discriminant(&cmd)));
+            let r = box_at(x, width*z);
             let resp = ui.interact(r, id, if live { Sense::click() } else { Sense::hover() });
             let distance=pointer.map_or(2.,|pt|((pt.x-r.center().x)/(width*z)).abs());
             let weight=if resp.is_pointer_button_down_on(){-0.28}
@@ -195,10 +198,10 @@ impl Runtime {
             );
             control(59.*z, 30., Action::Search, crate::tr!("搜索", "Search"));
             if l.extended {control(91.*z,30.,Action::Tasks,crate::tr!("任务视图","Task view"));}
-            divider(ui, b.left() + l.left - 6.*z, y, ink);
+            divider(ui, at(l.left - 6.*z).x, y, ink);
         }
         if l.system {
-            let right = b.width() - l.right;
+            let right = l.width - l.right;
             control(
                 right + 22.*z,
                 30.,
@@ -324,25 +327,15 @@ impl Runtime {
                 live && motion,
             )
             .clamp(-0.48, 1.10);
-            let slide = motion::lift(
-                ui,
-                id.with("push"),
-                delta.signum() * (delta.abs() * 1.12).min(1.) * (2.1 - delta.abs()).clamp(0., 1.),
-                live && motion,
-            );
-            let pitch = l.pitch;
+            let pitch = hit.width();
             let bounce = (self.reveal - 1.).max(0.) * 1.35;
-            let size = (32.*z * (1. + t * 0.40 + bounce)).min(l.height - 14.*z);
-            let lift = ((1. + t * 5.8 + bounce * 6.)*z).min((l.height-size)*0.5 - 4.*z - arrival*z);
-            let displaced = (x + slide * 7.5*z).clamp(
-                start + size * 0.5,
-                start + l.slots as f32 * pitch - size * 0.5,
-            );
-            let center = at(displaced) - vec2(0., lift);
+            let size = (32.*z * (1. + t * 0.48 + bounce)).min(pitch - 3.*z).min(b.height() - 16.*z);
+            let lift = ((1. + t * 6. + bounce * 6.)*z).min((b.height()-size)*0.5 - 5.*z - arrival*z);
+            let center = pos2(hit.center().x, y - lift);
             let tile = Rect::from_center_size(center, Vec2::splat(size + 3.));
             let icon = Rect::from_center_size(center, Vec2::splat(size));
             if !self.icons.paint(ui,&row.app.target,icon,32.*z,
-                t.abs()<0.001 && slide.abs()<0.001 && bounce==0. && (arrival==0. || arrival==1.)) {
+                t.abs()<0.001 && (pitch-l.pitch).abs()<0.001 && bounce==0. && (arrival==0. || arrival==1.)) {
                 let key = match row
                     .app
                     .target
@@ -409,6 +402,9 @@ impl Runtime {
             if live {
                 if over {
                     hovered = Some(row.app.label.as_str());
+                    if !row.windows.is_empty() && !pressed {
+                        self.hover_app = Some((k, hit));
+                    }
                 }
                 if resp.clicked() {
                     action = Some(Action::Launch(k));
@@ -436,10 +432,10 @@ impl Runtime {
                 }
             }
         }
-        let right = b.width() - 46.*z;
+        let right = l.width - 46.*z;
         if icon_hit(
             ui,
-            end_button(at(b.width() - END_INSET*z),z),
+            end_button(at(l.width - END_INSET*z),z),
             "dock-tune",
             "settings-2",
             ink,
@@ -449,7 +445,7 @@ impl Runtime {
         }
         if l.clock {
             let clock_rect = box_at(right - 40.*z, 80.*z);
-            let center = clock_rect.center();
+            let center = pos2(clock_rect.center().x, y);
             ink_text(
                 ui,
                 center - vec2(0., 7.*z),
@@ -486,7 +482,7 @@ impl Runtime {
             }
         }
         if n > 0 {
-            divider(ui, b.right() - l.right + 6.*z, y, ink);
+            divider(ui, at(l.width - l.right + 6.*z).x, y, ink);
         }
         action
     }

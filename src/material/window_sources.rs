@@ -3,14 +3,14 @@
 use super::{Duration, Instant, ScreenRect};
 use windows::Win32::Foundation::E_ACCESSDENIED;
 use windows::{
-    core::{factory, Interface, PCWSTR},
+    core::{factory, Interface},
     Graphics::{
         Capture::{Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession},
         DirectX::{Direct3D11::IDirect3DDevice, DirectXPixelFormat},
         SizeInt32,
     },
     Win32::{
-        Foundation::{BOOL, E_FAIL, HMODULE, HWND, LPARAM, POINT, RECT, RPC_E_CHANGED_MODE, S_OK},
+        Foundation::{E_FAIL, HMODULE, HWND, RECT, RPC_E_CHANGED_MODE, S_OK},
         Graphics::{
             Direct3D::D3D_DRIVER_TYPE_HARDWARE,
             Direct3D11::*,
@@ -85,6 +85,7 @@ fn visible_behind(
 ) -> (Vec<Area>, Vec<ScreenRect>) {
     let mut slots = Vec::new();
     let mut uncovered = vec![rect];
+    let mut desktop = Vec::new();
     let mut cursor = island;
     let mut seen = Vec::new();
     while !uncovered.is_empty() && seen.len() < 512 {
@@ -122,21 +123,6 @@ fn visible_behind(
         let mut class = [0u16; 64];
         let n = unsafe { GetClassNameW(hwnd, &mut class) } as usize;
         let class = String::from_utf16_lossy(&class[..n]);
-        // PaintDesktop draws the shell's wallpaper into a small DIB. On desktops
-        // where Explorer has a real icon view, WGC may supply its pixels as usual.
-        if matches!(class.as_str(), "WorkerW" | "Progman")
-            && unsafe {
-                FindWindowExW(
-                    hwnd,
-                    None,
-                    windows::core::w!("SHELLDLL_DefView"),
-                    PCWSTR::null(),
-                )
-            }
-            .is_err()
-        {
-            continue;
-        }
         let eligible = can_sample(hwnd);
         // A wholly transparent utility overlay must not conceal all sources below it.
         if eligible && invisible_layer(hwnd) {
@@ -147,6 +133,15 @@ fn visible_behind(
             piece.outside(framed, &mut rest);
         }
         uncovered = rest;
+        // The shell is a composition boundary. Explorer may separate icons
+        // and wallpaper into different HWNDs, so stop walking Z order on these
+        // tiles. A deeper opaque capture would cover the live shell layer.
+        if matches!(class.as_str(), "WorkerW" | "Progman") {
+            if eligible {
+                desktop.extend(tiles);
+            }
+            continue;
+        }
         let sample = slots.iter().filter(|a: &&Area| a.sample).count() < WINDOW_LIMIT && eligible;
         let mut owner = 0u32;
         unsafe {
@@ -161,7 +156,8 @@ fn visible_behind(
             sample,
         });
     }
-    (slots, uncovered)
+    desktop.extend(uncovered);
+    (slots, desktop)
 }
 
 struct Apartment(bool);
@@ -749,6 +745,16 @@ impl WindowsBehind {
     }
 }
 
+// The shader uses alpha as the contribution of the refracted texture. Use
+// wallpaper only for tone and a subtle tint. DWM supplies the live icon layer
+// below this transparent window, even when monitor capture isn't available.
+pub(super) const PAPER_WEIGHT: u8 = 64;
+fn mark_wallpaper(pixels: &mut [u8]) {
+    for px in pixels.chunks_exact_mut(4) {
+        px[3] = PAPER_WEIGHT;
+    }
+}
+
 fn draw_wallpaper(rect: ScreenRect) -> Option<Vec<u8>> {
     // Paint only wallpaper, never the screen DC. This also works on a desktop
     // without Explorer, and neither a captured island nor private app content can appear here.
@@ -778,9 +784,7 @@ fn draw_wallpaper(rect: ScreenRect) -> Option<Vec<u8>> {
             let _ = GdiFlush();
             let bytes = if ok && !bits.is_null() {
                 let mut out = std::slice::from_raw_parts(bits.cast::<u8>(), len).to_vec();
-                for item in out.chunks_exact_mut(4) {
-                    item[3] = 255
-                }
+                mark_wallpaper(&mut out);
                 Some(out)
             } else {
                 None
@@ -923,5 +927,27 @@ mod tests {
         let at = a.pixel_offset(-8, 41);
         assert_eq!(&out[at..at + 4], &[0; 4]);
         assert_eq!(out.iter().filter(|&&v| v == 0).count(), 4);
+    }
+}
+
+#[test]
+fn desktop_is_translucent_only_on_uncovered_tiles() {
+    let canvas = ScreenRect::edges(-20, -4, -12, 1).unwrap();
+    let reserved = ScreenRect::edges(-18, -3, -15, 0).unwrap();
+    let mut paper = vec![255; canvas.data_size().unwrap()];
+    mark_wallpaper(&mut paper);
+    let mut tiles = vec![];
+    canvas.outside(reserved, &mut tiles);
+    let mut target = vec![0; paper.len()];
+    copy_tiles(canvas, &paper, canvas, &mut target, &tiles);
+    for y in canvas.y..canvas.end_y() {
+        for x in canvas.x..canvas.end_x() {
+            let a = target[canvas.pixel_offset(x, y)+3];
+            if (-18..-15).contains(&x) && (-3..0).contains(&y) {
+                assert_eq!(a, 0);
+            } else {
+                assert!((1..=80).contains(&a));
+            }
+        }
     }
 }

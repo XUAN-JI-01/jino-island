@@ -130,6 +130,9 @@ pub(crate) fn links(pins: &[PathBuf]) -> HashMap<PathBuf, PathBuf> {
 
 // Physical coordinates are essential on mixed-DPI displays with negative origins.
 // Only modify the taskbar owned by this UI thread. Leave Explorer untouched.
+#[derive(Clone, Copy)]
+pub(crate) enum Popup { Tray, Preview }
+
 pub(crate) fn place(
     x: i32,
     y: i32,
@@ -137,14 +140,14 @@ pub(crate) fn place(
     height: i32,
     exclude: bool,
     raised: bool,
-    popup_diameter: Option<i32>,
+    popup: Option<(Popup, i32)>,
 ) -> Option<isize> {
     unsafe {
         let mut after = HWND::default();
-        let name = if popup_diameter.is_some() {
-            w!("Jino · Tray")
-        } else {
-            w!("Jino · Dock")
+        let name = match popup {
+            Some((Popup::Tray, _)) => w!("Jino · Tray"),
+            Some((Popup::Preview, _)) => w!("Jino · Preview"),
+            None => w!("Jino · Dock"),
         };
         while let Ok(hwnd) = FindWindowExW(HWND::default(), after, None, name) {
             after = hwnd;
@@ -175,7 +178,7 @@ pub(crate) fn place(
             if !clip_round(
                 hwnd.0 as isize,
                 [0, 0, width, height],
-                popup_diameter.unwrap_or(i32::MAX),
+                popup.map_or(i32::MAX, |(_, diameter)| diameter),
             ) {
                 return None;
             }

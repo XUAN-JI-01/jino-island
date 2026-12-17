@@ -212,7 +212,7 @@ impl Geometry {
             for col in 0..columns {
                 let x = left + (2 * col + 1) * (right - left) / (2 * columns);
                 let pixel = &pixels[y * self.screen.stride() + 4 * x..][..4];
-                if pixel[3] >= 192 {
+                if pixel[3] >= 192 || pixel[3] == sources::PAPER_WEIGHT {
                     sum += 54 * u32::from(pixel[2]) + 183 * u32::from(pixel[1]) + 19 * u32::from(pixel[0]);
                     count += 1;
                 }
@@ -237,6 +237,7 @@ pub struct Backdrop {
     scratch: Vec<u8>,
     generation: u64,
     valid: bool,
+    from_desktop: bool,
     missing_since: Option<Instant>,
     reported_missing: bool,
 }
@@ -268,11 +269,17 @@ impl Backdrop {
             .ok_or("材质取样区域过大")?;
         self.scratch.clear();
         prepare_patch(&mut self.scratch, len);
-        let cached=self.valid && self.plate.as_ref().is_some_and(|p|p.geometry.screen==rect);
+        let cached=self.valid && self.from_desktop && self.plate.as_ref().is_some_and(|p|p.geometry.screen==rect);
         match self.desktop.capture(hwnd,omissions,rect,&mut self.scratch,cached) {
             desktop::Frame::Unchanged => return Ok(self.current(geometry)),
-            desktop::Frame::Fresh => self.sources=Default::default(),
-            desktop::Frame::Fallback => self.sources.paint(hwnd, omissions, rect, &mut self.scratch, Instant::now()),
+            desktop::Frame::Fresh => {
+                self.from_desktop = true;
+                self.sources = Default::default();
+            }
+            desktop::Frame::Fallback => {
+                self.from_desktop = false;
+                self.sources.paint(hwnd, omissions, rect, &mut self.scratch, Instant::now());
+            }
         }
         let previous = self.plate.get_or_insert_with(|| CleanPlate {
             bgra: Vec::new(),
@@ -328,6 +335,20 @@ mod tests {
                     usize::from(cover.intersect(p).is_none())
                 );
             }
+        }
+    }
+
+    #[test]
+    fn desktop_tint_is_valid_without_an_opaque_capture() {
+        let r = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(40., 32.));
+        for scale in [1., 1.25, 1.5, 2.] {
+            let g = Geometry::from_rects(r, r, (-1920, 80), scale).unwrap();
+            let mut data = vec![0; g.screen.data_size().unwrap()];
+            assert!(g.brightness(&data).is_none());
+            for px in data.chunks_exact_mut(4) {
+                px.copy_from_slice(&[255, 255, 255, sources::PAPER_WEIGHT]);
+            }
+            assert_eq!(g.brightness(&data), Some(1.));
         }
     }
 

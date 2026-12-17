@@ -39,25 +39,27 @@ struct SurfaceState {
 }
 
 #[cfg(all(windows, feature = "direct-composition"))]
-use std::sync::atomic::AtomicIsize;
+use std::sync::Mutex;
 #[cfg(all(windows, feature = "direct-composition"))]
 use windows::Win32::Graphics::DirectComposition::IDCompositionDevice;
 
 #[cfg(all(windows, feature = "direct-composition"))]
-static DCOMP_HWND: AtomicIsize = AtomicIsize::new(0);
+// Each top-level transparent viewport owns its own target. Resizing or
+// destroying a popup must leave the root window's composition state intact.
+static DCOMP_WINDOWS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 #[cfg(all(windows, feature = "direct-composition"))]
 static DCOMP_ERROR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 /// 查询此窗口是否已经启用 DirectComposition 透明交换链。
 #[cfg(all(windows, feature = "direct-composition"))]
 pub fn direct_composition_active(hwnd: isize) -> bool {
-    hwnd != 0 && DCOMP_HWND.load(Ordering::Relaxed) == hwnd
+    hwnd != 0 && DCOMP_WINDOWS.lock().unwrap().contains(&hwnd)
 }
 
 /// 判断根窗口能否使用空闲等待的重绘节奏。
 #[cfg(all(windows, feature = "direct-composition"))]
 pub fn has_direct_composition_surface() -> bool {
-    DCOMP_HWND.load(Ordering::Relaxed) != 0
+    !DCOMP_WINDOWS.lock().unwrap().is_empty()
 }
 
 /// 取出最近一次 DirectComposition 初始化或配置错误。
@@ -83,7 +85,7 @@ struct DirectCompositionTarget {
 #[cfg(all(windows, feature = "direct-composition"))]
 impl Drop for DirectCompositionTarget {
     fn drop(&mut self) {
-        let _ = DCOMP_HWND.compare_exchange(self.hwnd, 0, Ordering::Relaxed, Ordering::Relaxed);
+        DCOMP_WINDOWS.lock().unwrap().retain(|&hwnd| hwnd != self.hwnd);
     }
 }
 
@@ -163,7 +165,10 @@ fn configure_direct_composition(
     // wgpu-hal 已给 visual 设置交换链内容，此处提交 DComp 合成树。
     unsafe { target.device.Commit() }
         .map_err(|error| DirectComposition(format!("Commit：{error}")))?;
-    DCOMP_HWND.store(target.hwnd, Ordering::Relaxed);
+    let mut windows = DCOMP_WINDOWS.lock().unwrap();
+    if !windows.contains(&target.hwnd) {
+        windows.push(target.hwnd);
+    }
     Ok(())
 }
 
@@ -333,7 +338,7 @@ impl Painter {
             if !self.surfaces.contains_key(&viewport_id) {
                 #[cfg(all(windows, feature = "direct-composition"))]
                 if self.configuration.direct_composition && viewport_id == ViewportId::ROOT {
-                    return self.add_direct_composition_surface(window).await;
+                    return self.add_direct_composition_surface(viewport_id, window).await;
                 }
 
                 let surface = self.instance.create_surface(window)?;
@@ -382,8 +387,9 @@ impl Painter {
     }
 
     #[cfg(all(windows, feature = "direct-composition"))]
-    async fn add_direct_composition_surface(
+    pub async fn add_direct_composition_surface(
         &mut self,
+        viewport_id: ViewportId,
         window: Arc<winit::window::Window>,
     ) -> Result<(), crate::WgpuError> {
         let size = window.inner_size();
@@ -412,7 +418,7 @@ impl Painter {
             ));
         }
         self.install_surface(
-            ViewportId::ROOT,
+            viewport_id,
             SurfaceState {
                 surface,
                 width: size.width.max(1),

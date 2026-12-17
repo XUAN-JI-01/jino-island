@@ -6,7 +6,7 @@ impl App {
         env: &Env,
     ) -> Option<(&mut usize, usize)> {
         let list = self.calendar.agenda;
-        let xmax = if list { 378. } else { 234. };
+        let xmax = if list { 378. } else { 191. };
         if !(34.0..=xmax).contains(&pointer.x) || !(52.0..=208.).contains(&pointer.y) {
             return None;
         }
@@ -21,12 +21,11 @@ impl App {
         if !self.calendar.view.show_ended {
             daily.retain(|entry| !has_ended(entry.event, now));
         }
-        let pinned =
-            featured_index(&daily, self.calendar.view.focus.as_deref(), now).is_some() as usize;
         let count = daily.len() + self.calendar_upcoming_entries(day, today, now).len();
+        let capacity = DAY_ROWS + usize::from(!daily.is_empty());
         Some((
             &mut self.calendar.view.first,
-            count.saturating_sub(pinned + DAY_ROWS),
+            count.saturating_sub(capacity),
         ))
     }
     pub(crate) fn mail_event_ignored(&self, m: &mail::Meeting) -> bool {
@@ -142,7 +141,10 @@ impl App {
                 crate::tr!("同步这个月份", "Sync this month"),
             )
         };
-        c.text(376., 44., &label, 7.4, W::Regular, muted, H::Right);
+        let label = if label.is_empty() && !self.calendar_configs().is_empty() {
+            crate::tr!("同步", "Sync").to_owned()
+        } else { label };
+        c.centered_text(352., 40.5, &c.fit(&label, 8.5, W::Regular, 52.), 8.5, W::Regular, muted, H::Center);
         if !state.loading
             && !self.calendar_configs().is_empty()
             && c.hit(326., 33., 52., 15., "calendar-sync")

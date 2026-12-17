@@ -261,6 +261,15 @@ impl DotGrid {
         } else { origin };
         Some(Self {origin, pitch, side, ppp})
     }
+    // The payroll capsule has less than two physical pixels per cell at 100%.
+    // Retain fractional pitch and integrate coverage, with a smaller optical gap.
+    fn compact(bounds: Rect, ppp: f32) -> Self {
+        let pitch = (bounds.width() / 15.).min(bounds.height() / 10.) * ppp;
+        let side = pitch - (pitch * 0.12).min(0.55);
+        let extent = vec2(14., 9.) * pitch + Vec2::splat(side);
+        Self { origin: bounds.center() * ppp - extent * 0.5, pitch, side, ppp }
+    }
+
     fn cell(&self, col: usize, row: usize) -> Rect {
         let at = self.origin + vec2(col as f32, row as f32) * self.pitch;
         Rect::from_min_size(at / self.ppp, Vec2::splat(self.side / self.ppp))
@@ -321,12 +330,11 @@ fn draw(painter: &Painter, rect: Rect, from: usize, to: usize, mix: f32, style: 
     let bounds=if matches!(style,FaceStyle::Robot) {Rect::from_center_size(center,vec2(61.,28.)*u)}else{rect};
     if matches!(style, FaceStyle::Progress) {
         let ppp=painter.ctx().pixels_per_point();
-        let step=(bounds.height()*ppp/10.).min(bounds.width()*ppp/15.);
-        let side=step.ceil().min((step-0.3).round().max(1.));
-        for (i,color) in pose.colors(true).into_iter().enumerate() {
-            if color.a()==0 {continue;}
-            let origin=(center.to_vec2()*ppp+vec2((i%15) as f32-7.,(i/15) as f32-4.5)*step-Vec2::splat(side*0.5)).round();
-            mesh.add_colored_rect(Rect::from_min_size((origin/ppp).to_pos2(),Vec2::splat(side/ppp)),color);
+        let grid = DotGrid::compact(bounds, ppp);
+        for (i, color) in pose.colors(true).into_iter().enumerate() {
+            if color.a() > 0 {
+                paint_led(&mut mesh, grid.cell(i % 15, i / 15), color, ppp);
+            }
         }
     } else {
         let scale=painter.ctx().pixels_per_point();

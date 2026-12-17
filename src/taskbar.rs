@@ -18,6 +18,8 @@ pub(crate) mod art;
 mod motion;
 #[cfg(windows)]
 mod tray;
+#[cfg(windows)]
+mod preview;
 #[cfg(all(windows, feature = "sdk-material"))]
 type Gpu<'a> = Option<&'a eframe::egui_wgpu::RenderState>;
 #[cfg(all(windows, not(feature = "sdk-material")))]
@@ -156,6 +158,7 @@ pub(crate) struct Runtime {
     status: Status,
     reveal: f32,
     local_pointer:Option<egui::Pos2>,
+    hover_app: Option<(usize, Rect)>,
     badges: Vec<u16>,
     preview_loaded: bool,
     items: Vec<Item>,
@@ -196,10 +199,12 @@ struct Live {
     region: Option<[i32; 4]>,
     hwnd: isize,
     panel: tray::Panel,
+    windows: preview::Preview,
     surface: tray::Surface,
     checked: Option<(Instant, [i32; 4], bool)>,
     dodge: motion::Dodge,
     spring: motion::Spring,
+    hover: motion::Hover,
     sampled: Option<Instant>,
     entered: Instant,
     placement: Option<(i32, i32, i32, i32, bool, bool)>,
@@ -255,11 +260,13 @@ impl Live {
             placement: None,
             hwnd: 0,
             panel: Default::default(),
+            windows: Default::default(),
             surface: Default::default(),
             region: None,
             checked: None,
             dodge: Default::default(),
             spring: Default::default(),
+            hover: Default::default(),
             active: 0,
             pins: vec![],
             running: false,
@@ -470,7 +477,7 @@ impl App {
             state.live = None;
             return None;
         }
-        let layout = Layout::with_power(pref, state.items.len(), available, env.battery.is_some());
+        let mut layout = Layout::with_power(pref, state.items.len(), available, env.battery.is_some());
         let bottom = self.settings.dock != crate::model::Dock::Bottom;
         let baseline = if bottom {
             d.work.bottom.min(d.bottom_edge())
@@ -501,7 +508,8 @@ impl App {
             live.checked = None;
             false
         };
-        let pointer = native::cursor().map(|(x, y)| {
+        let cursor = native::cursor();
+        let pointer = cursor.map(|(x, y)| {
             (
                 (x - mid).abs() as f32 / scale,
                 if bottom {
@@ -514,8 +522,13 @@ impl App {
         if !layout.system {
             live.panel.close();
         }
-        let engaged = state.drag.is_some() || state.confirm.is_some() || live.panel.open;
-        let active = pointer.is_some_and(|(dx, dist)| {
+        let engaged = state.drag.is_some() || state.confirm.is_some() || live.panel.open || live.windows.open();
+        let over_frame = cursor.is_some_and(|(px, py)| {
+            live.placement.zip(live.region).is_some_and(|((x,y,..),[l,t,r,b])| {
+                (x+l..x+r).contains(&px) && (y+t..y+b).contains(&py)
+            })
+        });
+        let active = over_frame || pointer.is_some_and(|(dx, dist)| {
             dx < layout.width / 2. + 6. && (-3.0..=layout.height + 16.).contains(&dist)
         });
         let at_edge = pointer
@@ -547,6 +560,7 @@ impl App {
         let closed = !expanded && t <= 0.001;
         if closed && hidden {
             // Omitting the child viewport removes its HWND and input surface.
+            live.windows.close();
             live.placement = None;
             live.surface = Default::default();
             live.hwnd = 0;
@@ -555,10 +569,15 @@ impl App {
         }
         let raised = !smart || (covered && !hidden);
         state.reveal = t;
+        // Clip a stable native envelope instead of reallocating the swapchain
+        // on every spring frame. Only the rounded visible region accepts input.
+        let room = if motion { motion::Stretch::room(layout, available) } else { Vec2::ZERO };
+        let focus = cursor.filter(|_| over_frame).map(|(px,_)| (px-mid) as f32 / scale + layout.width * 0.5);
+        layout.stretch = live.hover.advance(ctx, layout, room, focus, engaged, motion && expanded && t >= 0.999);
         let size = if closed {
             vec2(68., 12.)
         } else {
-            vec2(layout.width, layout.height)
+            vec2(layout.width, layout.height) + room
         };
         let (w, h) = (
             (size.x * scale).round() as i32,
@@ -585,6 +604,8 @@ impl App {
         let id = egui::ViewportId::from_hash_of("jino-floating-dock");
         let mut action = None;
         let mut close = false;
+        let mut dock = [x, y, w, h];
+        state.hover_app = None;
         ctx.show_viewport_immediate(id, viewport, |child, _| {
             if child.viewport_id() != id {
                 return;
@@ -604,7 +625,8 @@ impl App {
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
                 .show(child, |ui| {
-                    let b = ui.max_rect();
+                    let canvas = ui.max_rect();
+                    let b = canvas;
                     if b.width() + 1.5 < size.x || b.height() + 1.5 < size.y {
                         child.request_repaint();
                         return;
@@ -613,8 +635,10 @@ impl App {
                     // Only real egui responses dispatch commands.
                     state.local_pointer=native::cursor().map(|(px,py)| b.min+vec2((px-x) as f32,(py-y) as f32)/scale)
                         .filter(|p|b.contains(*p));
+                    let b = layout.stretch.rect(canvas, layout, bottom);
                     let handle = motion::bounds(b, t, bottom);
-                    let bounds = motion::pixels(handle, b, w, h);
+                    let bounds = motion::pixels(handle, canvas, w, h);
+                    dock = [x + bounds[0], y + bounds[1], bounds[2]-bounds[0], bounds[3]-bounds[1]];
                     let live = state.live.as_mut().unwrap();
                     if live.region != Some(bounds) && native::clip(live.hwnd, bounds) {
                         live.region = Some(bounds);
@@ -670,11 +694,25 @@ impl App {
         if action.is_some() && action != Some(Action::Tray) {
             live.panel.close();
         }
+        if action.is_some() || live.panel.open || state.drag.is_some() || state.confirm.is_some() || t < 0.999 {
+            live.windows.close();
+        } else {
+            let target = state.hover_app.map(|(idx, rect)| (idx, x + (rect.center().x * scale).round() as i32));
+            if let Some(selected) = live.windows.show(
+                ctx, &state.items, target, dock, bottom, scale, d.work, key.4, look, gpu,
+            ) {
+                if !native::activate(&selected, false) {
+                    live.sampled = None;
+                    self.say(crate::tr!("窗口已变化，请重试", "Window unavailable. Try again."));
+                }
+                return None;
+            }
+        }
         if live.panel.open {
-            let anchor = x + ((layout.width - layout.right + 51.*layout.zoom) * scale).round() as i32;
+            let anchor = dock[0] + (layout.stretch.local(layout.width - layout.right + 51.*layout.zoom) * scale).round() as i32;
             if let Some(entry) = live
                 .panel
-                .show(ctx, anchor, y, h, bottom, scale, d.work, key.4, look, gpu)
+                .show(ctx, anchor, dock[1], dock[3], bottom, scale, d.work, key.4, look, gpu)
             {
                 match entry {
                     tray::Entry::Button(name, _) => {
@@ -818,6 +856,7 @@ struct Look {
 }
 #[derive(Clone, Copy)]
 struct Layout {
+    stretch: motion::Stretch,
     width: f32,
     height: f32,
     pitch: f32,
@@ -863,6 +902,7 @@ impl Layout {
             count
         };
         Self {
+            stretch: Default::default(),
             width: (left + right + pitch * slots as f32 + pager)*zoom,
             height: height*zoom,
             pitch: pitch*zoom,

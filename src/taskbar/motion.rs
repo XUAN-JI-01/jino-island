@@ -128,3 +128,137 @@ fn hover_respects_different_refresh_rates_and_reduced_motion() {
         assert_eq!((s.x, s.v), (0., 0.));
     }
 }
+
+// One monotone map for every slot boundary, separator, hit target and popup.
+// The focus is measured against the resting dock so growth cannot feed back
+// into the cursor measurement. Its derivative tapers to zero at the shoulders.
+#[derive(Default, Clone, Copy)]
+pub(super) struct Stretch {
+    focus: f32,
+    spread: f32,
+    pad: f32,
+    rise: f32,
+    reach: f32,
+}
+impl Stretch {
+    pub(super) fn room(l: Layout, available: f32) -> Vec2 {
+        vec2((available - l.width).clamp(0., 88. * l.zoom), 16. * l.zoom)
+    }
+    fn new(l: Layout, room: Vec2, focus: f32, strength: f32) -> Self {
+        let side = room.x * 0.5 * strength.clamp(0., 1.);
+        Self {
+            focus: focus.clamp(0., l.width),
+            spread: side * 0.84,
+            pad: side * 0.16,
+            rise: room.y * strength.clamp(0., 1.),
+            reach: l.pitch * 2.75,
+        }
+    }
+    fn offset(self, x: f32) -> f32 {
+        if self.spread == 0. {
+            return 0.;
+        }
+        let u = ((x - self.focus) / self.reach).clamp(-1., 1.);
+        self.spread * u * (1.5 - 0.5 * u * u)
+    }
+    pub(super) fn local(self, x: f32) -> f32 {
+        x + self.offset(x) - self.offset(0.) + self.pad
+    }
+    pub(super) fn rect(self, b: Rect, l: Layout, bottom: bool) -> Rect {
+        let x = b.center().x - l.width * 0.5;
+        let h = l.height + self.rise;
+        let top = if bottom { b.bottom() - h } else { b.top() };
+        Rect::from_min_max(
+            pos2(x + self.offset(0.) - self.pad, top),
+            pos2(x + l.width + self.offset(l.width) + self.pad, top + h),
+        )
+        .intersect(b)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Hover {
+    amount: Spring,
+    axis: Spring,
+}
+impl Hover {
+    pub(super) fn advance(
+        &mut self,
+        ctx: &egui::Context,
+        l: Layout,
+        room: Vec2,
+        cursor: Option<f32>,
+        keep: bool,
+        enabled: bool,
+    ) -> Stretch {
+        let now = ctx.input(|i| i.time);
+        let target = if cursor.is_some() || keep { 1. } else { 0. };
+        let focus = cursor.unwrap_or(self.axis.x);
+        let track = enabled && self.amount.x > 0.001;
+        let sliding = self.axis.update(focus, now, track && cursor.is_some());
+        let moving = self.amount.update(target, now, enabled);
+        if sliding || moving {
+            ctx.request_repaint();
+        }
+        if !enabled {
+            return Stretch::default();
+        }
+        Stretch::new(l, room, self.axis.x, self.amount.x)
+    }
+}
+
+#[test]
+fn hover_map_keeps_endpoints_clips_and_slots_together() {
+    for size in [80, 100, 140] {
+        for available in [260., 650., 1600.] {
+            let l = Layout::new(
+                &Preferences {
+                    size,
+                    ..Default::default()
+                },
+                6,
+                available,
+            );
+            let room = Stretch::room(l, available);
+            let b = Rect::from_min_size(egui::Pos2::ZERO, vec2(l.width, l.height) + room);
+            for center in [0., l.left, l.width * 0.5, l.width - l.right, l.width] {
+                for step in [0., 0.3, 0.75, 1.] {
+                    let map = Stretch::new(l, room, center, step);
+                    for bottom in [false, true] {
+                        let frame = map.rect(b, l, bottom);
+                        assert!(b.contains_rect(frame));
+                        assert!(
+                            frame.width() + 0.01 >= l.width && frame.width() <= available + 0.01
+                        );
+                        assert!(
+                            (if bottom {
+                                b.bottom() - frame.bottom()
+                            } else {
+                                frame.top()
+                            })
+                            .abs()
+                                < 0.01
+                        );
+                        if step > 0. && room.x > 1. {
+                            assert!(frame.width() > l.width);
+                        }
+                        assert!(map.local(l.width) <= frame.width() + 0.01);
+                        for x in 0..l.width as usize {
+                            assert!(map.local(x as f32 + 1.) >= map.local(x as f32) + 0.99);
+                        }
+                        for scale in [1., 1.25, 1.5, 2.] {
+                            let clip = pixels(
+                                frame,
+                                b,
+                                (b.width() * scale).round() as i32,
+                                (b.height() * scale).round() as i32,
+                            );
+                            assert!((clip[0] as f32 - frame.left() * scale).abs() <= 1.);
+                            assert!((clip[3] as f32 - frame.bottom() * scale).abs() <= 1.);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

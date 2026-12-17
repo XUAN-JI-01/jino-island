@@ -55,8 +55,8 @@ impl App {
         }
     }
     pub(crate) fn weather_tick(&mut self) {
-        if self.page != WEATHER_PAGE {
-            self.weather.picker_open = false;
+        if self.page != WEATHER_PAGE || !self.open || self.desk.view != crate::capsule_desk::View::Original {
+            self.leave_forecast();
         }
         let enabled = self.module_on(WEATHER_PAGE);
         let source = &mut self.weather_source;
@@ -114,6 +114,7 @@ impl App {
         if !self.module_on(WEATHER_PAGE) {
             return;
         }
+        self.leave_forecast();
         if self.uses_qweather() {
             let choice = position
                 .as_ref()

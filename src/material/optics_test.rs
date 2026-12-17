@@ -46,7 +46,7 @@ fn liquid_gpu_125() {
         bytes_per_row: Some(4 * w),
         rows_per_image: Some(h),
     };
-    for (n, day) in [0., 1., 0., 1.].into_iter().enumerate() {
+    for (n, day) in [0., 1., 0., 1., 0., 1.].into_iter().enumerate() {
         let mut frame = Frame {
             capture: [0., 0., w as f32, h as f32],
             body: if n < 2 {
@@ -82,7 +82,9 @@ fn liquid_gpu_125() {
                         (v * 2 / 3) as u8
                     })
                 }
-                pixels.push(255);
+                // Two extra frames simulate wallpaper-only fallback with desktop icons
+                // supplied by DWM beneath the final premultiplied surface.
+                pixels.push(if n >= 4 { 64 } else { 255 });
             }
         }
         q.write_texture(src.as_image_copy(), &pixels, layout, size);
@@ -122,7 +124,12 @@ fn liquid_gpu_125() {
         {
             let bytes = slice.get_mapped_range();
             assert_eq!(bytes[3], 0);
-            assert_eq!(bytes[((h / 2 * w + w / 2) * 4 + 3) as usize], 255);
+            let center_alpha = bytes[((h / 2 * w + w / 2) * 4 + 3) as usize];
+            if n >= 4 {
+                assert!((70..=145).contains(&center_alpha), "desktop was obscured: {center_alpha}");
+            } else {
+                assert_eq!(center_alpha, 255);
+            }
             for (out, layer) in pixels.chunks_exact_mut(4).zip(bytes.chunks_exact(4)) {
                 for k in 0..3 {
                     out[k] = layer[k].saturating_add(

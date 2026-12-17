@@ -30,7 +30,18 @@ fn week(c: &Card, days: &[weather::Day]) {
 
     for (i,day) in shown.iter().enumerate() {
         let x=24.+(i as f32+0.5)*371./shown.len() as f32;
-        c.centered_text(x,122.,day.display_label(),9.,W::Semibold,theme::WHITE,H::Center);
+        let label = day.display_label();
+        if let Ok(date) = chrono::NaiveDate::parse_from_str(&day.date, "%Y-%m-%d") {
+            let stamp = date.format("%m/%d").to_string();
+            let width = c.text_w(&stamp, 8., W::Regular);
+            let short = if label == "Tomorrow" { "Tmr" } else { label };
+            let short = c.fit(short, 9., W::Semibold, 46. - width);
+            let left = x - (c.text_w(&short, 9., W::Semibold) + 3. + width) * 0.5;
+            c.centered_text(left, 122., &short, 9., W::Semibold, theme::WHITE, H::Left);
+            c.centered_text(2.*x-left, 122., &stamp, 8., W::Regular, theme::GRAY, H::Right);
+        } else {
+            c.centered_text(x, 122., label, 9., W::Semibold, theme::WHITE, H::Center);
+        }
         let wet=day.rain>=20;
         icon(c,x-if wet {10.} else {0.},134.,13.,weather::kind(day.code,true));
         if wet {c.centered_text(x+1.,134.,&format!("{}%",day.rain),8.,W::Regular,RAIN,H::Left);}

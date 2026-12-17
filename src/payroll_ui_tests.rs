@@ -22,7 +22,7 @@ fn capsule_desk_payroll_progress_uses_the_full_rail_and_live_dabai() {
     let clock = |minutes| (now + chrono::Duration::minutes(minutes)).format("%H:%M").to_string();
     // A completed real shift even when this test runs just after midnight.
     let finished = if now.hour() >= 8 { ("00:00", "08:00") } else { ("16:00", "00:00") };
-    for skin in [Skin::GlassDark, Skin::Classic, Skin::Liquid] {
+    for skin in [Skin::GlassDark, Skin::GlassLight, Skin::Classic, Skin::Liquid] {
         h.app.settings.skin = skin;
         for (status, file) in [
             ("上班中", "v301-payroll-working.png"),
@@ -37,7 +37,7 @@ fn capsule_desk_payroll_progress_uses_the_full_rail_and_live_dabai() {
                 days = [false; 7];
                 days[(now.weekday().num_days_from_monday() as usize + 1) % 7] = true;
                 ("09:00".into(), "18:00".into())
-            } else if done { (finished.0.into(), finished.1.into()) } else { (clock(-150), clock(240)) };
+            } else if done { (finished.0.into(), finished.1.into()) } else { (clock(-196), clock(204)) };
             let breaks = if status == "休息中" {
                 serde_json::json!([{"from": clock(-25), "to": clock(35), "paid": false}])
             } else {
@@ -50,6 +50,7 @@ fn capsule_desk_payroll_progress_uses_the_full_rail_and_live_dabai() {
             h.app.show_page(crate::app::PAYROLL_PAGE);
             let snapshot = match (skin, status) {
                 (Skin::GlassDark, _) => file,
+                (Skin::GlassLight, "上班中") => "payroll-light-49.png",
                 (Skin::Classic, "上班中") => "v301-payroll-classic.png",
                 (Skin::Liquid, "上班中") => "v301-payroll-liquid.png",
                 (Skin::Liquid, "已下班") => "v301-payroll-100.png",

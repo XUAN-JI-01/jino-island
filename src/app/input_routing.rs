@@ -4,6 +4,20 @@ impl App {
     pub(super) fn handle_page_input(&mut self, ctx:&egui::Context, env:&Env, inside:bool, hovered:bool, content:Pos2) {
         let (escape, back, forward, dy) = ctx.input(|i| (i.key_pressed(egui::Key::Escape),
             i.key_pressed(egui::Key::ArrowLeft), i.key_pressed(egui::Key::ArrowRight), i.raw_scroll_delta.y));
+        if escape && self.open && self.page == WEATHER_PAGE
+            && self.desk.view == crate::capsule_desk::View::Original && !self.desk.overflow
+            && self.subpage.is_none() && !self.is_editing()
+            && (self.weather.picker_open || self.weather_source.forecast_detail)
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            if self.weather.picker_open {
+                self.weather.picker_open = false;
+            } else {
+                self.leave_forecast();
+            }
+            self.wheel_delta = 0.;
+            return;
+        }
         if escape && self.editing_home() { self.layout_escape();return; }
         if self.music_volume_open && ctx.input_mut(|i|i.consume_key(egui::Modifiers::NONE,egui::Key::Escape)) {
             self.music_volume_open = false;
