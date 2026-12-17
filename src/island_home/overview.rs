@@ -154,16 +154,6 @@ impl App {
                 if i==25 {self.dabai.usage.open=true;}
                 next = Some(Tab::Page(page));
             }
-            if hit.hovered() {
-                c.fill(
-                    b.left(),
-                    b.top(),
-                    b.width(),
-                    b.height(),
-                    9.,
-                    crate::paint::alpha(self.tab_color(&Tab::Page(page)), 0.10),
-                );
-            }
         }
         if i >= 10 && page.is_some_and(|p| !self.module_on(p)) {
             c.centered_text(

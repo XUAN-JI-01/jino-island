@@ -402,14 +402,15 @@ fn home_preview_124(){
  h.app.settings.dabai.home_tile_positions.insert(8,[0,120,0]);
  for _ in 0..4{draw(&mut h,vec![],size,1.);}
  assert!(!h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="自由排列")));
- click(&mut h,"天气组合");
+ assert!(!h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="天气组合")));
+ click(&mut h,"恢复默认");
  for _ in 0..3{draw(&mut h,vec![],size,1.);}
  assert!(!h.app.overview_mode());
  click(&mut h,"保存");
  assert!(h.app.overview_mode());
  assert_eq!(h.app.settings.dabai.home_tile_positions[&8],[0,120,0]);
  let saved=crate::model::Settings::load().dabai;
- assert!(saved.atmosphere.board.unwrap().iter().any(|t|t[0]==10));
+ assert!(saved.atmosphere.board.unwrap().iter().any(|t|t[0]==7));
  assert_eq!(saved.atmosphere.overview,Some(true));
  let Some(dir)=std::env::var_os("JINO_STATUS_SHOTS")else{return};
  for (name,w,scale) in [("clipboard-settings",845.,1.),("shelf-settings",845.,1.),("home-fixed",805.,1.),("home-library",805.,1.),("home-adjust",805.,1.),("home-small",705.,1.25),("tools",840.,1.),("tools-guide",740.,1.),("tools-small",705.,1.25),("jimeng-list",842.,1.),("jimeng-add",842.,1.)]{

@@ -9622,13 +9622,13 @@ fn shoot_feature(h:&mut H,raster:&mut crate::preview_raster::Raster,dest:&std::p
     let ppp=2.0;let (w,hgt)=(crate::app::CANVAS_W,WIN_H);
     for f in 0..frames {
         h.t+=1.0/60.0;
-        let env=Env{t:h.t,clock:"09:41:00".into(),today:today.into(),date:"12月14日 周一".into(),battery:h.power.0,charging:h.power.1,volume:h.system_volume.or(h.media.volume),cursor,bt:h.bt.clone(),receivers:h.receivers.clone(),bt_ready:true,receivers_ready:true,media:h.media.clone(),..Default::default()};
+        let env=Env{t:h.t,recording:name.starts_with("material-"),clock:"09:41:00".into(),today:today.into(),date:"12月14日 周一".into(),battery:h.power.0,charging:h.power.1,volume:h.system_volume.or(h.media.volume),cursor,bt:h.bt.clone(),receivers:h.receivers.clone(),bt_ready:true,receivers_ready:true,media:h.media.clone(),..Default::default()};
         let raw=egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(w,hgt))),time:Some(h.t),focused:true,
             events:cursor.map(|pos|{
                 let mut events=vec![egui::Event::PointerMoved(pos)];
-                if f==0 && matches!(name,"press-down"|"press-release"|"lightstep-04"|"lightstep-16"|"glass-down"|"glass-release"){
+                if f==0 && (name.ends_with("-finger") || matches!(name,"press-down"|"press-release"|"lightstep-04"|"lightstep-16"|"glass-down"|"glass-release")){
                     events.push(egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,
-                        pressed:matches!(name,"press-down"|"lightstep-04"|"glass-down"),modifiers:Default::default()});
+                        pressed:name.ends_with("-finger") || matches!(name,"press-down"|"lightstep-04"|"glass-down"),modifiers:Default::default()});
                 }
                 events
             }).unwrap_or_default(),
@@ -12890,4 +12890,56 @@ fn press_reflection_gallery(){
     assert!(last(&h).is_some_and(|(frame,n)|frame>old.unwrap().0 && n>=3));
     shot(&mut h,"glass-reflection",2,Some(loc));
     shot(&mut h,"glass-release",1,Some(loc));
+}
+
+#[test]
+#[ignore="Isolated press feedback, home tiles and all five system instruments"]
+fn material_cards_gallery(){
+    use crate::dabai::Tab;
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let dest=std::path::PathBuf::from(std::env::var_os("CAPSULE_DESK_SHOTS").unwrap());
+    for name in ["cpu","gpu","memory","disk","network","home","home-glass","clock","calendar","home-light","bare"]{
+        let mut h=H::new();
+        let perf=matches!(name,"cpu"|"gpu"|"memory"|"disk"|"network");
+        h.app.settings.visible_pages.fill(true);
+        h.app.settings.skin=if name=="home-glass"{crate::model::Skin::GlassDark}else{crate::model::Skin::Classic};
+        h.app.settings.settings_theme=if name=="home-light"{crate::settings_theme::SettingsTheme::Light}else{crate::settings_theme::SettingsTheme::Dark};
+        h.app.settings.dabai.atmosphere.overview=Some(true);
+        let tab=if perf{
+            performance_overview_tests::fill_performance_review(&mut h);
+            h.app.performance.view=Some(crate::performance::View::Overview);
+            Tab::Page(crate::app::PERFORMANCE_PAGE)
+        }else{
+            h.app.dabai.controls=crate::control_page::State::preview(true,true,&[("display","显示器",Some(67),false)],true);
+            h.system_volume=Some((38,false));
+            h.app.performance.latest.cpu=Some(37.);
+            h.app.performance.latest.cpu_mhz=Some(3200.);
+            h.app.performance.latest.memory=Some((11<<30,32<<30));
+            for n in [12.,29.,41.,81.,46.,22.,31.,59.,47.,37.]{let mut sample=h.app.performance.latest.clone();sample.cpu=Some(n);
+                h.app.performance.history.push_back((std::time::Instant::now(),sample));}
+            h.app.dabai.home.storage=Some((h.t,256<<30,177<<30));
+            h.bt=vec![crate::bt::Device{id:"demo".into(),name:"键盘".into(),connected:true,battery:Some(81),kind:crate::bt::DeviceKind::Keyboard,..Default::default()}];
+            Tab::Home
+        };
+        h.app.show_page(3);h.app.choose_tab(&tab);h.app.forced_open_until=30.;
+        let mut raster=feature_raster();
+        let mut shot=|h:&mut H,stage:&str,n,at|shoot_feature(h,&mut raster,&dest,&format!("material-{name}-{stage}"),n,at,"2026-12-08");
+        shot(&mut h,"rest",82,None);
+        let r=if perf{
+            h.ctx.read_response(egui::Id::new(("card",true,("performance-card",name)))).expect("metric")
+        }else{
+            let index=if name=="calendar"{4usize}else{2usize};
+            h.ctx.read_response(egui::Id::new(("card",true,("overview-tile",index)))).expect("tile")
+        }.rect;
+        let at=if name=="bare" {h.ctx.read_response(egui::Id::new(("card",true,("desk-tab",Tab::Controls)))).expect("toolbar control").rect.center()}
+            else if name=="clock" {egui::pos2(r.center().x,r.top()-19.)}
+            else{r.center()};
+        let read=|h:&H|h.ctx.data(|d|d.get_temp::<(u64,usize)>(egui::Id::new("press-reflection-qa")));
+        shot(&mut h,"hover",3,Some(at));
+        assert!(read(&h).is_none());
+        shot(&mut h,"finger",7,Some(at));
+        let sample=read(&h);
+        assert!(sample.is_some_and(|(_,n)|n>=2),"{name}: {sample:?} at {at:?} in {r:?}");
+        assert_eq!(crate::visual::emission::count(&h.ctx),0);
+    }
 }

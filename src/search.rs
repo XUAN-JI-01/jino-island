@@ -68,6 +68,8 @@ pub(crate) struct Search {
     pub conflict: bool,
     launcher:bool,
     start:bool,
+    pointer:Option<(i32,i32)>,
+    place_passes:u8,
     anchor:Option<(crate::display_layout::Bounds,f32,bool)>,
     grid_page:usize,
     was_focused:bool,
@@ -93,7 +95,14 @@ impl Search {
         self.request();
         self.launcher=true;
     }
+    pub fn request_at(&mut self,point:Option<(i32,i32)>){
+        self.request();
+        self.pointer=point.or_else(crate::system::task_windows::cursor);
+        self.place_passes=3;
+    }
     pub fn request(&mut self) {
+        self.pointer=None;
+        self.place_passes=0;
         self.launcher=false;self.start=false;self.anchor=None;self.grid_page=0;self.was_focused=false;
         self.open = true;
         self.first = true;
@@ -428,6 +437,29 @@ impl Search {
         chosen
     }
 }
+// The cursor and Windows work areas are both physical desktop pixels.
+// Resolve by the whole screen first (the cursor may be over a taskbar).
+fn at_pointer(displays:&[crate::display_layout::Display],p:(i32,i32),zoom:f32)->Option<([i32;4],f32)> {
+    let d=displays.iter().filter(|d|d.work.right>d.work.left && d.work.bottom>d.work.top && d.bounds.right>d.bounds.left && d.bounds.bottom>d.bounds.top)
+        .min_by_key(|d|{
+            let b=d.bounds;
+            let dx=i64::from(p.0)-i64::from(p.0.clamp(b.left,b.right-1));
+            let dy=i64::from(p.1)-i64::from(p.1.clamp(b.top,b.bottom-1));
+            dx*dx+dy*dy
+        })?;
+    let s=d.scale(zoom).max(0.5);
+    let b=d.work;
+    let axis=|v:i32,lo:i32,hi:i32,extent:f32,anchor:f32|{
+        let gap=((10.*s).round() as i32).min((hi-lo)/12);
+        let span=((extent*s).round() as i32).min(hi-lo-2*gap).max(1);
+        ((v-(anchor*s).round() as i32).clamp(lo+gap,hi-gap-span),span)
+    };
+    // Put the middle of the search field at the hotkey position.
+    let (x,w)=axis(p.0,b.left,b.right,596.,298.);
+    let (y,h)=axis(p.1,b.top,b.bottom,444.,38.);
+    Some(([x,y,w,h],s))
+}
+
 impl App {
     pub fn search_viewport(&mut self, ctx: &egui::Context, locked: bool) -> Option<Cmd> {
         let state = &mut self.dabai.search;
@@ -470,7 +502,11 @@ impl App {
             .with_title(if state.start{"Jino · 开始"}else if state.launcher{"Jino · 启动台"}else{"Jino · 搜索"})
             .with_icon(crate::theme::app_icon()).with_taskbar(false).with_decorations(false)
             .with_transparent(true).with_resizable(false).with_active(true).with_always_on_top();
-        if let Some((b,s,bottom))=state.anchor {
+        let pointer=state.pointer.and_then(|p|at_pointer(&self.displays,p,ctx.zoom_factor()));
+        if let Some(([x,y,w,h],s))=pointer {
+            size=vec2(w as f32,h as f32)/s;
+            builder=builder.with_position(egui::pos2(x as f32/s,y as f32/s));
+        }else if let Some((b,s,bottom))=state.anchor {
             let available=vec2((b.right-b.left) as f32,(b.bottom-b.top) as f32)/s;
             size=size.min((available-vec2(28.,116.)).max(vec2(312.,268.)));
             let mut pos=(available-size)*0.5;
@@ -483,6 +519,15 @@ impl App {
             if ctx.input(|i| i.viewport().close_requested() || i.key_pressed(Key::Escape)) {
                 state.open = false;
                 return;
+            }
+            // Winit can create a new viewport at the previous display DPI.
+            // Reconcile on the first frames only, never chase a moving pointer.
+            if state.place_passes>0 {
+                if let Some((rect,_))=pointer {
+                    crate::system::task_windows::place_search(rect);
+                    state.place_passes-=1;
+                    if state.place_passes>0 {ctx.request_repaint_of(egui::ViewportId::ROOT);}
+                }
             }
             let focused=ctx.input(|i|i.viewport().focused);
             if focused==Some(false) && state.was_focused{state.open=false;return;}
@@ -653,4 +698,34 @@ fn dock_launchpad_card_grid_is_bounded_at_every_scale(){
             }
         }
     }
+}
+
+#[test]
+fn pointer_search_keeps_the_input_on_the_requested_monitor(){
+    use crate::display_layout::{Bounds,Display};
+    let screen=|left,top,width,height,dpi|{
+        let b=Bounds{left,top,right:left+width,bottom:top+height};
+        Display{id:String::new(),label:String::new(),bounds:b,work:Bounds{top:top+32,bottom:b.bottom-56,..b},
+            auto_bottom:0,primary:left==0 && top==0,dpi}
+    };
+    let screens=[screen(0,0,1920,1080,96),screen(-2560,-240,2560,1440,144),
+        screen(0,-1080,1920,1080,120),screen(1920,0,1024,768,192)];
+    for d in &screens{
+        let b=d.bounds;
+        let work=d.work;
+        for zoom in [1.,1.25,1.5,2.] {
+            for x in [b.left,b.right-1,(b.left+b.right)/2]{
+                for y in [b.top,b.bottom-1,b.top+180] {
+                    let ([px,py,w,h],s)=at_pointer(&screens,(x,y),zoom).unwrap();
+                    assert_eq!(s,d.scale(zoom));
+                    assert!(px>=work.left && py>=work.top && px+w<=work.right && py+h<=work.bottom);
+                    if w as f32==596.*s && x==(b.left+b.right)/2{
+                        assert!((px+w/2-x).abs()<=1);
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(at_pointer(&screens,(860,270),1.).unwrap().0,[562,232,596,444]);
+    assert!(at_pointer(&[],(860,270),1.).is_none());
 }

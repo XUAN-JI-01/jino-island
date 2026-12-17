@@ -181,7 +181,9 @@ impl App {
         let (failed, fire, down) = w.sync_shortcut(key, pass);
         let (taken,search)=w.sync_search(self.settings.dabai.atmosphere.search_key);
         self.dabai.search.conflict=taken;
-        if search && !env.screen_locked {self.dabai.search.request();}
+        if let Some(cursor)=search.filter(|_|!env.screen_locked) {
+            self.dabai.search.request_at(cursor);
+        }
         self.atmosphere.quick.conflict = failed;
         env.quick_open = fire && o.summon;
         env.pass_input = down;

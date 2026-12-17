@@ -7,7 +7,7 @@ pub(super) const ID: usize = 0x4a49;
 pub(super) const SEARCH_ID: usize = 0x4a4a;
 thread_local! {
     static SEARCH:Cell<Option<(HWND,bool)>>=const{Cell::new(None)};
-    pub(super) static SEARCH_TRIGGER:Cell<bool>=const{Cell::new(false)};
+    pub(super) static SEARCH_TRIGGER:Cell<Option<Option<(i32,i32)>>>=const{Cell::new(None)};
     static REGISTERED:Cell<Option<(HWND,u32,u32,bool)>>=const{Cell::new(None)};
     static HELD:Cell<i32>=const{Cell::new(0)};
     pub(super) static TRIGGER:Cell<bool>=const{Cell::new(false)};
@@ -22,7 +22,7 @@ pub(super) fn release(hwnd: HWND) {
 }
 fn clear_search() {
     if let Some((h,true))=SEARCH.take(){let _=unsafe{UnregisterHotKey(h,SEARCH_ID as i32)};}
-    SEARCH_TRIGGER.set(false);
+    SEARCH_TRIGGER.set(None);
 }
 fn release_key(hwnd: HWND) {
     if let Some((owner, _, _, valid)) = REGISTERED.get().filter(|v| v.0 == hwnd) {
@@ -35,7 +35,7 @@ fn release_key(hwnd: HWND) {
     TRIGGER.set(false);
 }
 impl Window {
-    pub fn sync_search(&self,on:bool)->(bool,bool) {
+    pub fn sync_search(&self,on:bool)->(bool,Option<Option<(i32,i32)>>) {
         if SEARCH.get().map(|v|v.0)!=on.then_some(self.hwnd){
             clear_search();
             if on {
@@ -43,7 +43,7 @@ impl Window {
                 SEARCH.set(Some((self.hwnd,ok)));
             }
         }
-        (SEARCH.get().is_some_and(|v|!v.1),SEARCH_TRIGGER.replace(false))
+        (SEARCH.get().is_some_and(|v|!v.1),SEARCH_TRIGGER.take())
     }
     pub fn sync_shortcut(
         &self,

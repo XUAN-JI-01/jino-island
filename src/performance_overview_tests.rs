@@ -151,7 +151,7 @@ fn overview_reads_all_five_metrics_without_a_sensor_connection() {
     }
 }
 
-fn fill_performance_review(host: &mut H) {
+pub(super) fn fill_performance_review(host: &mut H) {
     use std::time::{Duration, Instant};
     let now = Instant::now();
     let gb = 1024_u64.pow(3);

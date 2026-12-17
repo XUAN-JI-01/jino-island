@@ -64,7 +64,7 @@ impl Default for Preferences {
             clock: true,
             smart: true,
             system: true,
-            buttons:[true,true,true,true,true,true,true,true,true,false,false,false,false,false,false],
+            buttons:[true,false,true,true,true,true,true,true,true,false,false,false,false,false,false],
             stack:None,stack_column:false,
             jump_lists:true,win_numbers:false,display:"edge".into(),scope:0,dwell:280,hidden:false,
         }
@@ -321,7 +321,7 @@ impl Live {
 
 #[derive(Debug, PartialEq)]
 enum Action {
-    Launchpad,Files,Performance,Music,Menu(usize),SetVolume(u32),PlayerVolume(u32),Drop(usize,Vec<PathBuf>),
+    Files,Performance,Music,Menu(usize),SetVolume(u32),PlayerVolume(u32),Drop(usize,Vec<PathBuf>),
     Start,
     Search,
     Desktop,
@@ -754,7 +754,11 @@ impl App {
                     state.local_pointer=native::cursor().map(|(px,py)| b.min+vec2((px-x) as f32,(py-y) as f32)/scale)
                         .filter(|p|b.contains(*p));
                     let b = layout.stretch.rect(canvas, layout, bottom);
-                    let handle = motion::bounds(b,t,bottom).intersect(canvas);
+                    let handle = motion::visible(canvas,b,t,bottom);
+                    if motion && t != (if expanded {1.} else {0.}) {
+                        child.request_repaint();
+                        child.request_repaint_of(egui::ViewportId::ROOT);
+                    }
                     let bounds = motion::pixels(handle, canvas, w, h);
                     dock = [x + bounds[0], y + bounds[1], bounds[2]-bounds[0], bounds[3]-bounds[1]];
                     let live = state.live.as_mut().unwrap();
@@ -770,35 +774,12 @@ impl App {
                     );
                     let colors = view::paint_capsule(ui, handle, look);
                     crate::visual::emission::configure(child, particles && motion && expanded && t >= 0.99);
-                    if !expanded || t < 0.99 {
-                        if folded && ui.rect_contains_pointer(handle) {
-                            live.entered = Instant::now();
-                            child.request_repaint();
-                            child.request_repaint_of(egui::ViewportId::ROOT);
-                        }
-                        // Scale all icons together with the capsule; keep hit targets
-                        // dormant while their rendered positions are changing.
-                        let k = ((t - 0.22) / 0.63).clamp(0., 1.);
-                        let alpha = k * k * (3. - 2. * k);
-                        let center = handle.center();
-                        if alpha < 1. {
-                            let width=22.*(1.-alpha);
-                            ui.painter().rect_filled(Rect::from_center_size(center,vec2(width,2.5)),1.25,crate::paint::alpha(colors.1,1.-alpha));
-                        }
-                        if alpha > 0. {
-                            let s = (handle.width() / b.width()).min(handle.height() / b.height()).min(1.);
-                            let transform = egui::emath::TSTransform::new(
-                                center.to_vec2() - b.center().to_vec2() * s,
-                                s,
-                            );
-                            ui.with_visual_transform(transform, |ui| {
-                                ui.set_opacity(alpha);
-                                state.draw(ui, b, layout, colors, foreground, &clock, timer, false);
-                            });
-                        }
-                    } else {
-                        action = state.draw(ui, b, layout, colors, foreground, &clock, timer, true);
+                    if folded && ui.rect_contains_pointer(handle) {
+                        live.entered = Instant::now();
+                        child.request_repaint();
+                        child.request_repaint_of(egui::ViewportId::ROOT);
                     }
+                    action=state.draw_transition(ui,b,handle,layout,colors,foreground,&clock,timer,expanded);
                     let live=state.live.as_mut().unwrap();
                     let spill=[state.lift_rect,state.name_rect].map(|rect|rect.map(|r|motion::pixels(r.intersect(canvas),canvas,w,h)));
                     if (live.region!=Some(bounds) || live.spill!=spill) && native::clip(live.hwnd,bounds,spill) {
@@ -907,14 +888,13 @@ impl App {
         if !matches!(action,Action::Files|Action::Notifications){live.fly.open=false;}
 
         ctx.request_repaint();
-        if matches!(action,Action::Start|Action::Launchpad|Action::Search) {
+        if matches!(action,Action::Start|Action::Search) {
             let launch=&mut self.dabai.search;
-            match action{Action::Start=>launch.start_panel(),Action::Launchpad=>launch.launchpad(),_=>launch.request()}
+            match action{Action::Start=>launch.start_panel(),_=>launch.request()}
             launch.dock_at(d.work,scale,bottom);
             return None;
         }
         match action {
-            Action::Launchpad=>self.dabai.search.launchpad(),
             Action::Files|Action::Notifications=>live.fly.toggle(action==Action::Notifications),
             Action::PlayerVolume(n)=>return Some(Cmd::MusicVolume(crate::smtc::Transport::SetVolume(n),env.media.source.clone())),
             Action::Performance=>self.open_dock_controls(),
@@ -1060,14 +1040,16 @@ impl Layout {
         let clock=pref.clock && budget>=if count==0{116.}else{226.};
         let mut free=budget-20.-if count>0 {90.}else{0.}-if clock{96.}else{0.};
         if pref.system {
-            for i in [0,2,4,1,3,5,6,7,8,9,10,11,12,13,14] {
+            // Slot 1 was the grid launcher. Leave its saved bit unused so
+            // existing users keep the mapping for Search and all later keys.
+            for i in [0,2,4,3,5,6,7,8,9,10,11,12,13,14] {
                 let w=Self::key_width(i);
                 if pref.buttons[i] && (i!=13 || power) && free>=w {free-=w; enabled[i]=true;}
             }
         }
         let mut keys=[0.;15];
         let mut left=10.;
-        for i in 0..3 {
+        for i in [0,2] {
             if enabled[i] { keys[i]=left+26.;left+=52.; }
         }
         let right=10.+(3..15).filter(|i|enabled[*i]).map(Self::key_width).sum::<f32>()+if clock{96.}else{0.};
@@ -1098,6 +1080,39 @@ impl Layout {
     }
     fn key_width(i:usize)->f32 {match i{13=>72.,10=>18.,_=>52.}}
 }
+impl Runtime {
+    fn draw_transition(&mut self,ui:&mut Ui,b:Rect,handle:Rect,layout:Layout,colors:(Color32,Color32),
+                       foreground:isize,clock:&str,timer:bool,expanded:bool)->Option<Action>{
+        let t=self.reveal;
+        if expanded && t>=0.99 {
+            return self.draw(ui,b,layout,colors,foreground,clock,timer,true);
+        }
+        // Scale all icons together with the capsule; keep hit targets
+        // dormant while their rendered positions are changing.
+        let k = ((t - 0.16) / 0.74).clamp(0., 1.);
+        let alpha = k * k * (3. - 2. * k);
+        let center = handle.center();
+        if alpha < 1. {
+            let width=22.*(1.-alpha);
+            ui.painter().rect_filled(Rect::from_center_size(center,vec2(width,2.5)),1.25,crate::paint::alpha(colors.1,1.-alpha));
+        }
+        if alpha > 0. {
+            let scale=(handle.width()/b.width()).min(handle.height()/b.height()).min(1.);
+            let u=((t-0.86)/0.13).clamp(0.,1.);
+            let s=scale+(1.-scale)*u*u*(3.-2.*u);
+            let transform = egui::emath::TSTransform::new(
+                center.to_vec2() - b.center().to_vec2() * s,
+                s,
+            );
+            ui.with_visual_transform(transform, |ui| {
+                ui.set_opacity(alpha);
+                self.draw(ui, b, layout, colors, foreground, clock, timer, false);
+            });
+        }
+        None
+    }
+}
+
 fn metrics(width:f32)->(f32,f32,f32) {
     if width<1280.{(52.,8.,1.50)}else if width<1680.{(60.,12.,1.70)}
     else if width<2400.{(64.,12.,1.70)}else{(68.,16.,1.60)}

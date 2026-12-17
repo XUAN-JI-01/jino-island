@@ -141,9 +141,11 @@ fn dock_hits_and_drag_reorder_dispatch_only_the_intended_action() {
     let a=layout.left+layout.pitch*0.5;
     let b=a+layout.pitch;
     let keys=layout.keys;
+    assert_eq!(keys[1],0.);
+    assert!((keys[2]-keys[0]-52.*layout.zoom).abs()<0.01);
     frame(keys[0],None);
     for (x, button, want) in [
-        (keys[0],Button::Primary,Action::Start),(keys[1],Button::Primary,Action::Launchpad),
+        (keys[0],Button::Primary,Action::Start),
         (keys[2],Button::Primary,Action::Search),(a,Button::Primary,Action::Launch(0)),
         (b,Button::Secondary,Action::Menu(1)),(keys[3],Button::Primary,Action::Files),
         (keys[4],Button::Primary,Action::Tray),(keys[5],Button::Primary,Action::Input),
@@ -349,6 +351,35 @@ fn hovering_apps_keeps_unread_badges_on_the_visible_surface() {
             raster.free_textures(&out.textures_delta);
         }
     }
+    if std::env::var_os("JINO_DOCK_FILM").is_some(){
+        let dir=dir.unwrap();
+        let mut spring=motion::Spring::default();
+        let mut hover=motion::Hover::default();
+        state.badges.fill(0);
+        for f in 0..104 {
+            let now=(f+90) as f64/60.;
+            let open=(6..56).contains(&f);
+            spring.fold(if open{1.}else{0.},now,true);
+            state.reveal=spring.value();
+            let out=ctx.run(egui::RawInput{screen_rect:Some(canvas),time:Some(now),..Default::default()},|ctx|{
+                l.stretch=hover.advance(ctx,l,room,open.then_some(l.width*0.5),false,true);
+                let b=l.stretch.rect(canvas,l,true);
+                let handle=motion::visible(canvas,b,state.reveal,true);
+                state.local_pointer=open.then_some(handle.center());
+                egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx,|ui|{
+                    let colors=view::paint_capsule(ui,handle,Look{dark:true,classic:false,liquid:true,festival:false});
+                    assert!(state.draw_transition(ui,b,handle,l,colors,3,"09:41",false,open).is_none());
+                });
+            });
+            raster.update_textures(&out.textures_delta);
+            raster.buf.fill([0.24,0.31,0.47,1.]);
+            raster.draw(&ctx.tessellate(out.shapes,out.pixels_per_point),out.pixels_per_point);
+            let mut rgba=Vec::new();
+            raster.to_rgba8(&mut rgba);
+            image::save_buffer(dir.join(format!("dock-open-{f:03}.png")),&rgba,raster.w as u32,raster.h as u32,image::ColorType::Rgba8).unwrap();
+            raster.free_textures(&out.textures_delta);
+        }
+    }
 }
 
 #[test]
@@ -376,6 +407,7 @@ fn dock_spacing_and_preview_keep_whole_controls(){
                 let mut pref=Preferences{spacing,..Default::default()};
                 pref.buttons=[true;15];
                 let full=Layout::with_power(&pref,count,width,true);
+                assert_eq!(full.keys[1],0.,"old launcher bit is ignored");
                 let shot=full.fit(vec2(260.,84.));
                 assert_eq!(shot.slots,full.slots);
                 assert_eq!(shot.keys.map(|x|x>0.),full.keys.map(|x|x>0.));

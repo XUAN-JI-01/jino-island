@@ -22,6 +22,12 @@ impl Icons {
         base: f32,
         rest: bool,
     ) -> bool {
+        self.draw(ui,path,rect,base,rest,false)
+    }
+    pub(crate) fn paint_dock(&mut self,ui:&Ui,path:&Path,rect:Rect,base:f32,rest:bool)->bool{
+        self.draw(ui,path,rect,base,rest,true)
+    }
+    fn draw(&mut self,ui:&Ui,path:&Path,rect:Rect,base:f32,rest:bool,shadow:bool)->bool{
         let scale = ui.painter().pixels_per_point();
         let px = (base * scale).round().clamp(8., 192.) as usize;
         if let Some(index) = self.levels.iter().position(|(s, _)| *s == px) {
@@ -36,7 +42,8 @@ impl Icons {
         else {
             return false;
         };
-        let [w, h] = tex.size();
+        let [w, height] = tex.size();
+        let h=(height-2)/3;
         let side = w - h - 2;
         let (x, d) = if rect.width() * scale > px as f32 * 1.13 {
             (side + 2, h)
@@ -45,10 +52,19 @@ impl Icons {
         };
         let uv = Rect::from_min_max(
             pos2(x as f32 / w as f32, 0.),
-            pos2((x + d) as f32 / w as f32, d as f32 / h as f32),
+            pos2((x + d) as f32 / w as f32, d as f32 / height as f32),
         );
         // Stable texel centers at rest, continuous motion during spring travel.
         let target = if rest { snap(rect, scale) } else { rect };
+        if shadow {
+            let pad=h.div_ceil(8);
+            let span=(h+2*pad) as f32;
+            let bounds=Rect::from_min_size(pos2(0.,(h+2) as f32/height as f32),
+                vec2(span/w as f32,span/height as f32));
+            let shadow_rect=target.expand(target.width()*pad as f32/h as f32)
+                .translate(vec2(0.,target.height()*0.044));
+            ui.painter().image(tex.id(),shadow_rect,bounds,Color32::WHITE);
+        }
         ui.painter().image(tex.id(), target, uv, Color32::WHITE);
         true
     }
@@ -69,9 +85,9 @@ fn atlas(src: ColorImage, px: usize) -> ColorImage {
     };
     let [w, h] = src.size;
     let max = w.max(h);
-    let small = px.min(max).max(1);
-    let large = (px * 3).div_ceil(2).min(max).max(1);
-    let mut out = ColorImage::new([small + 2 + large, large], Color32::TRANSPARENT);
+    let small = px.min(max).max(2);
+    let large = (px * 3).div_ceil(2).min(max).max(2);
+    let mut out = ColorImage::new([small + 2 + large, 3*large+2], Color32::TRANSPARENT);
     let source = RgbaImage::from_fn(w as u32, h as u32, |x, y| {
         image::Rgba(src.pixels[y as usize * w + x as usize].to_array())
     });
@@ -84,6 +100,19 @@ fn atlas(src: ColorImage, px: usize) -> ColorImage {
             out[(offset + (d - x) / 2 + i as usize, (d - y) / 2 + j as usize)] =
                 Color32::from_rgba_premultiplied(r.min(a), g.min(a), b.min(a), a);
         }
+    }
+    // Bake one padded, soft alpha mask on the icon worker. A single
+    // image quad can then follow outline, holes and scale without CPU blur.
+    let pad=large.div_ceil(8);
+    let span=large+2*pad;
+    let mask=image::GrayImage::from_fn(span as u32,span as u32,|x,y|{
+        let (x,y)=(x as usize,y as usize);
+        let inside=(pad..pad+large).contains(&x) && (pad..pad+large).contains(&y);
+        image::Luma([if inside{out[(small+2+x-pad,y-pad)].a()}else{0}])
+    });
+    let mask=image::imageops::blur(&mask,(large as f32*0.042).max(0.55));
+    for (x,y,a) in mask.enumerate_pixels(){
+        out[(x as usize,large+2+y as usize)]=Color32::from_black_alpha((a.0[0] as f32*0.29).round() as u8);
     }
     out
 }
@@ -109,5 +138,24 @@ fn alpha_edges_are_filtered_and_origins_follow_monitor_pixels() {
             .pixels
             .iter()
             .all(|c| c.r() <= c.a() && c.g() <= c.a() && c.b() <= c.a()));
+    }
+}
+
+#[test]
+fn dock_shadow_respects_transparent_corners_and_cutouts(){
+    for size in [1,8,24,30,45,60,128] {
+        let mut icon=ColorImage::new([size,size],Color32::TRANSPARENT);
+        for y in 0..size { for x in 0..size {
+            let r=(vec2(x as f32+0.5,y as f32+0.5)-Vec2::splat(size as f32*0.5)).length()/size as f32;
+            if (0.22..0.46).contains(&r){icon[(x,y)]=Color32::WHITE;}
+        }}
+        let img=atlas(icon,60);
+        let h=(img.size[1]-2)/3;
+        let origin=h.div_ceil(8);
+        let alpha=|x:usize,y:usize|img[(origin+x,origin+h+2+y)].a();
+        if size>=24 {
+            assert!(alpha(h/2,h/2)<3 && alpha(0,0)==0);
+            assert!(alpha(h/2,h/6)>55);
+        }
     }
 }

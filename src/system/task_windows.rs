@@ -63,6 +63,23 @@ pub(crate) fn scan() -> Vec<Window> {
 pub(crate) fn foreground() -> isize {
     unsafe { GetForegroundWindow().0 as isize }
 }
+// Search is a keyboard-focusable window. Do not apply the dock's
+// WS_EX_NOACTIVATE style or its rounded hit region to this viewport.
+pub(crate) fn place_search([x,y,w,h]:[i32;4]){
+    unsafe {
+        let mut after=HWND::default();
+        while let Ok(hwnd)=FindWindowExW(HWND::default(),after,None,w!("Jino · 搜索")){
+            after=hwnd;
+            if GetWindowThreadProcessId(hwnd,None)!=GetCurrentThreadId(){continue;}
+            let mut r=windows::Win32::Foundation::RECT::default();
+            if GetWindowRect(hwnd,&mut r).is_err() || [r.left,r.top,r.right-r.left,r.bottom-r.top]!=[x,y,w,h]{
+                let _=SetWindowPos(hwnd,HWND::default(),x,y,w,h,SWP_NOACTIVATE|SWP_NOZORDER);
+            }
+            break;
+        }
+    }
+}
+
 pub(crate) fn cursor() -> Option<(i32, i32)> {
     let mut p = Default::default();
     unsafe {

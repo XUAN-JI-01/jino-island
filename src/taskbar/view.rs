@@ -223,7 +223,7 @@ impl Runtime {
                 action = Some(cmd);
             }
         };
-        for (i,(cmd,label)) in dock_buttons().into_iter().enumerate(){
+        for (i,cmd,label) in dock_buttons(){
             if l.keys[i]>0. {control(l.keys[i],Layout::key_width(i),cmd,label);}
         }
 
@@ -335,10 +335,7 @@ impl Runtime {
                 }else{0.};
                 p.rect_filled(tile.expand(2.*z),size*0.28,crate::paint::alpha(ink,0.34+pulse));
             }else{ui.ctx().data_mut(|d|d.remove::<f64>(id.with("attention")));}
-            for i in 0..4 {
-                p.rect_filled(icon.expand(i as f32*0.66*z).translate(vec2(0.,1.3*z)),size*0.24,Color32::from_black_alpha(19));
-            }
-            if !self.icons.paint(ui,&row.app.target,icon,30.*z,
+            if !self.icons.paint_dock(ui,&row.app.target,icon,30.*z,
                 t.abs()<0.001 && (pitch-l.pitch).abs()<0.001 && bounce==0.) {
                 placeholder(ui,icon,&row.app.target);
             }
@@ -547,7 +544,7 @@ impl App {
                     }
                 });
                 ui.horizontal_wrapped(|ui| {
-                    for (i,(_,title)) in dock_buttons().into_iter().enumerate(){
+                    for (i,_,title) in dock_buttons(){
                         ui.checkbox(&mut pref.buttons[i],title);
                     }
                 });
@@ -670,23 +667,22 @@ fn dock_slider_shares_axis_with_value_and_reset() {
     }
 }
 
-fn dock_buttons()->[(Action,&'static str);15]{
+fn dock_buttons()->[(usize,Action,&'static str);14]{
     [
-        (Action::Start,crate::tr!("开始","Start")),
-        (Action::Launchpad,crate::tr!("启动台","Launchpad")),
-        (Action::Search,crate::tr!("聚焦搜索","Search")),
-        (Action::Files,crate::tr!("文件堆栈","Files")),
-        (Action::Tray,crate::tr!("托盘","Tray")),
-        (Action::Input,crate::tr!("输入法","Input")),
-        (Action::Performance,crate::tr!("状态圆环","Status")),
-        (Action::Music,crate::tr!("正在播放","Now playing")),
-        (Action::Notifications,crate::tr!("通知","Notifications")),
-        (Action::Tasks,crate::tr!("任务视图","Tasks")),
-        (Action::Desktop,crate::tr!("显示桌面","Desktop")),
-        (Action::Microphone,crate::tr!("麦克风静音","Mute mic")),
-        (Action::Volume,crate::tr!("扬声器静音","Mute speakers")),
-        (Action::Power,crate::tr!("电源和电池","Battery")),
-        (Action::Network,crate::tr!("网络","Network")),
+        (0,Action::Start,crate::tr!("开始","Start")),
+        (2,Action::Search,crate::tr!("聚焦搜索","Search")),
+        (3,Action::Files,crate::tr!("文件堆栈","Files")),
+        (4,Action::Tray,crate::tr!("托盘","Tray")),
+        (5,Action::Input,crate::tr!("输入法","Input")),
+        (6,Action::Performance,crate::tr!("状态圆环","Status")),
+        (7,Action::Music,crate::tr!("正在播放","Now playing")),
+        (8,Action::Notifications,crate::tr!("通知","Notifications")),
+        (9,Action::Tasks,crate::tr!("任务视图","Tasks")),
+        (10,Action::Desktop,crate::tr!("显示桌面","Desktop")),
+        (11,Action::Microphone,crate::tr!("麦克风静音","Mute mic")),
+        (12,Action::Volume,crate::tr!("扬声器静音","Mute speakers")),
+        (13,Action::Power,crate::tr!("电源和电池","Battery")),
+        (14,Action::Network,crate::tr!("网络","Network")),
     ]
 }
 pub(crate) fn screen_options(ui:&mut Ui,pref:&mut Preferences,displays:&[crate::display_layout::Display]){
@@ -721,11 +717,6 @@ fn system_glyph(
     let line = |a, b| p.line_segment([a, b], (1.65*k, ink));
     let stroke = egui::StrokeKind::Inside;
     match cmd {
-        Action::Launchpad=>{
-            for y in [-6.,6.] {for x in [-6.,6.] {
-                p.rect_stroke(Rect::from_center_size(at(x,y),Vec2::splat(9.5*k)),2.3*k,(1.55*k,ink),stroke);
-            }}
-        }
         Action::Files=>{
             let outline=|points:&[(f32,f32)],color|{
                 p.add(egui::Shape::line(points.iter().map(|&(x,y)|at(x,y)).collect(),(1.6*k,color)));

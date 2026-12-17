@@ -1239,6 +1239,15 @@ impl Context {
         res
     }
 
+    /// Current visible click targets in one layer, in layer coordinates.
+    /// Read-only, so a visual effect never registers another hit target.
+    pub fn visible_button_rects(&self, layer: LayerId) -> Vec<Rect> {
+        self.pass_state(|pass| pass.widgets.get_layer(layer)
+            .filter(|w| w.enabled && w.sense.senses_click() && w.interact_rect.is_positive())
+            .map(|w| w.interact_rect)
+            .collect())
+    }
+
     /// Read the response of some widget, which may be called _before_ creating the widget (!).
     ///
     /// This is because widget interaction happens at the start of the pass, using the widget rects from the previous pass.

@@ -70,6 +70,7 @@ impl App {
             let clock_bounds=egui::Rect::from_min_size(at,layout.clock);
             let clock_hit=c.movable_tile(clock_bounds,("home-widget",tile_layout::CLOCK))
                 .on_hover_cursor(egui::CursorIcon::Grab);
+            if !editing {crate::visual::press_light::card_face(c,clock_bounds);}
             tile_content::boundary(c,clock_bounds,self.tab_color(&Tab::Home),0.);
             let eye_height = face_h - 35.;
             let scale = ((eye_height - 8.).max(1.) / 104.).min(face_w / 220.).min(0.60);
@@ -99,6 +100,7 @@ impl App {
             let (over,push)=c.hover_t(&hit);
             let tile=c.scaled(x+w*0.5,y+h*0.5,1.-push*0.018).clipped(x,y,w,h);
             let tint=self.tab_color(&tab);
+            if !editing {crate::visual::press_light::card_face(&tile,bounds);}
             tile_content::boundary(&tile,bounds,tint,over);
             let placement=tile_content::Placement::new(page,bounds);
             let content=self.home_readout(page,env);

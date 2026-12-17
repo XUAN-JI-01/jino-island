@@ -18,6 +18,9 @@ impl App {
                 io_card(slot - 3)
             };
             let hue = view_color(view);
+            let [x,y,w,h]=bounds;
+            crate::visual::press_light::card_face(c,egui::Rect::from_min_size(egui::pos2(x,y),egui::vec2(w,h)));
+            c.instrument(x,y,w,h,hue,false,false);
             if !is_resource { instruments::panel(c, bounds, hue); }
             if overview_button(c, view, bounds) {
                 selected = Some(view);

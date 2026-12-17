@@ -106,6 +106,9 @@ impl App {
         let pill = !self.open && resident && self.notice.is_none();
         let available = !env.screen_locked && !env.fullscreen_hidden;
         let details = available && page && self.performance_view() != crate::performance::View::Overview;
+        // Keep the isolated review fixtures deterministic across frames.
+        #[cfg(test)]
+        if env.recording {return;}
         self.performance.tick(self.module_on(PERFORMANCE_PAGE), available && (page || home || pill), details, self.settings.performance_temperature, ctx);
         if self.page != PERFORMANCE_PAGE { self.performance.view = None; }
     }

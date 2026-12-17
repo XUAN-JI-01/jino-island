@@ -289,13 +289,13 @@ pub(crate) fn arrange(
     Layout { dots, sources: source_group(panel, clear, screen, dock, form, amount, n) }
 }
 
-fn symbol(p:&egui::Painter, light:Light,fill:Color32){
+fn symbol(p:&egui::Painter, light:Light){
     use egui::{vec2,Shape};
     let c=light.bounds.center();
     let s=light.bounds.width()/32.;
     let v=|x,y|c+vec2(x,y)*s;
     let alpha=light.opacity*((light.reveal-0.2)/0.72).clamp(0.,1.);
-    let ink=crate::paint::alpha(if fill.r() as u16*3+fill.g() as u16*6+fill.b() as u16>1750{Color32::from_gray(23)}else{Color32::WHITE},alpha);
+    let ink=crate::paint::alpha(Color32::WHITE,alpha);
     match light.kind {
         IndicatorKind::Location=>{
             let tip=v(8.,-8.);
@@ -361,7 +361,7 @@ pub(crate) fn paint_lights(
             for i in 1..=4 {painter.circle_filled(light.bounds.center(),r+(1.-fade)*i as f32*1.4,crate::paint::alpha(fill,0.12*fade*(1.-fade)));}
         }
         painter.circle(light.bounds.center(),r,crate::paint::alpha(fill,fade),Stroke::new(0.7,crate::paint::alpha(rim,fade)));
-        if light.reveal>0.2 {symbol(painter,*light,fill);}
+        if light.reveal>0.2 {symbol(painter,*light);}
         if light.retiring || fade<0.03 {continue;}
         let id = ui.id().with(("activity-light", light.kind));
         let response = ui.interact(light.bounds, id, egui::Sense::hover());
@@ -530,6 +530,16 @@ fn privacy_intro_frames() {
             raster.update_textures(&out.textures_delta);
             raster.buf.fill([0.20,0.24,0.32,1.]);
             raster.draw(&ctx.tessellate(out.shapes,out.pixels_per_point),out.pixels_per_point);
+            if i==0 {
+                for light in geo.lights() {
+                    let area=light.bounds.shrink(3.);
+                    let white=raster.buf.iter().enumerate().filter(|(i,px)|{
+                        area.contains(egui::pos2((*i%raster.w) as f32/2.,(*i/raster.w) as f32/2.)) &&
+                            px[0]>0.98 && px[1]>0.98 && px[2]>0.98
+                    }).count();
+                    assert!(white>12,"every privacy symbol needs a white core");
+                }
+            }
             let mut rgba=Vec::new();
             raster.to_rgba8(&mut rgba);
             image::save_buffer(std::path::Path::new(&dir).join(format!("privacy-{i}.png")),&rgba,raster.w as u32,raster.h as u32,image::ColorType::Rgba8).unwrap();

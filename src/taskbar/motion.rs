@@ -54,8 +54,8 @@ impl Spring {
     fn update(&mut self, target: f32, now: f64, enabled: bool) -> bool {
         self.integrate(target,now,enabled,17.,19.)
     }
-    fn fold(&mut self, target: f32, now: f64, enabled: bool) -> bool {
-        self.integrate(target, now, enabled, 11.8, 12.5)
+    pub(super) fn fold(&mut self, target: f32, now: f64, enabled: bool) -> bool {
+        self.integrate(target, now, enabled, 8.6, 9.7)
     }
     fn integrate(&mut self,target:f32,now:f64,enabled:bool,decay:f32,frequency:f32)->bool {
         let changed=self.goal!=target;
@@ -91,11 +91,20 @@ impl Spring {
         ) {
             ctx.request_repaint();
         }
+        self.value()
+    }
+    pub(super) fn value(self)->f32{
         self.x.clamp(-0.08, 1.09)
     }
 }
 pub(crate) fn lift(ui: &Ui, id: egui::Id, target: f32, animate: bool) -> f32 {
     if !animate {
+        // Prime a resting icon while it is being revealed. The first
+        // interactive frame must not jump straight to full magnification.
+        if target==0. {
+            let now=ui.input(|i|i.time);
+            ui.ctx().data_mut(|d|d.insert_temp(id,Spring{time:Some(now),..Default::default()}));
+        }
         return target;
     }
     let now = ui.input(|i| i.time);
@@ -111,6 +120,14 @@ pub(crate) fn lift(ui: &Ui, id: egui::Id, target: f32, animate: bool) -> f32 {
     x
 }
 pub(super) fn bounds(b: Rect, t: f32, bottom: bool) -> Rect {
+    frame(b,t,bottom,170.)
+}
+pub(super) fn visible(canvas:Rect,b:Rect,t:f32,bottom:bool)->Rect{
+    // Keep the rebound continuously inside the work area on crowded screens.
+    let room=2.*(b.left()-canvas.left()).min(canvas.right()-b.right()).max(0.);
+    frame(b,t,bottom,(room/0.09).min(170.)).intersect(canvas)
+}
+fn frame(b: Rect, t: f32, bottom: bool, shoulder:f32) -> Rect {
     // Match both tangents at the two spring crossings. Linear clamping
     // made wide docks appear to collide with an invisible wall at t=1.
     let axis=|small:f32,large:f32,lo:f32,hi:f32|{
@@ -121,14 +138,17 @@ pub(super) fn bounds(b: Rect, t: f32, bottom: bool) -> Rect {
         if t>=1.{return large+(t-1.)*b;}
         // The spring already eases the motion. Match its rebound tangents
         // near each end without multiplying velocity through the middle.
-        let edge=0.13;
+        let edge=0.115;
+        // Integral of smoothstep, with zero acceleration discontinuity
+        // where the straight segment meets either rebound.
+        let ramp=|x:f32|{let u=x/edge;edge*u*u*u*(1.-0.5*u)};
         let slope=(span-edge*(a+b)*0.5)/(1.-edge);
-        if t<edge{return small+a*t+(slope-a)*t*t/(2.*edge);}
+        if t<edge{return small+a*t+(slope-a)*ramp(t);}
         let u=1.-t;
-        if u<edge{return large-b*u-(slope-b)*u*u/(2.*edge);}
+        if u<edge{return large-b*u-(slope-b)*ramp(u);}
         small+slope*t+(a-slope)*edge*0.5
     };
-    let size=vec2(axis(68_f32.min(b.width()),b.width(),100.,170.),axis(12.,b.height(),24.,60.));
+    let size=vec2(axis(68_f32.min(b.width()),b.width(),100.,shoulder),axis(12.,b.height(),24.,60.));
     let top = if bottom { b.bottom() - size.y } else { b.top() };
     Rect::from_min_size(pos2(b.center().x - size.x * 0.5, top), size)
 }
@@ -178,10 +198,13 @@ pub(super) struct Stretch {
 }
 impl Stretch {
     pub(super) fn room(l: Layout, available: f32) -> Vec2 {
-        vec2((available - l.width).clamp(0., 106. * l.zoom), 78. * l.zoom)
+        vec2((available - l.width).clamp(0., 106. * l.zoom+16.), 78. * l.zoom)
     }
     fn new(l: Layout, room: Vec2, focus: f32, strength: f32) -> Self {
-        let side = room.x * 0.5 * (strength*0.93).clamp(0.,1.);
+        // Leave room for the fold spring while the hover spring is also at
+        // its peak. Otherwise the native canvas cuts off both ends mid-flight.
+        let reserve=(room.x*0.40).min(16.);
+        let side = (room.x-reserve) * 0.5 * (strength*0.93).clamp(0.,1.);
         Self {
             focus: focus.clamp(0., l.width),
             spread: side * 0.93,
@@ -369,5 +392,40 @@ fn folding_is_even_and_quiet_on_odd_windows() {
             previous = width;
         }
         assert_eq!(previous, bounds(body, target, true).width());
+    }
+}
+
+#[test]
+fn dock_reveal_is_continuous_with_hover_and_quick_reversal(){
+    for hz in [60.,90.,120.,144.,165.] {
+        for available in [510.,1024.,1440.,2560.]{
+            let layout=Layout::new(&Preferences::default(),9,available);
+            let room=Stretch::room(layout,available);
+            let canvas=Rect::from_min_size(egui::Pos2::ZERO,vec2(layout.width,layout.height)+room);
+            let mut spring=Spring::default();
+            let mut amount=Spring::default();
+            spring.fold(0.,0.,true);amount.update(0.,0.,true);
+            let mut last=68.;
+            for n in 1..=(2.5*hz) as i32{
+                let time=n as f64/hz;
+                let goal=if time<0.105 || (0.17..1.25).contains(&time){1.}else{0.};
+                spring.fold(goal,time,true);
+                amount.update(goal,time,true);
+                let stretch=Stretch::new(layout,room,layout.width*0.5,amount.x);
+                for bottom in [true,false]{
+                    let b=stretch.rect(canvas,layout,bottom);
+                    let vis=visible(canvas,b,spring.x,bottom);
+                    assert!(vis.width()<=canvas.width()+0.01 && vis.height()>9.);
+                    assert!((vis.center().x-canvas.center().x).abs()<0.01);
+                    assert!((if bottom{canvas.bottom()-vis.bottom()}else{vis.top()}).abs()<0.001);
+                    if bottom {
+                        let step=(vis.width()-last).abs();
+                        assert!(step*(hz as f32)<8.2*canvas.width(),"{hz}: {step} in {canvas:?}");
+                        last=vis.width();
+                    }
+                }
+            }
+            assert_eq!(last,68.);
+        }
     }
 }

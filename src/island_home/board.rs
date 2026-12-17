@@ -395,6 +395,7 @@ impl App {
                 theme::CYAN
             };
             let hot=c.live && c.ui.rect_contains_pointer(c.rect(b.left(),b.top(),b.width(),b.height()));
+            if !edit {crate::visual::press_light::card_face(c,b);}
             if i<4 {
                 let on=i<2 && self.dabai.controls.radio_on(i);
                 crate::control_page::control_pill(c,b.left(),b.top(),b.width(),b.height(),on,hot);
@@ -491,7 +492,9 @@ impl App {
     }
 }
 
-pub(super) fn forecast_board() -> Board {
+// Existing saved layouts remain valid after removing the preset button.
+#[cfg(test)]
+fn forecast_board() -> Board {
     vec![
         [10, 17, 35, 249, 111],
         [4, 274, 36, 121, 42],
@@ -517,10 +520,6 @@ impl App {
                 .clicked()
             {
                 editor.library = !open;
-            }
-            if ui.button(crate::tr!("天气组合", "Weather set")).clicked() {
-                editor.replace(&current, Some(forecast_board()));
-                editor.selected = None;
             }
             if ui.button(crate::tr!("恢复默认", "Reset")).clicked() {
                 editor.replace(&current, Some(standard()));
