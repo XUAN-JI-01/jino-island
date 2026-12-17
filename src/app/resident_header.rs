@@ -1,22 +1,5 @@
 use super::*;
 
-/// Final positions on the expanded header. Layout and hit testing use the same reserved lane.
-struct ClockLane { start:f32, date:f32, clock:f32, size:f32 }
-impl ClockLane {
-    fn measure(card:&Card,clock:&str,date:&str,has_power:bool)->Self {
-        let (left,right)=(crate::paint::island_frame::LEAD,133.);
-        let space=if has_power{24.}else{0.};
-        let prefix=card.text_w(date,size::DATE,W::Regular)+8.;
-        let clock_width=paint::clock_width(card,clock,size::CLOCK);
-        let width=space+prefix+clock_width;
-        let target=((right-left)/width).min(1.);
-        let size=target;
-        let start=left;
-        let date=start+space*size;
-        Self{start,date,clock:date+prefix*size,size}
-    }
-}
-
 impl App {
     pub(super) fn shared_header(&mut self,base:&Card,cx:f32,p:f32,reveal:f32,env:&Env,day:Option<&ResidentDay>) {
         let center=cx-base.origin.x;
@@ -26,33 +9,24 @@ impl App {
         let m=anim::ease_in_out(smoothstep(0.,0.85,p));
         let clock=self.settings.clock_text(&env.clock);
         let power=self.settings.show_battery&&env.battery.is_some();
-        let lane=ClockLane::measure(&card,&clock,&env.date,power);
         if p<0.02 && self.effective_minimal()&&self.notification_bell().is_none(){return;}
         let compact=1.-smoothstep(0.,0.22,p);
         let clearance=if day.is_some(){layout.date_group_clearance()}else{layout.clearance(bar::CLOCK)};
-        let origin=layout.x[bar::CLOCK].map_or(lane.clock,|offset|{
+        let origin=layout.x[bar::CLOCK].map_or(center,|offset|{
             let width=if day.is_some(){layout.widths[bar::CLOCK]}else{paint::resident_clock_width(card.ui.ctx(),&clock)};
             center+offset-width*0.5
         });
-        let x=lerp(origin,lane.clock,m);
-        let focus_title = self.subpage.is_some() || matches!(self.page,FOCUS_PAGE|SHELF_PAGE|WATER_PAGE|CALENDAR_PAGE|WEATHER_PAGE)
-            || self.page==BLUETOOTH_PAGE && self.wireless_focus.is_some() && self.wireless_devices.len()>1;
-        let title_t=f32::from(focus_title);
-        let clock_card=card.faded(1.-m*title_t);
-        if power{
-            let old=center+layout.x[bar::BATTERY].unwrap_or_default();
-            let dest=lane.start+8.5*lane.size;
-            paint::battery(&clock_card.faded(lerp(layout.clearance(bar::BATTERY),1.,m)), lerp(old,dest,m),lerp(15.,18.6,m),
-                env.battery,env.charging,lerp(1.,0.8*lane.size,m));
-        }
-        let resident_alpha=clearance*(1.-smoothstep(0.25,0.6,m));
-        let head_alpha=smoothstep(0.35,0.75,m);
-        if self.settings.show_clock&&resident_alpha>0. {
-            paint::resident_clock(&card.faded(resident_alpha),x,lerp(paint::RESIDENT_CENTER_Y,17.,m),&clock);
-        }
-        if head_alpha>0.{paint::clock(&clock_card.faded(head_alpha),x,lerp(20.5,22.5,m),&clock,size::CLOCK*lane.size);}
-        if reveal>0. {
-            clock_card.faded(reveal).text(lane.date+10.*(1.-reveal),22.5,&env.date,size::DATE*lane.size,W::Regular,Color32::from_rgb(210,210,214),H::Left);
+        // Time belongs to the resident row. The expanded title lane is reserved
+        // exclusively for the page and its actions, even when charging.
+        if compact > 0.004 {
+            if power {
+                if let Some(x) = layout.x[bar::BATTERY] {
+                    paint::battery(&card.faded(compact*layout.clearance(bar::BATTERY)),center+x,15.,env.battery,env.charging,1.);
+                }
+            }
+            if self.settings.show_clock && clearance>0. {
+                paint::resident_clock(&card.faded(compact*clearance),origin,paint::RESIDENT_CENTER_Y,&clock);
+            }
         }
         if self.open && p>0.98 && reveal>0.95 && !self.is_editing() && !self.drag_hot {
             if let Some(screen)=env.screen {self.draw_position_handle(&card,center,screen);}

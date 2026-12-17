@@ -867,3 +867,13 @@ fn island_122_body_and_numeric_punctuation(){
 }
 
 pub(crate) mod island_frame;
+
+impl Card<'_> {
+    /// Common low-contrast panel for interactive data and control groups.
+    pub(crate) fn instrument(&self,x:f32,y:f32,w:f32,h:f32,accent:Color32,selected:bool,hover:bool){
+        let r=12_f32.min(h/2.);
+        let ink=if selected||hover{accent}else{theme::WHITE};
+        self.fill(x,y,w,h,r,alpha(ink,if selected {0.17}else if hover{0.11}else{0.055}));
+        self.stroke(x,y,w,h,r,0.8,alpha(ink,if hover{0.5}else if selected{0.33}else{0.105}));
+    }
+}

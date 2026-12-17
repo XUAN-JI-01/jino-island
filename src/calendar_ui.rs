@@ -89,17 +89,20 @@ impl App {
         if self.calendar_header(header, today) {
             return;
         }
-        self.sync_caption(body, Color32::from_rgb(142, 142, 150));
+
         let now = calendar_now(env);
         if self.calendar.agenda {
             let current = calendar::month_start(today);
             if body.live && self.calendar.view.month < current {
                 self.show_calendar_agenda(current);
             }
+            self.sync_caption(body,Color32::from_gray(154));
             self.agenda_panel(body, today, now);
         } else {
             self.month_grid_panel(body, today);
-            self.paint_day(body, env, now, today);
+            let left=body.shifted(-143.,0.);
+            self.paint_day(&left, env, now, today);
+            self.sync_caption(&body.shifted(-4.,154.),theme::GRAY);
         }
     }
 }

@@ -1734,7 +1734,8 @@ impl App {
         // the attachments to actual drawable pixels and to the selected monitor in local points.
         let available=ui.clip_rect().intersect(self.screen.unwrap_or(ui.max_rect()));
         let occupied=messenger_rect.map_or(body,|badge|body.union(badge));
-        let indicators=crate::activity_indicators::layout(panel,occupied,available,dock,form,unread,privacy,source_amount,message_sources.len());
+        let intro=self.dabai.privacy.intro.update(ui,privacy,self.t);
+        let indicators=crate::activity_indicators::arrange(panel,occupied,available,dock,form,unread,privacy,source_amount,message_sources.len(),intro);
         let sources=&indicators.sources;
         self.indicator_hover_areas=indicators.hover_areas(panel);
         let flare = if minimal_pill || pill { 0.0 } else { lerp(5.0, FLARE, pc) };
@@ -1810,7 +1811,7 @@ impl App {
             crate::material::Layer::reserve(&painter, ui.max_rect(), body, outside_badge, sources, radius, pc, notch, dock, self.music_artwork.as_ref(), fallback)
         });
         if !env.screen_locked && !env.fullscreen_hidden {
-            if strip_settled {
+            if strip_settled && self.settings.dabai.atmosphere.strip_light {
                 // A fixed dark core under opaque eyes is legible even when the material
                 // samples the opposite side of a light/dark window boundary.
                 painter.rect_filled(panel, panel.width().min(panel.height())*0.5,Color32::from_rgba_unmultiplied(7,10,17,211));
@@ -1833,7 +1834,7 @@ impl App {
             painter.rect_stroke(panel, cap, egui::Stroke::new(1. / painter.pixels_per_point(), rim), egui::StrokeKind::Inside);
             if !env.fullscreen_hidden && self.settings.pet {
                 strip_repaint=crate::dabai_face::strip_eyes(&painter,panel,env.cursor.or_else(||ctx.pointer_hover_pos()),side,self.t,
-                    bar::animations_enabled() && ctx.style().animation_time>0.,Color32::WHITE);
+                    bar::animations_enabled() && ctx.style().animation_time>0.,if !self.settings.dabai.atmosphere.strip_light && self.glassy() && self.liquid_light {Color32::from_gray(28)}else{theme::WHITE});
             }
         }
         if !quiet && pill && self.effective_skin()==model::Skin::Classic && body.height().min(body.width())>12. {
@@ -2359,7 +2360,7 @@ impl App {
 
 
 
-    /// 常驻内容：顶部停靠走共享元素过渡（药丸里的电池、时钟飞到顶栏）；
+    /// 展开时淡出常驻时间和电池，留给卡片操作。
     /// 左右停靠时竖排内容随展开淡出，顶栏随面板内容淡入。
     fn resident_header(&mut self, base: &Card, panel: Rect, cx: f32, p: f32, reveal: f32, env: &Env, resident_day: Option<&ResidentDay>) {
         let original=self.desk.view==crate::capsule_desk::View::Original&&!self.desk.overflow;

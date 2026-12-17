@@ -74,10 +74,12 @@ impl Surface {
                     ui.rect_contains_pointer(rect),
                     time,
                     native::cursor(),
+                    true,
                 ) {
                     Ok(delay) => {
                         if let Some(delay) = delay {
                             ctx.request_repaint_after(delay);
+                            ctx.request_repaint_after_for(delay,egui::ViewportId::ROOT);
                         }
                         let state = lens.appearance();
                         if state.ready {
@@ -112,11 +114,11 @@ impl Surface {
             return;
         }
         let shape = crate::app::BlurPiece {
-            x: l as f32,
-            y: t as f32,
-            w: (r - l) as f32,
-            h: (b - t) as f32,
-            radius,
+            x: l as f32+1.,
+            y: t as f32+1.,
+            w: (r-l-2).max(1) as f32,
+            h: (b-t-2).max(1) as f32,
+            radius:(radius-1.).max(1.),
         };
         if self.layer.is_none() {
             self.layer = crate::composition::Backdrop::new().ok();
@@ -176,6 +178,7 @@ impl Entry {
         }
     }
 }
+fn normal(name:&str)->String {name.chars().filter(|c|c.is_alphanumeric()).flat_map(char::to_lowercase).collect()}
 // The shell doesn't always expose dormant icons before its first overflow.
 // Only use live, checked app windows as secondary targets; never launch a cached path.
 pub(super) fn entries() -> Vec<Entry> {
@@ -183,26 +186,47 @@ pub(super) fn entries() -> Vec<Entry> {
     windows.sort_by(|a, b| a.path.cmp(&b.path));
     windows.dedup_by(|a, b| a.path == b.path);
     let buttons = crate::wechat::dock_buttons();
+    let mut icons=Vec::new();
+    if !buttons.is_empty(){
+        let mut paths:Vec<_>=windows.iter().map(|w|w.path.clone()).collect();
+        for pid in crate::messenger::windows::parent_processes().into_keys(){
+            if let Some(path)=crate::smtc::player_process::image_path(pid).filter(|s|!s.starts_with(r"\\")){
+                paths.push(PathBuf::from(path));
+            }
+        }
+        paths.sort();paths.dedup();
+        let keys:Vec<_>=buttons.iter().map(|n|normal(n)).collect();
+        for path in paths {
+            let stem=normal(&path.file_stem().unwrap_or_default().to_string_lossy());
+            let mut add=|s:&str|{
+                let key=normal(s);
+                if (key.chars().count()>=3 || !key.is_ascii() && key.chars().count()>=2 || key=="qq") && keys.iter().any(|s|s.starts_with(&key)){
+                    icons.push((key,path.clone()));
+                }
+            };
+            add(&stem);
+            let alias=match stem.as_str(){
+                "wechat"|"weixin"=>"微信","qqpctray"|"qqpcmgr"=>"腾讯电脑管家",
+                "dingtalk"=>"钉钉","cloudmusic"=>"网易云音乐","sunloginclient"=>"向日葵",
+                "securityhealthsystray"=>"Windows安全中心","clashverge"=>"Clash","msedge"=>"Microsoft Edge",
+                _ if stem.starts_with("jino")=>"Jino",_=>"",
+            };
+            add(alias);
+            if !path.starts_with(r"C:\Windows") && !stem.is_empty() {
+                let s=path.to_string_lossy();
+                for field in ["FileDescription","ProductName"]{
+                    if let Some(label)=unsafe{crate::messenger::windows::version_label(&s,field)}{add(&label);}
+                }
+            }
+        }
+    }
     let mut list = Vec::new();
     for name in &buttons {
         if buttons.iter().filter(|s| s == &name).count() != 1 {
             continue;
         }
-        let key = name.lines().next().unwrap_or_default().to_lowercase();
-        let icon = windows
-            .iter()
-            .find(|w| {
-                let stem = w
-                    .path
-                    .file_stem()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .to_lowercase();
-                (stem.len() >= 3 && key.starts_with(&stem))
-                    || matches!(stem.as_str(), "wechat" | "weixin") && key.starts_with("微信")
-                    || stem == "dingtalk" && key.starts_with("钉钉")
-            })
-            .map(|w| w.path.clone());
+        let key=normal(name.lines().next().unwrap_or_default());
+        let icon=icons.iter().filter(|(label,_)|key.starts_with(label)).max_by_key(|(label,_)|label.len()).map(|(_,path)|path.clone());
         list.push(Entry::Button(name.clone(), icon));
     }
     if list.is_empty() {
@@ -219,7 +243,7 @@ pub(super) struct Panel {
     page: usize,
     surface: Surface,
     placement: Option<(i32, i32, i32, i32, bool)>,
-    icons: crate::icons::Cache,
+    icons: art::Icons,
     handle: isize,
 }
 const PAGE: usize = 10;
@@ -421,20 +445,9 @@ impl Panel {
                 21. + t,
                 crate::paint::alpha(if resp.hovered() { accent } else { ink }, 0.085 + 0.12 * t),
             );
-            if let Some(tex) = row
-                .icon()
-                .and_then(|path| self.icons.get(ui.ctx(), path))
-                .and_then(|v| v.image)
-            {
-                ui.painter().image(
-                    tex.id(),
-                    Rect::from_center_size(center, Vec2::splat(25. + t * 3.)),
-                    Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
-                    Color32::WHITE,
-                );
-            } else {
-                let mark = label.chars().take(2).collect::<String>();
-                view::ink_text(ui, center, &mark, 13. + t, accent, W::Bold);
+            let rect=Rect::from_center_size(center, Vec2::splat(26. + t * 4.));
+            if !row.icon().is_some_and(|path|self.icons.paint(ui,path,rect,26.,t.abs()<0.001)) {
+                visual::glyph(ui,"panels-top-left",rect.shrink(2.),accent);
             }
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
             if resp.clicked() {

@@ -5,7 +5,7 @@ use egui::{pos2, vec2, Color32, Rect};
 
 pub(super) type Tile = [u16; 5]; // kind, x, y, width, height
 pub(super) type Board = Vec<Tile>;
-pub(super) const LABELS: [&str; 17] = [
+pub(super) const LABELS: [&str; 26] = [
     "Wi-Fi",
     "蓝牙",
     "亮度",
@@ -21,8 +21,9 @@ pub(super) const LABELS: [&str; 17] = [
     "音乐",
     "待办",
     "健康",
-    "AI 额度",
+    "AI 额度组合",
     "工资",
+    "Codex","WorkBuddy","即梦","显卡","内存","网络速度","磁盘读写","设备电量","屏幕时间",
 ];
 pub(super) const EXTRAS: [usize; 6] = [
     crate::app::FOCUS_PAGE,
@@ -32,7 +33,7 @@ pub(super) const EXTRAS: [usize; 6] = [
     crate::app::QUOTA_PAGE,
     crate::app::PAYROLL_PAGE,
 ];
-pub(super) const BASE: [Tile; 17] = [
+pub(super) const BASE: [Tile; 26] = [
     [0, 17, 39, 89, 22],
     [1, 17, 62, 89, 22],
     [2, 17, 85, 89, 19],
@@ -50,6 +51,15 @@ pub(super) const BASE: [Tile; 17] = [
     [14, 17, 35, 122, 50],
     [15, 17, 35, 148, 52],
     [16, 17, 35, 128, 49],
+    [17, 17, 35, 116, 48],
+    [18, 17, 35, 116, 48],
+    [19, 17, 35, 116, 48],
+    [20, 17, 35, 116, 48],
+    [21, 17, 35, 116, 48],
+    [22, 17, 35, 151, 48],
+    [23, 17, 35, 151, 48],
+    [24, 17, 35, 151, 48],
+    [25, 17, 35, 116, 48],
 ];
 const LEFT: u16 = 16;
 const TOP: u16 = 34;
@@ -281,6 +291,7 @@ pub(super) struct Editor {
     pub undo: Vec<Board>,
     pub error: bool,
     pub library: bool,
+    pub picker_more:bool,
 }
 impl Editor {
     pub fn replace(&mut self, old: &[Tile], next: Option<Board>) {
@@ -584,7 +595,7 @@ impl App {
         };
         let cols = ((ui.available_width() + 8.) / 138.).floor().clamp(2., 5.) as usize;
         let w = (ui.available_width() - 8. * (cols - 1) as f32) / cols as f32;
-        let entries = [10, 4, 7, 11, 12, 13, 14, 15, 16, 5, 6, 8, 9, 0, 1, 2, 3];
+        let entries = [10, 4, 7, 11, 12, 13, 14, 25, 15, 17, 18, 19, 16, 5, 20, 21, 22, 23, 6, 8, 9, 24, 0, 1, 2, 3];
         for group in entries.chunks(cols) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.;
@@ -644,9 +655,10 @@ impl App {
     }
     pub(super) fn board_picker(&mut self, c: &Card) {
         let tiles = self.overview_tiles();
-        for id in 0..BASE.len() {
-            let x = 17. + 78. * (id % 5) as f32;
-            let y = 36. + 33. * (id / 5) as f32;
+        let start=if self.dabai.home.board.picker_more {15}else{0};
+        for id in start..(start+15).min(BASE.len()) {
+            let x = 17. + 78. * ((id-start) % 5) as f32;
+            let y = 36. + 33. * ((id-start) / 5) as f32;
             let added = tiles.iter().any(|t| t[0] as usize == id);
             let hit = c
                 .hit(x, y, 73., 27., ("pick-board", id))
@@ -677,6 +689,9 @@ impl App {
                 self.dabai.home.board.toggle(&tiles, id);
             }
         }
+        let more=&mut self.dabai.home.board.picker_more;
+        c.centered_text(61.,147.,if *more{crate::tr!("‹ 上一组","‹ Back")}else{crate::tr!("更多组件 ›","More ›")},11.,W::Semibold,theme::CYAN,H::Center);
+        if c.hit(20.,135.,88.,23.,"more-tiles").clicked(){*more=!*more;}
         if self.dabai.home.board.error {
             c.centered_text(
                 292.,
@@ -710,6 +725,7 @@ fn label(id: usize) -> &'static str {
             "Health",
             "AI usage",
             "Pay",
+            "Codex","WorkBuddy","Dreamina","GPU","RAM","Network","Disk I/O","Device power","Screen time",
         ][id]
     } else {
         LABELS[id]

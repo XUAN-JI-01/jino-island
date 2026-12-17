@@ -229,6 +229,9 @@ impl App {
             crate::tr!("喝水与久坐提醒", "Hydration and stand-up alerts"),
         );
         ui.add_enabled_ui(enabled,|ui|settings_card(ui,|ui|{
+            crate::extras::setting_row(ui,crate::tr!("屏幕使用时间","Screen time"),crate::tr!("仅在本机保留近七天的前台应用名和使用时长。锁屏或闲置五分钟后暂停。","Keep app names and active time locally for seven days. Pauses on lock or after five idle minutes."),&mut self.settings.dabai.atmosphere.screen_time);
+            self.dabai.usage.options(ui);
+            ui.separator();
             let old=self.water.remind;
             let expanded=disclosure_switch(ui,"water",crate::tr!("喝水提醒","Hydration Alerts"),crate::tr!("确认或喝水后重新计时；达标后停止提醒","Dismiss or log a drink to reset the timer. Alerts stop once you reach your goal."),&mut self.water.remind);
             if old!=self.water.remind{self.water.save();self.confirm_health_reminder(HealthReminder::Water);}

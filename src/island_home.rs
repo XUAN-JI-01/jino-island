@@ -32,10 +32,7 @@ pub(crate) struct State{
     disk_pending:Option<std::sync::mpsc::Receiver<(u64,u64)>>,
     resizing:Option<tile_layout::Resize>,
     moving:Option<placement::Move>,
-    renaming:Option<PathBuf>,
-    focus_after_reorder: Option<egui::Id>,
-    draft:String,
-    feedback:String,
+    shortcuts: ShortcutEditor,
     greeting: gestures::Greeting,
     portrait: Option<gestures::Portrait>,
 }
@@ -52,6 +49,17 @@ impl State {
         self.portrait = None;
     }
 
+}
+
+#[derive(Default)]
+pub(crate) struct ShortcutEditor {
+    icons: crate::taskbar::art::Icons,
+    renaming:Option<PathBuf>,
+    focus_after_reorder: Option<egui::Id>,
+    draft:String,
+    feedback:String,
+}
+impl ShortcutEditor {
     /// Draw the shortcut's name, path and editing controls. Returns true on removal.
     fn shortcut_fields(&mut self, ui: &mut egui::Ui, app: &mut Shortcut) -> bool {
         let name_id = ui.make_persistent_id("shortcut-name");
@@ -194,34 +202,65 @@ impl App {
     }
 
     pub(crate) fn home_shortcut_settings(&mut self, ui: &mut egui::Ui) {
-        use crate::extras::{settings_card, settings_hint, settings_label};
         self.home_widgets_settings(ui);
-        let refocus = self.dabai.home.focus_after_reorder.take();
+        self.dabai.home.shortcuts.show(ui,&mut self.settings.dabai.home_apps,false);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn add_home_shortcuts(&mut self,paths:Vec<PathBuf>){
+        self.dabai.home.shortcuts.add(&mut self.settings.dabai.home_apps,paths);
+    }
+}
+
+impl ShortcutEditor {
+    pub(crate) fn show(&mut self,ui:&mut egui::Ui, apps:&mut Vec<Shortcut>,dock:bool){
+        use crate::extras::{settings_card, settings_hint, settings_label};
+        let refocus = self.focus_after_reorder.take();
         if let Some(id) = refocus {
             // egui also uses arrow presses for directional focus navigation at the end of a frame.
             ui.memory_mut(|m| {
                 if m.focused().is_some_and(|current| m.had_focus_last_frame(current)) { m.request_focus(id); }
             });
         }
-        settings_label(ui, crate::tr!("快捷应用", "Quick apps"));
+        settings_label(ui, if dock {crate::tr!("固定应用","Pinned apps")} else {crate::tr!("快捷应用", "Quick apps")});
         settings_card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
+                #[cfg(windows)]
+                if dock && ui.button(crate::tr!("导入系统固定应用","Import Windows pins")).on_hover_text(crate::tr!("仅追加可读取的快捷方式，部分商店应用可能不可用。","Adds readable shortcuts only. Some Store apps may be unavailable.")).clicked() {
+                    let mut paths:Vec<_>=std::env::var_os("APPDATA").map(PathBuf::from)
+                        .and_then(|root| std::fs::read_dir(root.join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar")).ok())
+                        .into_iter().flatten().flatten().map(|e|e.path())
+                        .filter(|p|p.extension().is_some_and(|ext|ext.eq_ignore_ascii_case("lnk"))).collect();
+                    paths.sort();
+                    let mut all=paths.clone();all.extend(apps.iter().filter(|a|a.target.extension().is_some_and(|e|e.eq_ignore_ascii_case("lnk"))).map(|a|a.target.clone()));
+                    let links=crate::system::task_windows::links(&all);
+                    let key=|p:&PathBuf|links.get(p).unwrap_or(p).to_string_lossy().to_lowercase();
+                    let mut seen:std::collections::HashSet<_>=apps.iter().map(|a|key(&a.target)).collect();
+                    paths.retain(|p|seen.insert(key(p)));
+                    let n=apps.len();
+                    self.add(apps,paths);
+                    let added=apps.len()-n;
+                    self.feedback=crate::tr!("已导入 {added} 项，仅追加未固定的 Windows 快捷方式。","Imported {added} new Windows shortcuts.";);
+                }
                 if ui.button(crate::tr!("＋ 添加应用", "+ Add apps")).clicked() {
                     #[cfg(windows)]
                     match crate::system::pick_files_for(crate::tr!("选择应用或快捷方式", "Choose apps or shortcuts"), true) {
-                        Ok(paths) => self.add_home_shortcuts(paths),
-                        Err(_) => self.dabai.home.feedback = crate::tr!("无法打开文件选择器。", "The file picker could not be opened.").into(),
+                        Ok(paths) => self.add(apps,paths),
+                        Err(_) => self.feedback = crate::tr!("无法打开文件选择器。", "The file picker could not be opened.").into(),
                     }
                 }
             });
-            if self.settings.dabai.home_apps.is_empty() {
+            if dock {
+                settings_hint(ui, crate::tr!("仅用于任务栏。拖动手柄排序，也可右键固定运行中的应用，连续右键两次取消固定。", "Dock only. Drag to reorder, right-click an app to pin, or right-click twice to unpin."));
+            } else if apps.is_empty() {
                 settings_hint(ui, crate::tr!("添加应用后，即可从主页打开。", "Add an app to launch it from Home."));
             } else {
                 settings_hint(ui, crate::tr!("拖动左侧手柄调整顺序，主页将从左到右按此顺序显示。", "Drag the handles on the left to change the order of apps on Home."));
             }
-            if !self.dabai.home.feedback.is_empty() {
-                ui.label(&self.dabai.home.feedback);
+            if !self.feedback.is_empty() {
+                ui.label(&self.feedback);
             }
+            self.icons.retain(&apps.iter().map(|a|a.target.clone()).collect::<Vec<_>>());
             let (pointer, down, released, escape) = ui.input(|i| (
                 i.pointer.interact_pos(), i.pointer.primary_down(), i.pointer.primary_released(), i.key_pressed(egui::Key::Escape),
             ));
@@ -230,8 +269,8 @@ impl App {
             let mut destination = None;
             let mut reorder = None;
             let mut remove = None;
-            let count = self.settings.dabai.home_apps.len();
-            for (index, app) in self.settings.dabai.home_apps.iter_mut().enumerate() {
+            let count = apps.len();
+            for (index, app) in apps.iter_mut().enumerate() {
                 let divider = ui.separator().rect;
                 let row = ui.push_id(egui::Id::new(&app.target), |ui| {
                     let size = egui::vec2(ui.available_width(), 40.0);
@@ -242,14 +281,20 @@ impl App {
                             format!("{} · {hint}", app.label)));
                         if let Some(to) = crate::dabai_settings::reorder_keyboard_destination(ui, &grip, index, count, refocus) {
                             reorder = Some((index, to));
-                            self.dabai.home.focus_after_reorder = Some(grip.id);
+                            self.focus_after_reorder = Some(grip.id);
                             ui.ctx().request_repaint();
                         }
                         let primary = egui::PointerButton::Primary;
                         if !escape && (grip.dragged_by(primary) || grip.drag_stopped_by(primary)) {
                             dragged = Some(index);
                         }
-                        if self.dabai.home.shortcut_fields(ui, app) { remove = Some(index); }
+                        {
+                            let (r,_) = ui.allocate_exact_size(egui::Vec2::splat(26.),egui::Sense::hover());
+                            if !self.icons.paint(ui,&app.target,r,26.,true) {
+                                crate::visual::glyph(ui,"panels-top-left",r.shrink(3.),ui.visuals().text_color());
+                            }
+                        }
+                        if self.shortcut_fields(ui, app) { remove = Some(index); }
                     });
                 }).response.rect;
                 let half_gap = (row.top() - divider.center().y).max(0.0);
@@ -268,7 +313,6 @@ impl App {
                     if released { reorder = Some((from, to)); }
                 }
             }
-            let apps = &mut self.settings.dabai.home_apps;
             if let Some(index) = remove {
                 apps.remove(index);
             } else if let Some((from, to)) = reorder.filter(|(from, to)| from != to) {
@@ -278,8 +322,8 @@ impl App {
         });
     }
 
-    pub(crate) fn add_home_shortcuts(&mut self, paths: Vec<PathBuf>) {
-        self.dabai.home.feedback.clear();
+    pub(crate) fn add(&mut self, apps:&mut Vec<Shortcut>, paths: Vec<PathBuf>) {
+        self.feedback.clear();
         let mut invalid = false;
         let mut duplicate = false;
         for path in paths {
@@ -289,7 +333,6 @@ impl App {
                 invalid = true;
                 continue;
             }
-            let apps = &mut self.settings.dabai.home_apps;
             if apps.iter().any(|a|crate::avoidance::same_app(&a.target.to_string_lossy(), &path.to_string_lossy())) {
                 duplicate = true;
                 continue;
@@ -298,9 +341,9 @@ impl App {
             apps.push(Shortcut{ label, target:path });
         }
         if invalid {
-            self.dabai.home.feedback = crate::tr!("支持 .exe、.lnk 和 .appref-ms 文件。", "Supported files: .exe, .lnk and .appref-ms.").into();
+            self.feedback = crate::tr!("支持 .exe、.lnk 和 .appref-ms 文件。", "Supported files: .exe, .lnk and .appref-ms.").into();
         } else if duplicate {
-            self.dabai.home.feedback = crate::tr!("列表中已有的应用已跳过。", "Apps already in the list were skipped.").into();
+            self.feedback = crate::tr!("列表中已有的应用已跳过。", "Apps already in the list were skipped.").into();
         }
     }
 }

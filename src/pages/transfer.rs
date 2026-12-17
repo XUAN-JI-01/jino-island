@@ -1,4 +1,4 @@
-use crate::paint::island_frame::{LEAD,CAP,AUX,AXIS,WAVE};
+use crate::paint::island_frame::{LEAD,CAP,BEFORE_PIN,AXIS,WAVE};
 // File shelf and local clipboard share only the top strip. The model is changed after the hovered row has been resolved.
 use super::*;
 use std::path::Path;
@@ -85,7 +85,7 @@ impl App {
     ) {
         let drag = self.drag_a;
         header.card_heading(crate::tr!("中转站","Shelf"));
-        let add = AUX;
+        let add = BEFORE_PIN;
         let (pick, f) = capsule(
             header,
             add - 14.,
@@ -93,8 +93,8 @@ impl App {
             28.,
             20.,
             "shelf-add",
-            theme::BTN,
-            theme::BTN_HOVER,
+            Color32::TRANSPARENT,
+            Color32::from_white_alpha(22),
         );
         f.seg((add - 4.5, 19.), (add + 4.5, 19.), 1.55, theme::WHITE);
         f.seg((add, 14.5), (add, 23.5), 1.55, theme::WHITE);
@@ -462,12 +462,12 @@ impl App {
         let shift = c.scroll_lead("clipboard", self.clip_first, 12.);
         let last = (self.clip_first + CLIP_ROWS).min(count);
         c.centered_text(
-            AUX,
+            BEFORE_PIN,
             AXIS,
             &format!("{}–{last}/{count}", self.clip_first + 1),
-            10.,
+            crate::paint::island_frame::ACTION_FONT,
             W::Semibold,
-            theme::GRAY,
+            theme::WHITE,
             H::Center,
         );
         if count > CLIP_ROWS {

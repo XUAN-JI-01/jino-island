@@ -61,6 +61,8 @@ impl Preferences {
 #[derive(Default)]
 pub(crate) struct Runtime {
     pub taskbar:crate::taskbar::Runtime,
+    pub usage:crate::screen_time::Usage,
+    #[cfg(windows)] pub search:crate::search::Search,
     pub idle_fold:crate::idle_resident::State,
     director: director::Director,
     pub feedback: crate::app::feedback::Feedback,

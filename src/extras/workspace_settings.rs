@@ -247,6 +247,8 @@ impl App {
                 self.set_minimal(strip);
             }
             ui.separator();
+            setting_row(ui,crate::tr!("灵动条流光","Strip glow"),crate::tr!("默认沿用小岛材质。开启后，收起时显示彩色流光。","Use a colourful glow instead of the island finish when collapsed."),&mut self.settings.dabai.atmosphere.strip_light);
+            ui.separator();
             let mut pet = self.settings.pet;
             if setting_row(
                 ui,
@@ -443,6 +445,6 @@ fn offset_editor(ui: &mut Ui, offset: &mut i32, vertical: bool) {
     };
     settings_hint(
         ui,
-        &crate::tr!("当前：{text}。也可以展开后按住日期时间直接拖动。","Position: {text}. Drag the date and time in the expanded view to move the island.";),
+        &crate::tr!("当前：{text}。也可以展开后按住卡片标题直接拖动。","Position: {text}. Drag the card title in the expanded view to move the island.";),
     );
 }

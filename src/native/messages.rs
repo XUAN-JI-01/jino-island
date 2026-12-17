@@ -71,6 +71,11 @@ pub(super) unsafe extern "system" fn subclass(
     _: usize,
 ) -> LRESULT {
     let fallback = || DefSubclassProc(hwnd, kind, w, l);
+    if kind==WM_HOTKEY && w.0==access::SEARCH_ID {
+        access::SEARCH_TRIGGER.set(true);
+        redraw_root();
+        return LRESULT(0);
+    }
     if kind==WM_HOTKEY && w.0==access::ID {
         access::TRIGGER.set(true);
         redraw_root();

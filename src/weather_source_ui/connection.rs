@@ -74,7 +74,7 @@ impl State {
         self.key.clear();
         self.query.clear();
         self.tutorial_open = false;
-        self.guide_image=None;
+        self.guide_images=Default::default();
         self.hybrid = self.config.hybrid;
     }
     fn candidate(&self) -> Result<Client, Error> {

@@ -155,6 +155,15 @@ pub fn fullscreen() -> Option<Bounds> {
         None
     }
 }
+pub(crate) fn active_executable()->Option<String>{
+    unsafe{
+        let pid=window_pid(GetForegroundWindow());
+        if pid==0{return None;}
+        let path=process_image_path(pid)?;
+        let name=std::path::Path::new(&path).file_stem()?.to_str()?;
+        (!matches!(name.to_ascii_lowercase().as_str(),"lockapp"|"logonui"|"screensaver"|"scrnsave")).then(||name.to_owned())
+    }
+}
 pub(crate) fn foreground_app_identity() -> Option<(String, String)> {
     unsafe {
         let app = GetForegroundWindow();

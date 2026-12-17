@@ -104,7 +104,7 @@ fn keywords(tab: usize) -> &'static str {
     }
 }
 
-fn result_title(tab: usize) -> &'static str {
+pub(crate) fn result_title(tab: usize) -> &'static str {
     match tab {
         7 => crate::tr!("邮箱账户", "Mail accounts"),
         _ => super::settings_tab_title(tab),
@@ -113,7 +113,7 @@ fn result_title(tab: usize) -> &'static str {
 
 const SEARCH_TABS: [usize; 24] = [0, 13, 14, super::SETTINGS_TAB_PRIVACY, 10, super::SETTINGS_TAB_HOME, super::SETTINGS_TAB_DOCK, 19, 6, 7, 1, 2, 3, 4, 5, super::SETTINGS_TAB_CLIPBOARD, 8, 11, 20, 12, 15, 16, super::SETTINGS_TAB_MARKET, 9];
 
-fn matches(query: &str, visible: impl Fn(usize) -> bool) -> Vec<usize> {
+pub(crate) fn matches(query: &str, visible: impl Fn(usize) -> bool) -> Vec<usize> {
     let query = query.trim().to_lowercase();
     if query.is_empty() { return Vec::new(); }
     let mut results = Vec::new();

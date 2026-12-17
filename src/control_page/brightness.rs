@@ -199,53 +199,11 @@ impl Brightness {
         self.worker.value.len() > 1 || target.is_some()
     }
 
-    pub(super) fn scope_button(&mut self, c: &Card, target: Option<&str>) {
-        let device = self.devices(target).next();
-        let caption = match target {
-            None => "全部屏幕",
-            Some(_) => device.map_or("已断开", |d| d.label.as_str()),
-        };
-        let response = c
-            .hit(34.0, 152.0, 90.0, 36.0, "brightness-scope")
-            .on_hover_text(format!("选择要调节的屏幕 · {caption}"))
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::WidgetType::Button,
-                c.live,
-                format!("选择屏幕 · {caption}"),
-            )
-        });
-        if response.hovered() || response.has_focus() {
-            c.fill(34.0, 152.0, 90.0, 36.0, 5.0, Color32::from_white_alpha(17));
-        }
-        let text = c.fit(caption, 10.0, W::Regular, 63.0);
-        repaint_text(c, 42.0, 178.5, &text, 10.0, W::Regular, ACCENT);
-        let x = 47.0 + c.text_w(&text, 10.0, W::Regular);
-        c.path(
-            &[(x, 177.0), (x + 3.2, 180.0), (x + 6.4, 177.0)],
-            1.2,
-            ACCENT,
-        );
-        if c.live && response.clicked() {
-            self.picker = true;
-        }
-    }
-
     pub(super) fn draw_picker(&mut self, c: &Card, selection: &mut Option<String>) -> bool {
-        let back = c
-            .hit(34.0, 34.0, 124.0, 25.0, "brightness-back")
-            .on_hover_text("返回系统控制");
-        back.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, c.live, "返回系统控制")
-        });
-        c.path(
-            &[(48.0, 41.5), (43.0, 46.5), (48.0, 51.5)],
-            1.7,
-            theme::WHITE,
-        );
-        repaint_text(c, 60.0, 46.5, "屏幕亮度", 15.0, W::Semibold, theme::WHITE);
-        if c.live && (back.clicked() || c.ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+        let h=c.shifted(0.,crate::desk_ui::HEADER);
+        h.card_heading(crate::tr!("屏幕亮度","Brightness"));
+        let back=h.card_action(crate::paint::island_frame::LEAD,46.,"brightness-back",crate::tr!("返回","Back"),true,false);
+        if c.live && (back || c.ui.input(|i| i.key_pressed(egui::Key::Escape))) {
             self.picker = false;
             return false;
         }

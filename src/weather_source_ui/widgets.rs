@@ -23,9 +23,9 @@ fn badge(
 ) -> egui::Rect {
     let painter = ui.painter();
     let galley = painter.layout_no_wrap(label.to_owned(), egui::FontId::proportional(font), ink);
-    let bounds = egui::Rect::from_min_size(origin, galley.size() + egui::vec2(10.0, 6.0));
+    let bounds = egui::Rect::from_min_size(origin, egui::vec2(galley.size().x+10.,22.));
     painter.rect_filled(bounds, 4, crate::paint::mix(paper, ink, 0.10));
-    painter.galley(origin + egui::vec2(5.0, 3.0), galley, ink);
+    painter.galley(bounds.center()-galley.mesh_bounds.center().to_vec2(),galley,ink);
     bounds
 }
 fn mark(ui: &egui::Ui, bounds: egui::Rect, provider: Provider, paper: Color32, tint: Color32) {
@@ -110,13 +110,8 @@ pub(crate) fn provider_option(
     let x = marker.right() + 8.;
     let title = provider.name();
     let name_font = egui::FontId::proportional(if width < 185. { 11.5 } else { 13. });
-    ui.painter().text(
-        egui::pos2(x, rect.top() + 20.),
-        egui::Align2::LEFT_CENTER,
-        title,
-        name_font,
-        ui.visuals().text_color(),
-    );
+    let label=ui.painter().layout_no_wrap(title.to_owned(),name_font,ui.visuals().text_color());
+    ui.painter().galley(egui::pos2(x,marker.center().y-label.mesh_bounds.center().y),label,ui.visuals().text_color());
     let weak = ui.visuals().weak_text_color();
     let badge_text = match (global, width < 210.) {
         (true, _) => crate::tr!("默认", "Default"),
@@ -144,7 +139,7 @@ pub(crate) fn provider_option(
         + 10.;
     badge(
         ui,
-        egui::pos2(rect.right() - 10. - key_width, rect.top() + 12.),
+        egui::pos2(rect.right() - 10. - key_width, marker.center().y-11.),
         badge_text,
         9.,
         key_ink,

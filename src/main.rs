@@ -653,6 +653,10 @@ impl eframe::App for Shell {
         ) {
             self.run_command(ctx,cmd,env.screen_locked);
         }
+        #[cfg(windows)]
+        if let Some(cmd)=self.app.search_viewport(ctx,env.screen_locked) {
+            self.run_command(ctx,cmd,env.screen_locked);
+        }
         self.clock.recycle(&mut env);
 
         #[cfg(windows)] let autostart = self.autostart;

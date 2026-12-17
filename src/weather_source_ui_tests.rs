@@ -149,8 +149,8 @@ fn qweather_draft_hides_default_cities_requires_validation_and_can_collapse_with
         h.app.settings.save();let saved=std::fs::read_to_string(crate::model::config_dir().join("settings.txt")).unwrap();assert!(!saved.contains("frontend-placeholder"));
         click(&mut h,"配置教程 ↗");assert!(h.app.weather_source.tutorial_open);
         let (_,children)=draw(&mut h,vec![],egui::vec2(740.0,1100.0),1.0);assert!(children.iter().any(|(id,_)|*id==egui::ViewportId::from_hash_of("daozai-weather-tutorial")));
-        for (page, heading) in ["按模式选择权限","复制分配给你的域名","核对测试结果","怎样读懂用量"].into_iter().enumerate() {
-            h.app.weather_source.tutorial_page=page;
+        for (page, heading) in ["01  注册与项目","02  创建凭据","03  接入小岛","04  查用量"].into_iter().enumerate() {
+            h.app.weather_source.guide_jump=Some(page);
             let (_,children)=draw(&mut h,vec![],egui::vec2(740.0,1100.0),1.);
             let help=&children.iter().find(|(id,_)|*id==egui::ViewportId::from_hash_of("daozai-weather-tutorial")).unwrap().1;
             assert!(help.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==heading)), "{heading}");
@@ -267,7 +267,7 @@ fn qweather_frontend_gallery(){
     ]{
         let mut h=fixture(theme);h.app.weather_source.selected=Provider::Qweather;
         h.app.weather_source.host="example.xy.qweatherapi.com".into();h.app.weather_source.key="frontend-placeholder".into();
-        h.app.weather_source.tutorial_page=match name {"qweather-guide-key"=>1,"qweather-guide-connect"=>2,"qweather-guide-usage"=>3,_=>0};
+        h.app.weather_source.guide_jump=Some(match name {"qweather-guide-key"=>1,"qweather-guide-connect"=>2,"qweather-guide-usage"=>3,_=>0});
         h.app.weather_source.hybrid=name=="qweather-hybrid";
         h.app.weather_source.tutorial_open=help;h.app.weather_source.config_open=name!="qweather-collapsed";
         if name.contains("ready")||name.contains("city-picker"){

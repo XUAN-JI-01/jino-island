@@ -114,7 +114,7 @@ impl Rate {
         format!("{:.*}{separator}{unit}",self.decimals,self.value)
     }
 }
-fn speed(value: Option<f32>) -> String {
+pub(crate) fn speed(value: Option<f32>) -> String {
     Rate::measured(value).map_or_else(||"—".into(), |r|r.text(" ",r.unit))
 }
 /// 速率拆成数字和单位，大环中心分两行排。

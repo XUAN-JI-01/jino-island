@@ -102,7 +102,7 @@ impl Widget for RadioButton {
                     rect.min.x + icon_width + icon_spacing,
                     rect.center().y - 0.5 * galley.size().y,
                 );
-                ui.painter().galley(text_pos, galley, visuals.text_color());
+                ui.painter().galley(ui.style().control_origin(text_pos,rect,&galley), galley, visuals.text_color());
             }
         }
 

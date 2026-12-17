@@ -291,25 +291,8 @@ fn no_events(
 }
 impl App {
     pub(super) fn paint_day(&mut self, c: &Card, env: &Env, now: i64, today: NaiveDate) {
-        c.seg((174.,36.), (174.,182.), 0.7, crate::paint::alpha(theme::GRAY,0.28));
+
         let day = self.calendar.view.day;
-        let day_name = if today == day {
-            crate::tr!("今天", "Today")
-        } else {
-            short_weekday(day)
-        };
-        c.text(
-            187.,
-            44.,
-            &format!(
-                "{day_name} · {}",
-                day.format(crate::tr!("%-m月%-d日", "%b %-d"))
-            ),
-            8.8,
-            W::Semibold,
-            CALENDAR_ACCENT,
-            H::Left,
-        );
         let should_reveal = c.live && std::mem::take(&mut self.calendar.view.scroll_to_focus);
         let view = &self.calendar.view;
         let focus = view.focus.as_deref();
@@ -392,15 +375,15 @@ impl App {
         if ended != 0 {
             let sign = if view.show_ended { "-" } else { "+" };
             c.centered_text(
-                248.,
-                44.,
+                376.,
+                43.,
                 &crate::tr!("{sign} 已结束 {ended}","{sign} Ended {ended}";),
                 8.,
                 W::Regular,
                 MUTED,
-                H::Left,
+                H::Right,
             );
-            if c.hit(242., 34., 76., 18., "calendar-toggle-ended")
+            if c.hit(312., 34., 66., 18., "calendar-toggle-ended")
                 .clicked()
             {
                 action = Some(Action::Ended);

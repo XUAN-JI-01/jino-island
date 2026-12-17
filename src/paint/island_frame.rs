@@ -6,13 +6,17 @@ pub(crate) const MID: f32 = crate::app::PW / 2.;
 pub(crate) const AXIS: f32 = 19.;
 pub(crate) const LEAD: f32 = 25.;
 pub(crate) const CAP: f32 = 46.;
-pub(crate) const PIN: f32 = crate::app::PW - 36.;
-pub(crate) const WAVE: f32 = PIN - 33.;
-pub(crate) const AUX: f32 = WAVE - 36.;
+pub(crate) const END: f32 = crate::app::PW - LEAD;
+pub(crate) const PIN: f32 = END - 12.;
+pub(crate) const WAVE: f32 = END - 104.;
+pub(crate) const AUX: f32 = END - CAP * 0.5;
+pub(crate) const BEFORE_PIN: f32 = END - 34. - CAP * 0.5;
+pub(crate) const ACTION_FONT: f32 = 10.5;
+pub(crate) const TITLE_FONT: f32 = 14.;
 
 impl Card<'_> {
     pub(crate) fn card_heading(&self, title: &str) {
-        let size = 14.;
+        let size = TITLE_FONT;
         let label = self.fit(title, size, W::Semibold, 132.);
         self.centered_text(
             MID,
@@ -60,15 +64,16 @@ impl Card<'_> {
             if confirm {
                 Color32::from_rgb(141, 44, 58)
             } else {
-                theme::BTN
+                Color32::TRANSPARENT
             },
             if confirm {
                 Color32::from_rgb(174, 54, 69)
             } else {
-                theme::BTN_HOVER
+                Color32::from_white_alpha(22)
             },
         );
-        let size = 10.5 * ((width - 9.) / b.text_w(label, 10.5, W::Semibold).max(1.)).min(1.);
+        let size = ACTION_FONT
+            * ((width - 8.) / b.text_w(label, ACTION_FONT, W::Semibold).max(1.)).min(1.);
         b.centered_text(
             x + width / 2.,
             AXIS,
@@ -99,6 +104,46 @@ impl Card<'_> {
             for a in [start, end] {
                 self.circle(x + a.cos() * r, y + a.sin() * r, width / 2., ink);
             }
+        }
+    }
+}
+
+#[test]
+fn card_heading_centers_on_fixed_axis() {
+    let ctx = egui::Context::default();
+    theme::load_fonts(&ctx);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(crate::app::PW, 48.));
+    for ppp in [1., 1.25, 1.5, 2.] {
+        for label in ["中转站", "剪贴板", "AI 额度", "系统控制", "Weather"] {
+            let mut raw = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            raw.viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .native_pixels_per_point = Some(ppp);
+            let out = ctx.run(raw, |ctx| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ctx, |ui| {
+                        Card::new(ui, egui::Pos2::ZERO, screen).card_heading(label);
+                    });
+            });
+            let mid = out
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == label => {
+                        Some(t.pos + t.galley.mesh_bounds.center().to_vec2())
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            assert!(
+                (mid.x - MID).abs() * ppp <= 1.01 && (mid.y - AXIS).abs() * ppp <= 1.01,
+                "{label} {mid:?} {ppp}x"
+            );
         }
     }
 }

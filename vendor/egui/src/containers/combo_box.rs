@@ -364,7 +364,10 @@ fn combo_box_dyn<'c, R>(
         let galley = selected_text.into_galley(ui, Some(wrap_mode), wrap_width, TextStyle::Button);
 
         let actual_width = (galley.size().x + icon_spacing + icon_size.x).at_least(minimum_width);
-        let actual_height = galley.size().y.max(icon_size.y);
+        let mut actual_height = galley.size().y.max(icon_size.y);
+        if ui.style().center_control_ink {
+            actual_height=actual_height.max(ui.spacing().interact_size.y-2.0*ui.spacing().button_padding.y);
+        }
 
         let (_, rect) = ui.allocate_space(Vec2::new(actual_width, actual_height));
         let button_rect = ui.min_rect().expand2(ui.spacing().button_padding);
@@ -398,7 +401,7 @@ fn combo_box_dyn<'c, R>(
 
             let text_rect = Align2::LEFT_CENTER.align_size_within_rect(galley.size(), rect);
             ui.painter()
-                .galley(text_rect.min, galley, visuals.text_color());
+                .galley(ui.style().control_origin(text_rect.min,rect,&galley), galley, visuals.text_color());
         }
     });
 

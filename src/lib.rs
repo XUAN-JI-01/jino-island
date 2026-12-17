@@ -16,6 +16,9 @@ pub mod oled_shift;
 pub mod app;
 mod atmosphere;
 mod quick_access;
+mod screen_time;
+#[cfg(windows)]
+mod search;
 pub mod mcp;
 mod agent_reply;
 mod agent_visibility;

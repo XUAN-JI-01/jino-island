@@ -95,6 +95,7 @@ impl App {
                 paint::chair(c, at + 11., 19., 0.34, ink);
             }
             if response.clicked() {
+                self.dabai.usage.open=false;
                 self.sit_mode = idx == 1;
             }
         }
@@ -105,6 +106,16 @@ impl App {
         let position = self.sit_view_t.pos.clamp(0., 1.);
         let accent = mix(theme::BLUE, theme::SIT_GREEN, position);
         self.health_tabs(header, 20., position);
+        let control=header.hit(crate::paint::island_frame::LEAD+50.,8.,55.,22.,"screen-time").on_hover_cursor(egui::CursorIcon::PointingHand);
+        let usage=&mut self.dabai.usage;
+        if control.clicked(){usage.open=!usage.open;}
+        let x=crate::paint::island_frame::LEAD+50.;
+        header.fill(x,9.,55.,20.,10.,crate::paint::alpha(theme::CYAN,if usage.open{0.22}else{0.06}));
+        header.centered_text(x+27.5,19.,crate::tr!("屏幕时间","Usage"),9.5,W::Semibold,if usage.open{theme::CYAN}else{theme::WHITE},H::Center);
+        if usage.open {
+            if usage.draw(c,self.settings.dabai.atmosphere.screen_time){ self.open_feature_settings(crate::app::WATER_PAGE); }
+            return;
+        }
         let sit = self.sit_mode;
         let active = if sit {
             self.settings.sit_remind

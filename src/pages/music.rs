@@ -344,7 +344,7 @@ impl App {
         let cover=c.hit(40.,36.,46.,46.,"m-lyr").on_hover_cursor(egui::CursorIcon::PointingHand);
         let mut toggle=cover.on_hover_text(if self.show_lyrics{crate::tr!("隐藏卡片歌词","Hide card lyrics")}else{crate::tr!("显示卡片歌词","Show card lyrics")}).clicked();
         if has && !self.show_lyrics && !self.music_lyrics_limited(){
-           toggle|=c.card_action(crate::paint::island_frame::AUX-28.,55.,"m-lyric-on",crate::tr!("显示歌词","Show lyrics"),true,false);
+           toggle|=c.card_action(crate::paint::island_frame::END-55.,55.,"m-lyric-on",crate::tr!("显示歌词","Show lyrics"),true,false);
         }
         if has && toggle {
            self.show_lyrics=!self.show_lyrics;

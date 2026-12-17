@@ -114,6 +114,18 @@ impl Cache {
             );
         }
     }
+    // Filter once on the shell worker. Each dock cache owns one physical size.
+    pub(crate) fn prepared(&mut self, ctx: &egui::Context, path: &Path,
+        prepare:impl Fn(ColorImage)->ColorImage + Send + 'static) -> Option<egui::TextureHandle> {
+        if self.worker.is_none() {
+            self.start(ctx.clone(), move |path| {
+                let mut preview = load_preview(path);
+                preview.image = preview.image.map(&prepare);
+                preview
+            });
+        }
+        self.get(ctx, path)?.image
+    }
     pub fn get(&mut self, ctx: &egui::Context, path: &Path) -> Option<Preview> {
         if self.worker.is_none() {
             self.start(ctx.clone(), load_preview);

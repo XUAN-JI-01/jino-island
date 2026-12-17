@@ -104,7 +104,7 @@ fn capsule_desk_payroll_progress_uses_the_full_rail_and_live_dabai() {
             let feet = h.shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Rect(r)
                 if (4.0..5.0).contains(&r.rect.width()) && r.rect.height() < 2.0 && body.contains_rect(r.rect) &&
                 r.rect.top() > body.center().y)).count();
-            assert_eq!(feet, 2, "both paws stay inside the shell so the midpoint stays aligned");
+            assert_eq!(feet, 0, "the face must not overlap extra strokes inside the shell");
             let countdown_label = label_rect(if done || day_off { "距离上班" } else { "距离下班" });
             assert!(body.bottom() + 1.0 < countdown_label.top() && target.bottom() <= countdown_label.top() + 0.5,
                 "the runner must leave room for the countdown");

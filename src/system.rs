@@ -11,7 +11,7 @@ mod toasts;
 mod window_state;
 pub(crate) mod task_windows;
 pub(crate) use avoid::{avoidance_executable, avoidance_windows, is_browser_process};
-pub(crate) use window_state::{foreground_app_identity, visible_desktop_window};
+pub(crate) use window_state::{active_executable,foreground_app_identity, visible_desktop_window};
 pub use {
     avoid::browser_at_top,
     devices::{

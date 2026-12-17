@@ -351,6 +351,7 @@ impl Settings {
                 _ => {}
             }
         }
+        s.dabai.taskbar.initialize(&s.dabai.home_apps);
         meters.finish(&mut s);
         // Before the split, turning off Shelf also stopped clipboard recording.
         // Preserve that privacy choice when migrating an older profile.

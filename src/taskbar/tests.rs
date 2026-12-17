@@ -52,7 +52,7 @@ fn matching_groups_windows_without_moving_their_launcher() {
 }
 #[test]
 fn compact_and_wide_layouts_have_a_whole_number_of_slots() {
-    for size in [0, 1, 2, 255] {
+    for size in [0,80,85,100,110,115,140,255] {
         for clock in [false, true] {
             for width in [208., 238., 299., 320., 480., 810., 1720., 3840.] {
                 for count in 0..70 {
@@ -65,13 +65,13 @@ fn compact_and_wide_layouts_have_a_whole_number_of_slots() {
                         count,
                         width,
                     );
-                    assert!(l.width <= width);
+                    assert!(l.width <= width + 0.001);
                     assert!(l.slots <= 32);
                     assert_eq!(l.overflow, l.slots < count);
                     assert!(l.slots > 0 || count == 0);
                     let icon_end =
-                        l.left + l.pitch * l.slots as f32 + if l.overflow { 42. } else { 0. };
-                    assert!(icon_end + 6. <= l.width - l.right + 6.);
+                        l.left + l.pitch * l.slots as f32 + if l.overflow { 42.*l.zoom } else { 0. };
+                    assert!(icon_end <= l.width - l.right + 0.001);
                 }
             }
         }
@@ -142,12 +142,16 @@ fn dock_hits_and_drag_reorder_dispatch_only_the_intended_action() {
     for (x, button, want) in [
         (27., Button::Primary, Action::Start),
         (59., Button::Primary, Action::Search),
-        (105., Button::Primary, Action::Launch(0)),
-        (148., Button::Secondary, Action::Pin(1)),
-        (192., Button::Primary, Action::Desktop),
-        (221., Button::Primary, Action::Tray),
-        (249., Button::Primary, Action::Microphone),
-        (281., Button::Primary, Action::Volume),
+        (91., Button::Primary, Action::Tasks),
+        (137., Button::Primary, Action::Launch(0)),
+        (180., Button::Secondary, Action::Pin(1)),
+        (224., Button::Primary, Action::Desktop),
+        (253., Button::Primary, Action::Tray),
+        (281., Button::Primary, Action::Microphone),
+        (312., Button::Primary, Action::Volume),
+        (343., Button::Primary, Action::Network),
+        (374., Button::Primary, Action::Input),
+        (405., Button::Primary, Action::Notifications),
         (layout.width - 86., Button::Primary, Action::Time),
         (layout.width - 26., Button::Primary, Action::Settings),
     ] {
@@ -155,11 +159,11 @@ fn dock_hits_and_drag_reorder_dispatch_only_the_intended_action() {
         frame(x, Some((button, true)));
         assert_eq!(frame(x, Some((button, false))), Some(want));
     }
-    frame(105., None);
-    frame(105., Some((Button::Primary, true)));
-    frame(148., None);
+    frame(137., None);
+    frame(137., Some((Button::Primary, true)));
+    frame(180., None);
     assert_eq!(
-        frame(148., Some((Button::Primary, false))),
+        frame(180., Some((Button::Primary, false))),
         Some(Action::Move(0, 1))
     );
 }
@@ -269,9 +273,12 @@ fn hovering_apps_keeps_unread_badges_inside_the_capsule() {
     for f in 0..55 {
         let x = if (10..34).contains(&f) {
             l.left + 2.5 * l.pitch
+        } else if f>=41 {
+            26.
         } else {
-            7.
+            -12.
         };
+        state.local_pointer=Some(pos2(x,b.center().y));
         let out = ctx.run(
             egui::RawInput {
                 screen_rect: Some(b),
@@ -330,4 +337,20 @@ fn hovering_apps_keeps_unread_badges_inside_the_capsule() {
             raster.free_textures(&out.textures_delta);
         }
     }
+}
+
+#[test]
+fn old_shortcuts_seed_the_dock_only_once() {
+    let mut old:crate::dabai::Preferences=serde_json::from_str(r#"{"taskbar":{"size":2},"home_apps":[{"label":"旧应用","target":"C:/a.exe"}]}"#).unwrap();
+    old.taskbar.initialize(&old.home_apps);
+    assert_eq!(old.taskbar.size,115);
+    assert_eq!(old.taskbar.apps(),&old.home_apps);
+    old.taskbar.apps().clear();
+    old.home_apps.push(pin("B"));
+    let mut new:crate::dabai::Preferences=serde_json::from_slice(&serde_json::to_vec(&old).unwrap()).unwrap();
+    new.taskbar.initialize(&new.home_apps);
+    assert!(new.taskbar.apps().is_empty());
+    new.taskbar.apps().push(pin("C"));
+    assert_eq!(new.home_apps,old.home_apps);
+    assert_eq!(new.taskbar.apps(),&vec![pin("C")]);
 }

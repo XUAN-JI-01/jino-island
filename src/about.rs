@@ -42,6 +42,16 @@ fn log_entries(ui: &mut egui::Ui, block: &str) {
     }
 }
 
+const LOG:&str=include_str!("../CHANGELOG.md");
+fn current_block(block:&str)->bool{
+    block.split_whitespace().next().is_some_and(|v|v.trim_start_matches(['V','v'])==env!("CARGO_PKG_VERSION"))
+}
+#[test]
+fn current_release_has_notes(){
+    let mut matches=LOG.split("\n## ").skip(1).filter(|s|current_block(s));
+    assert!(matches.next().is_some_and(|v|v.lines().any(|s|s.starts_with("- "))));
+    assert!(matches.next().is_none());
+}
 impl App {
     pub(crate) fn about_settings(&mut self, ui: &mut egui::Ui) {
         let repo = updates::REPOSITORY;
@@ -128,9 +138,15 @@ impl App {
         });
         settings_card(ui, |ui| {
             ui.strong(crate::tr!("更新日志", "Changelog (Chinese)"));
-            let mut versions = include_str!("../CHANGELOG.md").split("\n## ").skip(1);
-            if let Some(current) = versions.next() {
-                log_entries(ui, current);
+            let blocks=LOG.split("\n## ").skip(1);
+            if let Some(current)=blocks.clone().find(|s|current_block(s)){
+                ui.weak(crate::tr!("当前版本","Current version"));
+                log_entries(ui,current);
+            }
+            let versions=blocks.filter(|s|!current_block(s));
+            if let Some(preview)=LOG.split("\n## ").next().and_then(|v|v.split_once("\n### ")).map(|p|p.1) {
+                ui.separator();
+                log_entries(ui,preview);
             }
             egui::CollapsingHeader::new(crate::tr!("历史版本", "Earlier versions")).show(
                 ui,
@@ -144,6 +160,9 @@ impl App {
         });
         settings_card(ui, |ui| {
             ui.label("© 2026 XUAN-JI");
+            egui::CollapsingHeader::new("Everything · voidtools").show(ui,|ui|{
+                ui.label(include_str!("../assets/everything/everything-license.txt"));
+            });
             ui.label(crate::tr!("内置字体 · 思源黑体 CN 与 HarmonyOS Sans SC","Includes Source Han Sans CN and HarmonyOS Sans SC"));
             ui.label("HarmonyOS Sans Fonts © 2021 Huawei Device Co., Ltd.");
             ui.label("Noto · The Noto Project Authors, Google & Adobe · SIL OFL 1.1");

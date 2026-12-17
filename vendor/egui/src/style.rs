@@ -202,6 +202,10 @@ pub struct Style {
     /// Set to `None` to use align that depends on the current layout.
     pub override_text_valign: Option<Align>,
 
+    /// Center a single control caption by its visible ink instead of font leading.
+    /// The widget bounds, caret positions and wrapping behavior stay unchanged.
+    pub center_control_ink: bool,
+
     /// The [`FontFamily`] and size you want to use for a specific [`TextStyle`].
     ///
     /// The most convenient way to look something up in this is to use [`TextStyle::resolve`].
@@ -299,6 +303,14 @@ fn style_impl_send_sync() {
 }
 
 impl Style {
+    pub(crate) fn control_origin(&self, mut pos: crate::Pos2, rect: crate::Rect, text: &crate::Galley) -> crate::Pos2 {
+        if self.center_control_ink && text.rows.len()==1 && text.mesh_bounds.is_positive()
+            && text.mesh_bounds.height() <= rect.height() {
+            pos.y=rect.center().y-text.mesh_bounds.center().y;
+        }
+        pos
+    }
+
     // TODO(emilk): rename style.interact() to maybe… `style.interactive` ?
     /// Use this style for interactive things.
     /// Note that you must already have a response,
@@ -1220,6 +1232,7 @@ impl Default for Style {
             override_font_id: None,
             override_text_style: None,
             override_text_valign: Some(Align::Center),
+            center_control_ink:false,
             text_styles: default_text_styles(),
             drag_value_text_style: TextStyle::Button,
             number_formatter: NumberFormatter(Arc::new(emath::format_with_decimals_in_range)),
@@ -1521,6 +1534,7 @@ impl Style {
             override_font_id,
             override_text_style,
             override_text_valign,
+            center_control_ink: _,
             text_styles,
             drag_value_text_style,
             number_formatter: _, // can't change callbacks in the UI

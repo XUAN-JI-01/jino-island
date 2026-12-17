@@ -30,6 +30,7 @@ fn find_rc() -> Option<PathBuf> {
 }
 
 fn main() {
+    println!("cargo:rerun-if-changed=CHANGELOG.md");
     let major = env!("CARGO_PKG_VERSION_MAJOR");
     let minor = env!("CARGO_PKG_VERSION_MINOR");
     let patch = env!("CARGO_PKG_VERSION_PATCH");

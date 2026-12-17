@@ -82,13 +82,15 @@ impl App {
     }
 
     fn subpage_header(&mut self,c:&Card) {
-        c.text(15.,25.,"‹",19.,W::Bold,theme::WHITE,H::Left);
+        let x=crate::paint::island_frame::LEAD;
+        let y=crate::paint::island_frame::AXIS;
+        c.path(&[(x+10.,y-4.),(x+6.,y),(x+10.,y+4.)],1.6,theme::WHITE);
         match (self.page,self.health_time) {
-            (WATER_PAGE,false)=>{self.health_tabs(c,31.,self.sit_view_t.pos.clamp(0.,1.));}
-            (WATER_PAGE,true)=>{c.text(31.,25.,crate::tr!("提醒时段","Reminder hours"),size::TITLE,W::Bold,theme::WHITE,H::Left);}
-            _=>{c.text(37.,25.,crate::tr!("专注设置","Focus settings"),size::TITLE,W::Bold,theme::WHITE,H::Left);}
+            (WATER_PAGE,false)=>{self.health_tabs(c,x+15.,self.sit_view_t.pos.clamp(0.,1.));}
+            (WATER_PAGE,true)=>c.card_heading(crate::tr!("提醒时段","Reminder hours")),
+            _=>c.card_heading(crate::tr!("专注设置","Focus settings")),
         }
-        if c.hit(9.,7.,28.,23.,"subpage-back").clicked() {
+        if c.hit(x-4.,y-11.,22.,22.,"subpage-back").clicked() {
             if self.page==WATER_PAGE && self.health_time {self.health_time=false;} else {self.subpage.take();self.settings_editing=false;}
         }
     }

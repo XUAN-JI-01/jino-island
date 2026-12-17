@@ -132,9 +132,7 @@ pub(crate) struct MatrixPose {
 struct CellPose {
     pattern: &'static [&'static [u8; 15]; 10],
     eyes: [[u8;4];2],
-    gaze: Vec2,
-    trailing: [Option<(usize,usize)>;2],
-    stretch: [bool;2],
+    glint:[Option<(u8,u8)>;2],
     lids: [f32;2],
     peek: f32,
 }
@@ -146,21 +144,17 @@ impl CellPose {
         let eyes=eye_regions::EYES[index];
         let pattern=&atlas::PATTERNS[index];
         let gaze=gaze.clamp(Vec2::splat(-1.),Vec2::splat(1.));
-        let stretch = eyes.map(|[l,t,r,b]| b-t>=2 && r-l<=2 &&
-            pattern[t as usize..=b as usize].iter()
-                .all(|row| row[l as usize..=r as usize].iter().all(|&p|p==b'1')));
-        let trailing=eyes.map(|[l,t,r,b]|{
-            if gaze.length_sq()<0.35{return None;}
-            let mut best=None;let mut score=f32::INFINITY;let mut lit=0;
-            for y in usize::from(t)..=usize::from(b){for x in usize::from(l)..=usize::from(r){
-                if pattern[y][x]!=b'1'{continue;}
-                lit+=1;
-                let projection=x as f32*gaze.x+y as f32*gaze.y;
-                if projection<score {score=projection;best=Some((x,y));}
+        let glint=eyes.map(|[l,t,r,b]|{
+            if gaze.length_sq()<0.18 {return None;}
+            let mut best=None;
+            let mut high=f32::NEG_INFINITY;
+            for y in t..=b {for x in l..=r {
+                let distance=gaze.dot(vec2(x as f32,y as f32));
+                if pattern[y as usize][x as usize]==b'1' && distance>high {high=distance;best=Some((x,y));}
             }}
-            best.filter(|_|lit>=3)
+            best
         });
-        Self {pattern,eyes,gaze,trailing,stretch,
+        Self {pattern,eyes,glint,
             lids:blink.map(|b| b+squeeze*(1.-b)), peek:if id==14 {peek}else{0.}}
     }
 
@@ -179,40 +173,24 @@ impl CellPose {
         for (i,&[left,top,right,bottom]) in self.eyes.iter().enumerate() {
             let (x,y)=(x as u8,y as u8);
             if x<left || x>right || y<top || y>bottom {continue;}
-            let axis=|n:u8,lo:u8,hi:u8| if hi==lo {0.} else {2.*f32::from(n-lo)/f32::from(hi-lo)-1.};
-            let local=vec2(axis(x,left,right),axis(y,top,bottom));
-            // The leading cells stay bright, the trailing cells recede. A small
-            // highlight may light an empty cell inside a hollow eye.
-            let toward=local.dot(self.gaze);
             let mut on=lit;
-            // Preserve small arches, crosses and half-lids. They have no spare
-            // row for a gaze cutout, so a blink reshapes their whole contour.
-            if self.gaze.length_sq()>0.16 && self.stretch[i] {
-                // Keep the eye anchored. Extend a leading inside corner and
-                // trim one trailing section using whole, opaque LEDs.
-                if lit && toward < -0.46 && (local.y<0.15 || right-left>2) {on=false;}
-                if !lit && toward>0.58 && (local.y.abs()<0.8 || bottom-top<=2){on=true;}
-            }
-            if self.trailing[i]==Some((usize::from(x),usize::from(y))){
-                // A small curved lid gains a neighbouring cell on the leading
-                // side instead of losing its two end points.
-                on=false;
-            }
-            if !lit && !self.stretch[i] && self.trailing[i].is_some() && bottom > top && toward>0.85
-                && (x==left || x==right) && y==top {on=true;}
             let lid=self.lids[i].clamp(0.,1.);
             let height=f32::from(bottom-top);
-            if height<=1. {
-                if lid>0.5 {
-                    on = y==bottom && (lid>0.82 || x>left);
-                }
-                if self.peek>0.55 && y==top && x==right {on=true;}
-            } else if lid>0. {
+            if lid>0. {
+                // Project the entire contour onto the remaining rows. Cropping
+                // instead breaks the cap of an O-shaped eye during a blink.
                 let seam=(f32::from(top)+height*0.60).round();
-                let lower=(f32::from(bottom)-(f32::from(bottom)-seam)*lid*lid).round();
                 let upper=(f32::from(top)+(seam-f32::from(top))*lid).round();
-                let row=f32::from(y);
-                on=(on || (row==seam && lid>0.52)) && row>=upper && row<=lower;
+                let lower=(f32::from(bottom)-(f32::from(bottom)-seam)*lid*lid).round();
+                on = (top..=bottom).any(|source| {
+                    let target=(upper+f32::from(source-top)*(lower-upper)/height.max(1.)).round();
+                    target==f32::from(y) && self.pattern[source as usize][x as usize]==b'1'
+                });
+                if lid>0.82 && f32::from(y)==seam {on=true;}
+            }
+            if self.peek>0.55 && y==top && x==right {on=true;}
+            if on && self.glint[i]==Some((x,y)) && lid<0.35 {
+                return if dark {Color32::from_rgb(0,92,141)} else {Color32::from_rgb(114,213,255)};
             }
             return if on {white} else {Color32::TRANSPARENT};
         }
@@ -270,11 +248,17 @@ impl DotGrid {
         let max = (bounds.max * ppp).floor();
         let space = max - min;
         let target = (3.75 * unit * ppp).round().max(1.);
-        let pitch = target.min(((space.x + 1.) / 15.).floor()).min(((space.y + 1.) / 10.).floor());
+        // Use the same lattice for resident, notice and preview faces. A 0.7 px
+        // optical gap keeps small LEDs distinct without wasting a full column.
+        let available=((space.x + 0.7)/15.).min((space.y + 0.7)/10.);
+        let pitch=target.min(if available < 3. && space.x>=40. && space.y>=26. { available } else { available.floor() });
         if pitch < 1. {return None;}
-        let side = (pitch - 1.).max(1.);
+        let side = (pitch - 0.7).max(1.);
         let extent = vec2(14., 9.) * pitch + Vec2::splat(side);
-        let origin = min + ((space - extent) * 0.5).round();
+        let origin = min + (space - extent) * 0.5;
+        let origin=if pitch.fract()==0. {
+            ((origin+Vec2::splat(0.15)).round()-Vec2::splat(0.15)).clamp(min,max-extent)
+        } else { origin };
         Some(Self {origin, pitch, side, ppp})
     }
     fn cell(&self, col: usize, row: usize) -> Rect {
@@ -285,11 +269,31 @@ impl DotGrid {
 
 /// Shared by resident, status, music and message capsules.
 pub(crate) fn capsule_rect(c: &Card<'_>, cx: f32) -> Rect {
-    c.rect(cx - 23.5, 0., 47., 30.)
+    c.rect(cx - 21., 1.5, 42., 27.)
 }
 
 #[derive(Clone, Copy)]
 pub(crate) enum FaceStyle { Robot, Eyes { dark: bool }, Progress }
+
+// Pixel coverage is computed in physical space. A plain mesh would snap a
+// fractional pitch differently for every LED and merge adjacent rows.
+fn paint_led(mesh: &mut Mesh, rect: Rect, color: Color32, scale: f32) {
+    let axis = |lo:f32,hi:f32| {
+        let (a,b) = (lo*scale, hi*scale);
+        let (i,j) = (a.ceil(),b.floor());
+        if i>j {return [(j,j+1.,b-a),(0.,0.,0.),(0.,0.,0.)];}
+        [(i-1.,i,i-a),(i,j,1.),(j,j+1.,b-j)]
+    };
+    let columns=axis(rect.left(),rect.right());
+    for (t,b,y) in axis(rect.top(),rect.bottom()) {
+        if b<=t || y<0.005 { continue; }
+        for (l,r,x) in columns {
+            if r<=l || x<0.005 { continue; }
+            let pixel=Rect::from_min_max(Pos2::new(l,t)/scale,Pos2::new(r,b)/scale);
+            mesh.add_colored_rect(pixel,color.gamma_multiply(x*y));
+        }
+    }
+}
 
 fn draw(painter: &Painter, rect: Rect, from: usize, to: usize, mix: f32, style: FaceStyle, gesture: Gesture) {
     if !rect.is_positive() || !painter.clip_rect().intersects(rect) { return; }
@@ -316,16 +320,17 @@ fn draw(painter: &Painter, rect: Rect, from: usize, to: usize, mix: f32, style: 
     let mut mesh = Mesh::default();
     let bounds=if matches!(style,FaceStyle::Robot) {Rect::from_center_size(center,vec2(61.,28.)*u)}else{rect};
     if matches!(style, FaceStyle::Progress) {
-        // The rail already supplies a light capsule. Keep its LEDs on a fixed
-        // 15 x 10 grid, leaving the bottom of the shell clear for the paws.
-        let step = vec2(bounds.width()/15., bounds.height()/10.);
-        for (i, color) in pose.colors(true).into_iter().enumerate() {
-            if color.a() == 0 {continue;}
-            let at = center + vec2((i%15) as f32 - 7., (i/15) as f32 - 4.5) * step;
-            mesh.add_colored_rect(Rect::from_center_size(at, step * 0.91), color);
+        let ppp=painter.ctx().pixels_per_point();
+        let step=(bounds.height()*ppp/10.).min(bounds.width()*ppp/15.);
+        let side=step.ceil().min((step-0.3).round().max(1.));
+        for (i,color) in pose.colors(true).into_iter().enumerate() {
+            if color.a()==0 {continue;}
+            let origin=(center.to_vec2()*ppp+vec2((i%15) as f32-7.,(i/15) as f32-4.5)*step-Vec2::splat(side*0.5)).round();
+            mesh.add_colored_rect(Rect::from_min_size((origin/ppp).to_pos2(),Vec2::splat(side/ppp)),color);
         }
     } else {
-        pose.dots(bounds, u, painter.ctx().pixels_per_point(), dark, |rect, color| mesh.add_colored_rect(rect, color));
+        let scale=painter.ctx().pixels_per_point();
+        pose.dots(bounds,u,scale,dark,|rect,color| paint_led(&mut mesh,rect,color,scale));
     }
     painter.add(Shape::mesh(mesh));
 }

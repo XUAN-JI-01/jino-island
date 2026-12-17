@@ -21,23 +21,19 @@ fn icon_hit(ui: &Ui, r: Rect, id: &str, key: &str, ink: Color32, live: bool) -> 
         ui.id().with(id),
         if live { Sense::click() } else { Sense::hover() },
     );
-    if live && resp.hovered() {
-        ui.painter()
-            .rect_filled(r.shrink(2.), 14., crate::paint::alpha(ink, 0.10));
+    let rise=motion::lift(ui,resp.id.with("rise"),if live && resp.hovered(){1.}else{0.},live && crate::bar_layout::animations_enabled());
+    let center=r.center()-vec2(0.,rise*3.);
+    if rise>0.001 {
+        ui.painter().rect_filled(r.shrink(2.),14.,crate::paint::alpha(ink,0.13*rise));
     }
-    visual::glyph(
-        ui,
-        key,
-        Rect::from_center_size(r.center(), Vec2::splat(18.)),
-        ink,
-    );
+    visual::glyph(ui,key,Rect::from_center_size(center,Vec2::splat(18.*r.height()/32.*(1.+0.18*rise))),ink);
     resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 pub(super) const END_INSET: f32 = 26.;
 
 // Keep the hit targets and their hover surfaces inside the end caps.
-fn end_button(center: egui::Pos2) -> Rect {
-    Rect::from_center_size(center, vec2(36., 32.))
+fn end_button(center: egui::Pos2,z:f32) -> Rect {
+    Rect::from_center_size(center, vec2(36., 32.)*z)
 }
 
 // Use the same silhouette at rest, during folding and in the settings preview.
@@ -85,38 +81,60 @@ pub(super) fn paint_surface(ui: &Ui, b: Rect, look: Look, radius: f32) -> (Color
     if look.classic && !look.festival && contrast.is_none() {
         return (ink, accent);
     }
-    if look.liquid && !look.festival && contrast.is_none() {
-        for (inset, a) in [(0.5, 0.44), (1.7, 0.21), (3., 0.08)] {
-            p.rect_stroke(
-                b.shrink(inset),
-                (radius - inset).max(1.),
-                (1.3, crate::paint::alpha(Color32::WHITE, a)),
-                egui::StrokeKind::Inside,
-            );
+    if contrast.is_some(){
+        p.rect_stroke(b,radius,(1.,ink),egui::StrokeKind::Inside);
+    }else{
+        // One continuous, sub-pixel feathered rim. All four corner arcs
+        // meet the straight segments at their tangents, even at fractional DPI.
+        let px=1./p.pixels_per_point();
+        let mut mesh=egui::Mesh::default();
+        let r=radius.min(b.height()*0.5).min(b.width()*0.5);
+        let tint=if dark{Color32::WHITE}else{Color32::from_rgb(102,137,180)};
+        let steps=(r/px).ceil().clamp(12.,64.) as usize;
+        for (corner,(x,y)) in [(b.right()-r,b.top()+r),(b.right()-r,b.bottom()-r),(b.left()+r,b.bottom()-r),(b.left()+r,b.top()+r)].into_iter().enumerate(){
+            for i in 0..=steps {
+                let a=(corner as f32-1.+i as f32/steps as f32)*std::f32::consts::FRAC_PI_2;
+                let n=vec2(a.cos(),a.sin());
+                let amount=(0.68-0.22*n.y)*if look.liquid {0.82}else{0.48};
+                for (inset,opacity) in [(0.,0.),(px,1.),(1.55*px,0.58),(2.6*px,0.14),(4.*px,0.)] {
+                    mesh.colored_vertex(pos2(x,y)+n*(r-inset).max(0.),crate::paint::alpha(tint,opacity*amount));
+                }
+            }
         }
-    }
-    if contrast.is_none() {
-        let glint = if dark {
-            Color32::WHITE
-        } else {
-            Color32::from_rgb(116, 139, 176)
-        };
-        let top = b.shrink(1.);
-        p.with_clip_rect(Rect::from_min_max(
-            b.min,
-            b.center() + vec2(b.width() * 0.5, 0.),
-        ))
-        .rect_stroke(
-            top,
-            radius - 1.,
-            (1., crate::paint::alpha(glint, 0.22)),
-            egui::StrokeKind::Inside,
-        );
-        visual::edge(p, b, radius, dark, 1.);
-    } else {
-        p.rect_stroke(b, radius, (1., ink), egui::StrokeKind::Inside);
+        let count=mesh.vertices.len() as u32;
+        for i in (0..count).step_by(5){
+            let j=(i+5)%count;
+            for k in 0..4{
+                mesh.add_triangle(i+k,j+k,j+k+1);
+                mesh.add_triangle(i+k,j+k+1,i+k+1);
+            }
+        }
+        p.add(mesh);
     }
     (ink, accent)
+}
+// A soft local reflection follows the pointer without changing button geometry.
+fn hover_light(p:&egui::Painter,b:Rect,x:f32,amount:f32,color:Color32){
+    let radius=b.height()*0.5;
+    let mut mesh=egui::Mesh::default();
+    let steps=48;
+    for i in 0..=steps{
+        let u=i as f32/steps as f32;
+        let dx=(u*2.-1.)*radius*3.6;
+        let px=(x+dx).clamp(b.left()+2.,b.right()-2.);
+        let d=(px-b.center().x).abs()-(b.width()*0.5-radius);
+        let h=((radius-1.).powi(2)-d.max(0.).powi(2)).max(0.).sqrt();
+        let power=(u*std::f32::consts::PI).sin().powi(3)*amount;
+        for (j,(dy,a)) in [(-h,0.54),(-h*0.88,0.15),(0.,0.085),(h*0.89,0.17),(h,0.46)].iter().enumerate(){
+            mesh.colored_vertex(pos2(px,b.center().y+dy),crate::paint::alpha(color,power*a));
+            if i>0 && j>0 {
+                let n=mesh.vertices.len() as u32-1;
+                mesh.add_triangle(n-6,n-1,n);
+                mesh.add_triangle(n-6,n,n-5);
+            }
+        }
+    }
+    p.add(egui::Shape::mesh(mesh));
 }
 impl Runtime {
     pub(super) fn draw(
@@ -132,71 +150,89 @@ impl Runtime {
     ) -> Option<Action> {
         let p = ui.painter();
         let (ink, accent) = colors;
-        let y = b.center().y;
+        let motion = live && crate::bar_layout::animations_enabled() && ui.style().animation_time > 0.;
+        let pointer = self.local_pointer.or_else(||ui.input(|i| i.pointer.hover_pos()))
+            .filter(|v| live && b.contains(*v));
+        let z=l.zoom;
+        let arrival=motion::lift(ui,ui.id().with("dock-entry"), if pointer.is_some(){1.}else{0.},motion).clamp(0.,1.08);
+        if live && arrival>0.002 {
+            let id=ui.id().with("dock-light");
+            let x=ui.ctx().data_mut(|data|{
+                if let Some(pos)=pointer {data.insert_temp(id,pos.x);}
+                data.get_temp::<f32>(id).unwrap_or(b.center().x)
+            });
+            hover_light(p,b,x,arrival,accent);
+        }
+        let y = b.center().y - arrival*z;
         let at = |x: f32| pos2(b.left() + x, y);
         let box_at = |x: f32, w: f32| Rect::from_center_size(at(x), vec2(w, b.height() - 8.));
         let mut action = None;
         let mut control = |x: f32, width: f32, cmd: Action, label: &str| {
             let id = ui.id().with(("system", x.to_bits()));
-            let r = Rect::from_center_size(at(x), vec2(width, 32.));
+            let r = Rect::from_center_size(at(x), vec2(width, 42.)*z);
             let resp = ui.interact(r, id, if live { Sense::click() } else { Sense::hover() });
-            let over = live && resp.hovered();
-            let value = motion::lift(
-                ui,
-                id.with("rise"),
-                if over { 1. } else { 0. },
-                live && crate::bar_layout::animations_enabled(),
-            );
+            let distance=pointer.map_or(2.,|pt|((pt.x-r.center().x)/(width*z)).abs());
+            let weight=if resp.is_pointer_button_down_on(){-0.28}
+                else if live && resp.hovered(){1.}
+                else{(1.-distance*0.8).max(0.).powi(2)};
+            let value=motion::lift(ui,id.with("rise"),weight,motion).clamp(-0.45,1.10);
+            let c = at(x) - vec2(0., value * 3.5*z);
             if value > 0.01 {
-                p.rect_filled(r.shrink(1.), 15., crate::paint::alpha(ink, 0.10 * value));
+                p.rect_filled(Rect::from_center_size(c,vec2(width,30.)*z),15.*z,crate::paint::alpha(ink,0.14*value));
             }
-            let c = at(x) - vec2(0., value * 1.4);
-            system_glyph(ui, c, &cmd, &self.status, ink, accent);
+            system_glyph(ui, c, &cmd, &self.status, ink, accent,z*(1.+value*if cmd==Action::Power {0.06}else{0.25}));
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, live, label));
-            if live && resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            if live && resp.on_hover_text(label).on_hover_cursor(CursorIcon::PointingHand).clicked() {
                 action = Some(cmd);
             }
         };
         if l.launcher {
             control(
-                27.,
-                30.,
+                26.*z,
+                34.,
                 Action::Start,
                 crate::tr!("开始菜单", "Start menu"),
             );
-            control(59., 30., Action::Search, crate::tr!("搜索", "Search"));
-            divider(ui, b.left() + l.left - 6., y, ink);
+            control(59.*z, 30., Action::Search, crate::tr!("搜索", "Search"));
+            if l.extended {control(91.*z,30.,Action::Tasks,crate::tr!("任务视图","Task view"));}
+            divider(ui, b.left() + l.left - 6.*z, y, ink);
         }
         if l.system {
             let right = b.width() - l.right;
             control(
-                right + 22.,
+                right + 22.*z,
                 30.,
                 Action::Desktop,
                 crate::tr!("显示桌面", "Show desktop"),
             );
             control(
-                right + 51.,
+                right + 51.*z,
                 26.,
                 Action::Tray,
                 crate::tr!("小岛托盘", "Island tray"),
             );
             control(
-                right + 79.,
+                right + 79.*z,
                 30.,
                 Action::Microphone,
                 crate::tr!("麦克风静音", "Mute microphone"),
             );
-            if l.power {
+            if l.extended {
+                control(right+110.*z,30.,Action::Volume,crate::tr!("扬声器静音","Mute speakers"));
+                control(right+141.*z,30.,Action::Network,crate::tr!("网络","Network"));
+                control(right+172.*z,30.,Action::Input,crate::tr!("切换输入法","Switch input language"));
+                control(right+203.*z,30.,Action::Notifications,crate::tr!("通知中心","Notifications"));
+                if l.power {control(right+250.*z,62.,Action::Power,crate::tr!("电源和电池","Power and battery"));}
+            } else if l.power {
                 control(
-                    right + 126.,
+                    right + 126.*z,
                     62.,
                     Action::Power,
                     crate::tr!("电源和电池", "Power and battery"),
                 );
             } else {
                 control(
-                    right + 111.,
+                    right + 111.*z,
                     30.,
                     Action::Volume,
                     crate::tr!("扬声器静音", "Mute speakers"),
@@ -217,10 +253,10 @@ impl Runtime {
                     .min(max_offset);
             }
             for (x, forward) in [
-                (start + 10., false),
-                (start + 31. + l.pitch * l.slots as f32, true),
+                (start + 10.*z, false),
+                (start + 31.*z + l.pitch * l.slots as f32, true),
             ] {
-                let r = box_at(x, 20.);
+                let r = box_at(x, 20.*z);
                 p.text(
                     r.center(),
                     Align2::CENTER_CENTER,
@@ -247,14 +283,10 @@ impl Runtime {
                     };
                 }
             }
-            start += 21.;
+            start += 21.*z;
         }
         let mut hovered = None;
         let mut target = None;
-        let motion = crate::bar_layout::animations_enabled() && ui.style().animation_time > 0.;
-        let pointer = ui
-            .input(|i| i.pointer.hover_pos())
-            .filter(|v| live && b.contains(*v));
         for (k, row) in self
             .items
             .iter()
@@ -300,27 +332,17 @@ impl Runtime {
             );
             let pitch = l.pitch;
             let bounce = (self.reveal - 1.).max(0.) * 1.35;
-            let size = ((pitch * 0.74).round() * (1. + t * 0.44 + bounce)).min(l.height - 14.);
-            let lift = (1. + t * 5.8 + bounce * 6.).min((l.height - size) * 0.5 - 3.);
-            let displaced = (x + slide * 7.5).clamp(
+            let size = (32.*z * (1. + t * 0.40 + bounce)).min(l.height - 14.*z);
+            let lift = ((1. + t * 5.8 + bounce * 6.)*z).min((l.height-size)*0.5 - 4.*z - arrival*z);
+            let displaced = (x + slide * 7.5*z).clamp(
                 start + size * 0.5,
                 start + l.slots as f32 * pitch - size * 0.5,
             );
             let center = at(displaced) - vec2(0., lift);
             let tile = Rect::from_center_size(center, Vec2::splat(size + 3.));
             let icon = Rect::from_center_size(center, Vec2::splat(size));
-            if let Some(tex) = self
-                .icons
-                .get(ui.ctx(), &row.app.target)
-                .and_then(|v| v.image)
-            {
-                p.image(
-                    tex.id(),
-                    icon,
-                    Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
-                    Color32::WHITE,
-                );
-            } else {
+            if !self.icons.paint(ui,&row.app.target,icon,32.*z,
+                t.abs()<0.001 && slide.abs()<0.001 && bounce==0. && (arrival==0. || arrival==1.)) {
                 let key = match row
                     .app
                     .target
@@ -370,7 +392,7 @@ impl Runtime {
                 ink_text(ui, badge, &digits, 9., Color32::WHITE, W::Bold);
             }
             if !row.windows.is_empty() {
-                let marker = pos2(center.x, b.bottom() - 5.8);
+                let marker = pos2(center.x, b.bottom() - 5.8*z);
                 if selected {
                     p.rect_filled(Rect::from_center_size(marker, vec2(13., 3.)), 1.5, accent);
                 } else {
@@ -414,10 +436,10 @@ impl Runtime {
                 }
             }
         }
-        let right = b.width() - 46.;
+        let right = b.width() - 46.*z;
         if icon_hit(
             ui,
-            end_button(at(b.width() - END_INSET)),
+            end_button(at(b.width() - END_INSET*z),z),
             "dock-tune",
             "settings-2",
             ink,
@@ -426,13 +448,13 @@ impl Runtime {
             action = Some(Action::Settings);
         }
         if l.clock {
-            let clock_rect = box_at(right - 40., 80.);
+            let clock_rect = box_at(right - 40.*z, 80.*z);
             let center = clock_rect.center();
             ink_text(
                 ui,
-                center - vec2(0., 7.),
+                center - vec2(0., 7.*z),
                 time,
-                15.,
+                15.*z,
                 if timer { accent } else { ink },
                 W::Bold,
             );
@@ -446,11 +468,11 @@ impl Runtime {
                 self.status.date.replace('-', ".")
             };
             let mut job =
-                crate::paint::island_text(&detail, 10., crate::paint::alpha(ink, 0.8), W::Semibold);
-            job.wrap = egui::text::TextWrapping::truncate_at_width(76.);
+                crate::paint::island_text(&detail, 10.*z, crate::paint::alpha(ink, 0.8), W::Semibold);
+            job.wrap = egui::text::TextWrapping::truncate_at_width(76.*z);
             let g = p.layout_job(job);
             p.galley(
-                center + vec2(0., 8.) - g.mesh_bounds.center().to_vec2(),
+                center + vec2(0., 8.*z) - g.mesh_bounds.center().to_vec2(),
                 g,
                 ink,
             );
@@ -460,11 +482,11 @@ impl Runtime {
                     .on_hover_cursor(CursorIcon::PointingHand)
                     .clicked()
             {
-                action = Some(Action::Time);
+                action = Some(if timer && pointer.is_some_and(|pos|pos.y>center.y){Action::Calendar}else{Action::Time});
             }
         }
         if n > 0 {
-            divider(ui, b.right() - l.right + 6., y, ink);
+            divider(ui, b.right() - l.right + 6.*z, y, ink);
         }
         action
     }
@@ -479,7 +501,6 @@ impl App {
             liquid: self.effective_skin() == crate::model::Skin::Liquid,
         };
         let pref = &mut self.settings.dabai.taskbar;
-        let pins = &self.settings.dabai.home_apps;
         let state = &mut self.dabai.taskbar;
         settings_card(ui, |ui| {
             setting_row(ui,crate::tr!("显示悬浮任务栏","Show floating dock"),crate::tr!("跟随小岛所在屏幕，保留 Windows 任务栏。全屏时自动隐藏。","Follows the island’s screen, keeps the Windows taskbar, and hides in full screen."),&mut pref.enabled);
@@ -493,6 +514,7 @@ impl App {
                     Color32::from_rgb(211, 225, 244)
                 },
             );
+            let pins = pref.pins.as_deref().unwrap_or_default();
             let mut preview = Runtime {
                 icons: std::mem::take(&mut state.icons),
                 ..Default::default()
@@ -514,19 +536,14 @@ impl App {
             preview.draw(ui, bounds, layout, colors, 0, &time, false, false);
             state.icons = preview.icons;
             state.preview_loaded = true;
-            ui.horizontal_wrapped(|ui| {
-                ui.label(crate::tr!("图标大小", "Icon size"));
-                settings_segmented(
-                    ui,
-                    &mut pref.size,
-                    &[
-                        (0, crate::tr!("紧凑", "Small")),
-                        (1, crate::tr!("标准", "Medium")),
-                        (2, crate::tr!("宽松", "Large")),
-                    ],
-                    56.,
-                );
+            crate::extras::settings_control_row(ui,crate::tr!("大小","Size"),56.,|ui| {
+                ui.horizontal_wrapped(|ui|{
+                    ui.spacing_mut().slider_width=(ui.available_width()-150.).clamp(64.,180.);
+                    ui.add(egui::Slider::new(&mut pref.size,80..=140).suffix("%").step_by(5.));
+                    if ui.add_enabled(pref.size!=100,egui::Button::new(crate::tr!("恢复默认","Reset"))).clicked(){pref.size=100;}
+                }).response
             });
+            settings_hint(ui,crate::tr!("仅调整任务栏大小，不影响小岛和首页。","Resize the dock independently of the island and Home."));
         });
         settings_label(ui, crate::tr!("显示与交互", "Behaviour"));
         settings_card(ui, |ui| {
@@ -534,8 +551,8 @@ impl App {
                 ui,
                 crate::tr!("正在运行", "Running apps"),
                 crate::tr!(
-                    "在固定应用后显示其他窗口，同一应用合并显示。",
-                    "Group other open windows after pinned apps."
+                    "单点表示一个窗口，双点表示多个窗口，短横线表示当前应用。",
+                    "One dot for a window, two for multiple windows, a line for the active app."
                 ),
                 &mut pref.running,
             );
@@ -597,16 +614,7 @@ impl App {
                 &mut pref.clock,
             );
         });
-        settings_label(ui, crate::tr!("固定应用", "Pinned apps"));
-        settings_card(ui, |ui| {
-            settings_hint(ui,crate::tr!("与主页共用快捷应用。拖动排序，右键固定，连续右键两次取消固定。点击正在运行的应用可切换窗口，再点单个活动窗口可最小化。","Shared with Home. Drag to reorder, right-click to pin or right-click twice to unpin. Click to switch windows or minimise a single active window."));
-            if ui
-                .button(crate::tr!("管理快捷应用", "Manage shortcuts"))
-                .clicked()
-            {
-                self.open_home_shortcut_settings();
-            }
-        });
+        ui.push_id("dock-pins", |ui|state.editor.show(ui,pref.apps(),true));
     }
 }
 
@@ -617,17 +625,18 @@ fn system_glyph(
     status: &Status,
     ink: Color32,
     accent: Color32,
+    k:f32,
 ) {
     let p = ui.painter();
-    let at = |x, y| c + vec2(x, y);
-    let line = |a, b| p.line_segment([a, b], (1.65, ink));
+    let at = |x, y| c + vec2(x, y)*k;
+    let line = |a, b| p.line_segment([a, b], (1.65*k, ink));
     let stroke = egui::StrokeKind::Inside;
     match cmd {
         Action::Start => {
             for dy in [-5., 5.] {
                 for dx in [-5., 5.] {
                     p.rect_filled(
-                        Rect::from_center_size(at(dx, dy), Vec2::splat(8.5)),
+                        Rect::from_center_size(at(dx, dy), Vec2::splat(8.5)*k),
                         2.,
                         accent,
                     );
@@ -635,14 +644,28 @@ fn system_glyph(
             }
         }
         Action::Search => {
-            p.circle_stroke(at(-1.5, -1.5), 6.4, (1.9, ink));
+            p.circle_stroke(at(-1.5, -1.5), 6.4*k, (1.9*k, ink));
             line(at(3., 3.), at(8., 8.));
+        }
+        Action::Tasks => {
+            p.rect_stroke(Rect::from_center_size(at(-2.,-2.),vec2(15.,12.)*k),3.,(1.6*k,ink),stroke);
+            p.add(egui::Shape::line(vec![at(-4.,7.),at(8.,7.),at(8.,-3.)],(1.6*k,ink)));
+        }
+        Action::Network | Action::Notifications => {
+            let key=if *cmd==Action::Network {"wifi"}else{"bell"};
+            visual::glyph(ui,key,Rect::from_center_size(c,Vec2::splat(17.*k)),ink);
+            if *cmd==Action::Network && status.network==Some(false){line(at(-8.,-8.),at(8.,8.));}
+        }
+        Action::Input => {
+            if let Some(text)=match status.language{Some(4)=>Some("中"),Some(9)=>Some("EN"),Some(17)=>Some("日"),Some(18)=>Some("KO"),_=>None} {
+                ink_text(ui,c,text,13.*k,ink,W::Semibold);
+            }else{visual::glyph(ui,"keyboard",Rect::from_center_size(c,Vec2::splat(17.*k)),ink);}
         }
         Action::Desktop => {
             p.rect_stroke(
-                Rect::from_center_size(at(0., -1.8), vec2(18., 13.)),
+                Rect::from_center_size(at(0., -1.8), vec2(18., 13.)*k),
                 3.,
-                (1.6, ink),
+                (1.6*k, ink),
                 stroke,
             );
             line(at(-5., 8.), at(5., 8.));
@@ -651,7 +674,7 @@ fn system_glyph(
         Action::Tray => {
             p.add(egui::Shape::line(
                 vec![at(-5., 2.), at(0., -3.), at(5., 2.)],
-                (1.9, ink),
+                (1.9*k, ink),
             ));
         }
         Action::Microphone => {
@@ -660,15 +683,15 @@ fn system_glyph(
                 None => crate::paint::alpha(ink, 0.6),
                 _ => ink,
             };
-            p.rect_filled(Rect::from_center_size(at(0., -3.), vec2(6.6, 11.)), 4., col);
+            p.rect_filled(Rect::from_center_size(at(0., -3.), vec2(6.6, 11.)*k), 4., col);
             let mut v = vec![at(-6., -2.)];
             for i in 0..=16 {
                 let a = i as f32 * std::f32::consts::PI / 16.;
                 v.push(at(-6. * a.cos(), -1. + 6. * a.sin()));
             }
             v.push(at(6., -2.));
-            p.add(egui::Shape::line(v, (1.6, col)));
-            p.line_segment([at(0., 5.), at(0., 8.5)], (1.6, col));
+            p.add(egui::Shape::line(v, (1.6*k, col)));
+            p.line_segment([at(0., 5.), at(0., 8.5)], (1.6*k, col));
             if status.mic == Some(true) {
                 p.line_segment([at(-8., -8.), at(8., 8.)], (2., col));
             }
@@ -682,9 +705,9 @@ fn system_glyph(
             } else {
                 ink
             };
-            let r = Rect::from_center_size(at(-17., 0.), vec2(19., 11.));
+            let r = Rect::from_center_size(at(-17., 0.), vec2(19., 11.)*k);
             p.rect_stroke(r, 3., (1.2, crate::paint::alpha(ink, 0.8)), stroke);
-            p.rect_filled(Rect::from_center_size(at(-5.7, 0.), vec2(1.8, 5.)), 1., ink);
+            p.rect_filled(Rect::from_center_size(at(-5.7, 0.), vec2(1.8, 5.)*k), 1., ink);
             let mut fill = r.shrink(2.);
             fill.max.x = fill.min.x + fill.width() * n as f32 / 100.;
             if n > 0 {
@@ -694,11 +717,11 @@ fn system_glyph(
                 visual::glyph(
                     ui,
                     "zap",
-                    Rect::from_center_size(r.center(), Vec2::splat(12.)),
+                    Rect::from_center_size(r.center(), Vec2::splat(12.)*k),
                     Color32::from_rgb(11, 53, 38),
                 );
             }
-            ink_text(ui, at(14., 0.), &format!("{n}%"), 11., ink, W::Semibold);
+            ink_text(ui, at(14., 0.), &format!("{n}%"), 11.*k, ink, W::Semibold);
         }
         Action::Volume => {
             p.add(egui::Shape::convex_polygon(
@@ -721,7 +744,7 @@ fn system_glyph(
                             at(radius * a.cos(), radius * a.sin())
                         })
                         .collect();
-                    p.add(egui::Shape::line(pts, (1.5, ink)));
+                    p.add(egui::Shape::line(pts, (1.5*k, ink)));
                 }
             } else {
                 line(at(3., -3.), at(9., 3.));

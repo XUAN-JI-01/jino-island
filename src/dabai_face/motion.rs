@@ -37,7 +37,7 @@ impl Lights {
     pub(super) fn pixel(&self, pose: &CellPose, x: usize, y: usize, dark: bool) -> Color32 {
         let base = pose.pixel(x, y, dark);
         let Some(t) = self.phase else {
-            if self.id == 4 && y <= 5 && base.a() != 0 {
+            if self.id == 4 && y <= 5 && base.a() != 0 && !pose.glint.contains(&Some((x as u8,y as u8))) {
                 return if dark {
                     Color32::from_rgb(127, 82, 100)
                 } else {
@@ -67,7 +67,7 @@ impl Lights {
                     let index = if x == l { y - top } else { height + bottom - y };
                     let chasing = ((t * 13.) as usize + eye * 2) % (height * 2);
                     if index == chasing {
-                        return off;
+                        return palette(116,213,255);
                     }
                 }
             }

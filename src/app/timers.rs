@@ -78,6 +78,8 @@ impl App {
             self.last_drink = None;
         }
         self.tick_focus(elapsed, env, ctx);
+        let record=self.settings.dabai.atmosphere.screen_time && self.module_on(WATER_PAGE) && !env.recording;
+        self.dabai.usage.tick(record,env.screen_locked,ctx);
         let fraction = (self.pomo.remaining / self.phase_secs(self.pomo.phase)).clamp(0., 1.);
         drive(&mut self.ring_shown, fraction, dt);
         self.reset_spin.step(dt);

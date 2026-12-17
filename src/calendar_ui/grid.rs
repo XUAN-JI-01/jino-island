@@ -1,37 +1,6 @@
 use super::*;
-const DATE_X: f32 = 34.;
-const DAY_STEP: f32 = 20.;
-const INK: Color32 = Color32::from_rgb(142, 142, 150);
-fn lunar_line(c: &Card, day: NaiveDate) {
-    let Some(moon) = crate::lunar_calendar::for_date(day) else {
-        return;
-    };
-    let name = crate::tr!("农历{label}","Lunar {label}";label=moon.label);
-    c.centered_text(
-        DATE_X,
-        56.8,
-        &name,
-        8.5,
-        W::Regular,
-        Color32::from_gray(172),
-        H::Left,
-    );
-    if let Some(term) = moon.solar_term {
-        let x = DATE_X + 5. + c.text_w(&name, 8.5, W::Regular);
-        let size = 7.6 * ((140. - x).max(8.) / c.text_w(term, 7.6, W::Semibold)).min(1.);
-        let width = c.text_w(term, size, W::Semibold) + 10.;
-        c.fill(x, 50., width, 11., 5.5, Color32::from_rgb(27, 45, 63));
-        c.centered_text(
-            x + width * 0.5,
-            56.8,
-            term,
-            size,
-            W::Semibold,
-            theme::WHITE,
-            H::Center,
-        );
-    }
-}
+const DAY_STEP:f32=20.;
+const INK:Color32=Color32::from_rgb(160,168,180);
 #[derive(Default, Clone, Copy)]
 struct Dots {
     colors: [Option<Color32>; 3],
@@ -62,54 +31,22 @@ impl App {
     pub(super) fn month_grid_panel(&mut self, c: &Card, today: NaiveDate) {
         let active = self.calendar.view.day;
         let month = self.calendar.view.month;
-        c.centered_text(DATE_X, 43., &active.format("%d").to_string(), 19., W::Bold, theme::WHITE, H::Left);
-        let month_name = active.format(crate::tr!("%-m月","%b")).to_string();
-        let weekday = if crate::locale::is_english() {
-            short_weekday(active)
-        } else {
-            [
-                "星期一",
-                "星期二",
-                "星期三",
-                "星期四",
-                "星期五",
-                "星期六",
-                "星期日",
-            ][active.weekday().num_days_from_monday() as usize]
-        };
-        c.text(
-            DATE_X + 36.,
-            45.5,
-            &format!("{month_name} · {weekday}"),
-            9.,
-            W::Regular,
-            CALENDAR_ACCENT,
-            H::Left,
-        );
-        lunar_line(c, active);
-        c.centered_text(
-            87.,
-            69.5,
-            &month.format(crate::tr!("%Y年%-m月", "%b %Y")).to_string(),
-            9.5,
-            W::Regular,
-            theme::GRAY,
-            H::Center,
-        );
-        for (forward, x, arrow) in [(false, 45., "‹"), (true, 129., "›")] {
-            c.centered_text(x, 69.5, arrow, 14., W::Regular, INK, H::Center);
-            if c.hit(x - 7., 61.5, 14., 16., ("calendar-month", forward))
-                .clicked()
-            {
-                let step = chrono::Months::new(1);
-                let target = if forward {
-                    month.checked_add_months(step)
-                } else {
-                    month.checked_sub_months(step)
-                };
-                if let Some(day) = target {
-                    self.select_calendar_day(day);
-                }
+        c.centered_text(36.,44.,&active.format("%-d").to_string(),24.,W::Bold,theme::WHITE,H::Left);
+        let weekday=if today==active{crate::tr!("今天","Today")}else{short_weekday(active)};
+        let lunar=crate::lunar_calendar::for_date(active);
+        let moon=lunar.as_ref().map(|v|v.label.to_string()).unwrap_or_default();
+        c.centered_text(71.,38.,&format!("{weekday} · {}",active.format("%m/%d")),10.,W::Semibold,CALENDAR_ACCENT,H::Left);
+        let subtitle=if let Some(term)=lunar.as_ref().and_then(|m|m.solar_term.as_ref()){format!("{moon} · {term}")}else{moon};
+        c.centered_text(71.,50.,&c.fit(&subtitle,9.,W::Regular,93.),9.,W::Regular,theme::GRAY,H::Left);
+        c.centered_text(245.,44.,&month.format(crate::tr!("%Y年%-m月","%b %Y")).to_string(),11.,W::Semibold,theme::WHITE,H::Left);
+        for (forward,x) in [(false,343.),(true,368.)] {
+            let hit=c.hit(x-10.,34.,20.,20.,("calendar-month",forward)).on_hover_cursor(egui::CursorIcon::PointingHand);
+            if hit.hovered(){c.circle(x,44.,9.,crate::paint::alpha(CALENDAR_ACCENT,0.22));}
+            let k=if forward{1.}else{-1.};
+            c.path(&[(x-k*1.8,40.),(x+k*1.8,44.),(x-k*1.8,48.)],1.45,theme::WHITE);
+            if hit.clicked(){
+                let step=chrono::Months::new(1);
+                if let Some(day)=if forward{month.checked_add_months(step)}else{month.checked_sub_months(step)}{self.select_calendar_day(day);}
             }
         }
         let letters = if crate::locale::is_english() {
@@ -119,8 +56,8 @@ impl App {
         };
         for (i, day) in letters.iter().enumerate() {
             c.centered_text(
-                42. + i as f32 * DAY_STEP,
-                83.5,
+                251. + i as f32 * DAY_STEP,
+                66.,
                 day,
                 9.,
                 W::Regular,
@@ -141,16 +78,15 @@ impl App {
         }
         let mut clicked = None;
         for (i, &date) in month.iter().enumerate() {
-            let x = 42. + DAY_STEP * (i % 7) as f32;
-            let y = 97.5 + 16. * (i / 7) as f32;
-            // The floating previous-page control ends at x=34 on the left.
-            let left = if i % 7 == 0 { x - 7. } else { x - 10. };
+            let x = 251. + DAY_STEP * (i % 7) as f32;
+            let y = 84. + 19. * (i / 7) as f32;
+            let left = x-10.;
             let button = c.hit(left, y - 7., x + 10. - left, 16., ("calendar-day", date));
             if date == active || button.hovered() {
                 c.circle(
                     x,
                     y - 0.6,
-                    6.3,
+                    7.6,
                     if date == active {
                         CALENDAR_ACCENT
                     } else {
@@ -159,7 +95,7 @@ impl App {
                 );
             }
             if date == today && date != active {
-                c.ring(x, y - 0.6, 6.3, 0.8, CALENDAR_ACCENT);
+                c.ring(x, y - 0.6, 7.6, 0.8, CALENDAR_ACCENT);
             }
             let color = match (
                 date == active,
@@ -230,10 +166,10 @@ impl App {
                 }
             }
         }
-        let bar=&bar.shifted(34.-crate::paint::island_frame::LEAD+crate::paint::island_frame::AUX-362.,0.);
-        let today_button = bar.hit(303., 8., 30., 20., "calendar-today")
+        let bar=&bar.shifted(34.-crate::paint::island_frame::LEAD+crate::paint::island_frame::AUX-362.,-1.);
+        let today_button = bar.hit(303., 9., 30., 20., "calendar-today")
             .on_hover_text(crate::tr!("回到今天","Go to today"));
-        source_icon(bar, Source::Calendar(None), 311., 11., 14.);
+        source_icon(bar, Source::Calendar(None), 311., 12., 14.);
         if today_button.clicked() {
             if self.calendar.agenda {
                 self.show_calendar_agenda(calendar::month_start(today));
@@ -241,29 +177,7 @@ impl App {
                 self.select_calendar_day(today);
             }
         }
-        let (add, surface) = paint::material_capsule(
-            bar,
-            339.,
-            8.,
-            46.,
-            20.,
-            "calendar-add-local",
-            theme::BTN,
-            theme::BTN_HOVER,
-            self.glassy()
-                .then_some((self.glass_controls_ready(), 0.16, 0.42)),
-            #[cfg(all(windows, feature = "sdk-material"))]
-            ControlRole::CalAdd,
-        );
-        surface.centered_text(
-            362.,
-            18.,
-            crate::tr!("＋ 新增", "+ Add"),
-            10.,
-            W::Semibold,
-            theme::WHITE,
-            H::Center,
-        );
+        let add = bar.card_action_response(339.,46.,"calendar-add-local",crate::tr!("＋ 新增", "+ Add"),true,false);
         if add.clicked() {
             self.open_calendar_editor(None);
             true

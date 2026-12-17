@@ -51,6 +51,9 @@ pub(super) struct View {
 }
 
 impl View {
+    pub(super) fn available(self) -> impl Iterator<Item=Client> {
+        Client::ALL.into_iter().filter(move |c| self.clients & c.bit() != 0)
+    }
     pub(super) fn next(self) -> Option<Client> {
         if self.clients.count_ones() < 2 || matches!(self.switch, Some(Switch::Ready { on: true, .. })) { return None; }
         let start = self.selected? as usize;

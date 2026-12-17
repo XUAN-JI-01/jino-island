@@ -18,15 +18,15 @@ impl App {
         }
     }
     fn forecast_credit(&self, c: &Card, cmds: &mut Vec<Cmd>) {
-        let footer = WEATHER_H - 7.;
+        let footer = WEATHER_H - 6.;
         let source = self.weather_source.forecast_provider();
         let name = if source == crate::qweather::Provider::Qweather {
             "QWeather"
         } else {
             source.name()
         };
-        let width = c.text(404., footer, name, 8.5, W::Regular, theme::GRAY, H::Right);
-        let link=c.hit(404.-width,footer-11.,width,15.,"weather-source").on_hover_cursor(CursorIcon::PointingHand)
+        let width = c.text(383., footer, name, 8.5, W::Regular, theme::GRAY, H::Right);
+        let link=c.hit(383.-width,footer-11.,width,15.,"weather-source").on_hover_cursor(CursorIcon::PointingHand)
             .on_hover_text(crate::tr!("天气数据来自{}，点击打开官网","Weather data by {}. Click to open the website.";name));
         if link.clicked() {
             cmds.push(Cmd::OpenUrl(source.url().into()));
@@ -86,7 +86,7 @@ impl App {
             } else {
                 theme::DIM
             };
-            let right = 394. - width;
+            let right = 374. - width;
             c.text(right, footer, &label, 8.5, W::Regular, ink, H::Right);
             let button = c.hit(right - 32., footer - 9., 32., 13., "weather-stamp");
             if button.hovered() {
@@ -168,7 +168,7 @@ impl App {
                 }
                 return;
             }
-            if air.is_some() {
+            if air.is_some() && self.weather_source.forecast_provider()!=crate::qweather::Provider::Qweather {
                 c.centered_text(100., WEATHER_H - 10., "CAMS · Open-Meteo", 8.5,
                     W::Regular, theme::GRAY, H::Center);
             }

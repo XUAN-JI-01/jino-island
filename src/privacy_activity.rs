@@ -11,6 +11,7 @@ pub(crate) const MUTED:u8=16;
 #[derive(Default)]
 pub(crate) struct Watch {
     pub bits:Arc<AtomicU8>,
+    pub(crate) intro: crate::activity_indicators::Intro,
     stop:Option<Arc<AtomicBool>>,
     mask:u8,
 }

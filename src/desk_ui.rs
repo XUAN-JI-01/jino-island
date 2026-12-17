@@ -518,7 +518,7 @@ impl App {
         let header=c.shifted(0.,HEADER);
         header.card_heading("AI 会话");
         if count>0{header.centered_text(28.,19.,&format!("{count} 个对话"),10.5,theme::W::Regular,theme::GRAY,crate::paint::H::Left);}
-        if header.card_action(crate::paint::island_frame::AUX-32.5,65.,"agent-connect","接入工具",true,false){self.desk.setup=true;self.desk.detect_connections();}
+        if header.card_action(crate::paint::island_frame::END-65.,65.,"agent-connect","接入工具",true,false){self.desk.setup=true;self.desk.detect_connections();}
         ui.add_space(26.);
         let can_read = self.desk.replies.iter().any(|r| self.desk.dismissed.unread(r.agent, &r.session, r.at));
         let can_clear = !self.desk.replies.is_empty();

@@ -372,7 +372,7 @@ impl Widget for Button<'_> {
                 if image.is_some() || shortcut_galley.is_some() {
                     text_pos.x = cursor_x;
                 }
-                ui.painter().galley(text_pos, galley, visuals.text_color());
+                ui.painter().galley(ui.style().control_origin(text_pos,rect,&galley), galley, visuals.text_color());
             }
 
             if let Some(shortcut_galley) = shortcut_galley {
@@ -386,7 +386,7 @@ impl Widget for Button<'_> {
                     .align_size_within_rect(shortcut_galley.size(), rect.shrink2(button_padding))
                     .min;
                 ui.painter().galley(
-                    shortcut_text_pos,
+                    ui.style().control_origin(shortcut_text_pos,rect,&shortcut_galley),
                     shortcut_galley,
                     ui.visuals().weak_text_color(),
                 );

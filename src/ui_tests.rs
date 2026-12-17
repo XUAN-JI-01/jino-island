@@ -3280,7 +3280,7 @@ fn hold_open_header_controls_do_not_overlap_during_page_transitions() {
     h.click(rect(&h,"hold-open").unwrap().center());
     h.hover(H::local(367.0,18.0),0.5);
     assert!(rect(&h,"hold-open").is_none());
-    assert!((rect(&h,"header-music").unwrap().center().x-H::local(367.0,18.0).x).abs()<1.0);
+    assert!((rect(&h,"header-music").unwrap().center().x-H::local(crate::paint::island_frame::WAVE,19.).x).abs()<1.0);
 }
 
 #[test]
@@ -6812,19 +6812,12 @@ fn page_resize_clock_and_calendar_controls_move_without_a_first_frame_jump() {
     h.app.settings.clock_seconds=true;
     h.power=(Some(95),false);
     h.app.show_page(1);h.hover(H::local(200.0,60.0),1.0);
-    let date_x=|h:&H|h.shapes.iter().find_map(|s|match &s.shape {
-        egui::Shape::Text(text) if text.galley.text()=="10月28日 周三"=>Some(text.pos.x),
-        _=>None,
-    }).expect("切页时顶栏日期应持续可见");
-    let mut previous=date_x(&h);
     h.app.go(crate::app::CALENDAR_PAGE,1.0);
     for _ in 0..40 {
         h.frame(vec![]);
-        let x=date_x(&h);
-        assert!((x-previous).abs()<8.0,"日期单帧跳动：{previous} → {x}");
-        previous=x;
+        assert!(!h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="10月28日 周三")));
         if let Some(button)=h.ctx.read_response(egui::Id::new(("card",true,"calendar-add-local"))) {
-            assert!((button.rect.center().x-H::local(362.0,18.0).x).abs()<1.0,"标题栏不能随正文横移");
+            assert!((button.rect.center().x-H::local(crate::paint::island_frame::AUX,19.).x).abs()<1.0,"标题栏不能随正文横移");
         }
     }
 }
@@ -8525,7 +8518,7 @@ fn clock_residency_only_hides_the_collapsed_clock(){
         for _ in 0..90{h.frame(vec![]);}
         assert!(!visible(&h));assert!(h.app.resident.target.x[crate::bar_layout::CLOCK].is_none());
         assert!(h.app.resident.target.width<width,"关闭时间应收回常驻占位");
-        h.hover(Pos2::new(WIN_W/2.0,15.0),1.0);assert!(visible(&h),"展开顶栏仍应显示时间");
+        h.hover(Pos2::new(WIN_W/2.0,15.0),1.0);assert!(!visible(&h),"卡片标题栏不应重复显示时钟");
         h.cursor=None;for _ in 0..120{h.frame(vec![]);}
         for dock in [crate::model::Dock::Left,crate::model::Dock::Right] {
             h.app.settings.dock=dock;
@@ -9543,7 +9536,7 @@ fn shoot_feature(h:&mut H,raster:&mut crate::preview_raster::Raster,dest:&std::p
     let ppp=2.0;let (w,hgt)=(crate::app::CANVAS_W,WIN_H);
     for f in 0..frames {
         h.t+=1.0/60.0;
-        let env=Env{t:h.t,clock:"09:41:00".into(),today:today.into(),date:"12月14日 周一".into(),battery:h.power.0,charging:h.power.1,volume:h.media.volume,cursor,bt:h.bt.clone(),receivers:h.receivers.clone(),bt_ready:true,receivers_ready:true,media:h.media.clone(),..Default::default()};
+        let env=Env{t:h.t,clock:"09:41:00".into(),today:today.into(),date:"12月14日 周一".into(),battery:h.power.0,charging:h.power.1,volume:h.system_volume.or(h.media.volume),cursor,bt:h.bt.clone(),receivers:h.receivers.clone(),bt_ready:true,receivers_ready:true,media:h.media.clone(),..Default::default()};
         let raw=egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(w,hgt))),time:Some(h.t),focused:true,
             events:cursor.map(|p|vec![egui::Event::PointerMoved(p)]).unwrap_or_default(),
             viewports:std::iter::once((egui::ViewportId::ROOT,egui::ViewportInfo{native_pixels_per_point:Some(ppp),..Default::default()})).collect(),..Default::default()};
@@ -9694,7 +9687,7 @@ fn dashboard_card_review() {
     use crate::dabai::Tab;
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let dest=std::path::PathBuf::from(std::env::var_os("CAPSULE_DESK_SHOTS").unwrap());
-    for (i,tab) in (0..12).map(Tab::Page).chain([Tab::Clipboard,Tab::Agent,Tab::Messages,Tab::Controls,Tab::Home,Tab::Home,Tab::Page(4),Tab::Page(6),Tab::Page(0)]).enumerate() {
+    for (i,tab) in (0..12).map(Tab::Page).chain([Tab::Clipboard,Tab::Agent,Tab::Messages,Tab::Controls,Tab::Home,Tab::Home,Tab::Page(4),Tab::Page(6),Tab::Page(0),Tab::Page(crate::app::WATER_PAGE),Tab::Controls,Tab::Controls]).enumerate() {
         let mut h=H::new();h.app.settings.visible_pages.fill(true);
         h.app.settings.skin=crate::model::Skin::Classic;
         h.app.weather.snapshot=Some(crate::weather::Snapshot{place:"杭州".into(),temp:19.,day:true,code:2,high:Some(23.),low:Some(15.),..Default::default()});
@@ -9716,8 +9709,20 @@ fn dashboard_card_review() {
                 .enumerate().map(|(i,(name,kind,battery))|Device{id:format!("review-{i}"),name:name.into(),kind,battery,connected:true,..Default::default()}).collect();
             h.receivers=["无线接收器","鼠标接收器"].into_iter().enumerate().map(|(i,name)|Device{id:format!("usb:review-{i}"),name:name.into(),kind:DeviceKind::Receiver24G,connected:true,..Default::default()}).collect();
         }
-        if i==20 {
-            h.media=crate::smtc::NowPlaying{title:"月亮照山川 (Live版)".into(),artist:"演示音乐".into(),duration:213.,position:66.,playing:true,..Default::default()};
+        if i==21 {h.app.settings.dabai.atmosphere.screen_time=true;h.app.dabai.usage.demo();}
+        if i==8 {
+            h.app.weather_source.forecast_detail=true;
+            let days=["今天","明天","周三","周四","周五","周六","周日"].into_iter().enumerate()
+        .map(|(i,label)|crate::weather::Day{label:label.into(),date:format!("2026-12-{:02}",i+1),high:[19.,20.,18.,16.,15.,17.,18.][i],low:[12.,13.,11.,10.,9.,10.,11.][i],code:[2,1,3,61,3,2,1][i],rain:[5,5,15,70,20,5,5][i]}).collect();
+            h.app.weather.snapshot=Some(crate::weather::Snapshot{place:"杭州".into(),temp:19.,day:true,code:0,feels:Some(18.),humidity:Some(57),wind:Some(12.),high:Some(19.),low:Some(12.),days,sunrise:Some("06:52".into()),sunset:Some("18:11".into()),..Default::default()});
+        }
+        if i==15 || i==22 || i==23 {
+            h.app.dabai.controls=crate::control_page::State::preview(true,false,&[("display","显示器",Some(67),false)],true);
+            h.system_volume=Some((38,false));
+            if i>=22 {h.app.dabai.controls.preview_menu(i==23);}
+        }
+        if i==20 || i==15 {
+            h.media=crate::smtc::NowPlaying{title:if i==15 {"沿途的风"} else {"月亮照山川 (Live版)"}.into(),artist:"演示音乐".into(),duration:213.,position:66.,playing:true,..Default::default()};
         }
         h.app.show_page(3);h.app.choose_tab(&tab);h.app.forced_open_until=30.;
         let mut raster=feature_raster();
@@ -9729,6 +9734,7 @@ fn dashboard_card_review() {
 fn home_grid_grows_sideways_and_widgets_open_their_page() {
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let mut h=H::new();
+    h.app.settings.dabai.atmosphere.overview=Some(false);
     h.app.settings.visible_pages.fill(true);
     h.app.settings.dabai.home_widgets=vec![8,4,1,0];
     h.app.show_page(8);h.app.choose_tab(&crate::dabai::Tab::Home);
@@ -11234,6 +11240,7 @@ fn weather_page_shows_the_local_snapshot_and_forecast(){
             crate::weather::Day{label:"周三".into(),date:"2026-11-11".into(),high:17.4,low:5.0,code:2,rain:0},
             crate::weather::Day{label:"周四".into(),date:"2026-11-12".into(),high:19.2,low:8.2,code:61,rain:25},
         ],at:chrono::Utc::now().timestamp()});
+    h.app.weather_source.forecast_detail=true;
     h.app.show_page(8);h.hover(H::local(300.0,60.0),1.0);
     assert_eq!(h.app.page,8,"天气应是第九个页面");
     for phrase in ["9°","毛毛雨","杭州","今天","明天","周三","周四","60%","体感","6°","湿度","58%","日出","06:52","日落","17:21"]{

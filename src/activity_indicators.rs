@@ -20,6 +20,7 @@ pub(crate) enum Form {
 pub(crate) struct Light {
     pub bounds: Rect,
     pub kind: IndicatorKind,
+    reveal:f32,
 }
 
 #[derive(Clone, Copy)]
@@ -76,8 +77,38 @@ fn beside(edge: Dock, occupied: Rect, screen: Rect, center: Pos2, size: Vec2, ga
     screen.contains_rect(bounds).then_some(bounds)
 }
 
+#[derive(Default)]
+pub(crate) struct Intro([Option<f64>;3]);
+impl Intro {
+    fn sample(&mut self,bits:u8,now:f64)->[f32;3]{
+        std::array::from_fn(|i|{
+            if bits & [CAMERA,MICROPHONE,LOCATION][i]==0 {
+                self.0[i]=None;
+                return 0.;
+            }
+            let age=(now-*self.0[i].get_or_insert(now)).max(0.);
+            let t=((age-1.)/0.48).clamp(0.,1.) as f32;
+            1.-t*t*(3.-2.*t)
+        })
+    }
+    pub(crate) fn update(&mut self,ui:&egui::Ui,bits:u8,now:f64)->[f32;3]{
+        let mut values=self.sample(bits,now);
+        let motion=crate::bar_layout::animations_enabled() && ui.style().animation_time>0.;
+        for (start,value) in self.0.iter().zip(&mut values){
+            let Some(start)=start else {continue};
+            if *value<=0.{continue}
+            if now-start<1.{
+                ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(1.-(now-start).max(0.)));
+            } else if motion {
+                ui.ctx().request_repaint();
+            } else {*value=0.;}
+        }
+        values
+    }
+}
+
 fn light_group(
-    panel: Rect, occupied: Rect, screen: Rect, dock: Dock, form: Form, unread: bool, privacy: u8,
+    panel: Rect, occupied: Rect, screen: Rect, dock: Dock, form: Form, unread: bool, privacy: u8, intro:[f32;3],
 ) -> [Option<Light>; 4] {
     let mut dots = [None; 4];
     let active = |kind: IndicatorKind| match kind {
@@ -108,18 +139,37 @@ fn light_group(
         center.y -= 8.0;
     }
     let vertical = side || form == Form::Card;
-    let span = diameter + (n - 1) as f32 * step;
-    // Only rotate the group if even moving the intact row/column cannot fit it.
-    for column in [vertical, !vertical] {
-        let size = if column { egui::vec2(diameter, span) } else { egui::vec2(span, diameter) };
-        if let Some(group) = edges.iter().find_map(|&edge| beside(edge, occupied, screen, center, size, gap)) {
-            let order = if column { IndicatorKind::VERTICAL } else { IndicatorKind::HORIZONTAL };
-            let start = group.min + Vec2::splat(diameter * 0.5);
-            let stride = if column { egui::vec2(0.0, step) } else { egui::vec2(step, 0.0) };
-            for (i, kind) in order.into_iter().filter(|kind| active(*kind)).enumerate() {
-                dots[i] = Some(Light { kind, bounds: Rect::from_center_size(start + stride * i as f32, Vec2::splat(diameter)) });
+    let max_size=match form {
+        Form::Strip=>22.,
+        Form::Capsule=>panel.width().min(panel.height()).clamp(18.,52.),
+        Form::Card=>crate::app::BAR_H,
+    };
+    let factor=|k|match k{
+        IndicatorKind::Unread=>0.,
+        IndicatorKind::Camera=>intro[0],
+        IndicatorKind::Microphone=>intro[1],
+        IndicatorKind::Location=>intro[2],
+    };
+    // Allocate each permission independently. If space is tight fall back to
+    // the original dots before sacrificing a signal or covering another badge.
+    for scale in [1.,0.62,0.] {
+        let size_of=|kind|diameter+(max_size-diameter)*factor(kind)*scale;
+        let sizes=IndicatorKind::HORIZONTAL.into_iter().filter(|k|active(*k)).map(size_of);
+        let span=sizes.clone().sum::<f32>()+(n-1) as f32*(step-diameter);
+        let thick=sizes.fold(diameter,f32::max);
+        for column in [vertical,!vertical] {
+            let size=if column{egui::vec2(thick,span)}else{egui::vec2(span,thick)};
+            let Some(group)=edges.iter().find_map(|&edge|beside(edge,occupied,screen,center,size,gap)) else{continue};
+            let order=if column{IndicatorKind::VERTICAL}else{IndicatorKind::HORIZONTAL};
+            let mut offset=0.;
+            for (i,kind) in order.into_iter().filter(|k|active(*k)).enumerate(){
+                let d=size_of(kind);
+                let mid=offset+d*0.5;
+                let at=if column {egui::pos2(group.center().x,group.top()+mid)}else{egui::pos2(group.left()+mid,group.center().y)};
+                dots[i]=Some(Light{kind,bounds:Rect::from_center_size(at,Vec2::splat(d)),reveal:if scale>0.{factor(kind)}else{0.}});
+                offset+=d+step-diameter;
             }
-            break;
+            return dots;
         }
     }
     dots
@@ -194,21 +244,79 @@ fn source_group(
     Vec::new()
 }
 
-pub(crate) fn layout(
+#[cfg(test)]
+pub(crate) fn layout(panel:Rect,occupied:Rect,screen:Rect,dock:Dock,form:Form,unread:bool,privacy:u8,amount:f32,n:usize)->Layout {
+    arrange(panel,occupied,screen,dock,form,unread,privacy,amount,n,[0.;3])
+}
+
+pub(crate) fn arrange(
     panel: Rect, occupied: Rect, screen: Rect, dock: Dock, form: Form,
-    unread: bool, privacy: u8, amount: f32, n: usize,
+    unread: bool, privacy: u8, amount: f32, n: usize, intro:[f32;3],
 ) -> Layout {
     if !screen.is_positive() || !panel.is_positive() {
         return Layout::default();
     }
     let screen = screen.shrink(0.5);
-    let dots = light_group(panel, occupied, screen, dock, form, unread, privacy);
+    let dots = light_group(panel, occupied, screen, dock, form, unread, privacy,intro);
     // A corner can move both groups to the same side. Reserve the actual dot group before
     // placing any source circles, including the final overflow control.
     let clear = dots.iter().flatten().fold(occupied, |rect, dot| rect.union(dot.bounds));
     Layout { dots, sources: source_group(panel, clear, screen, dock, form, amount, n) }
 }
 
+fn symbol(p:&egui::Painter, light:Light,fill:Color32){
+    use egui::{vec2,Shape};
+    let c=light.bounds.center();
+    let s=light.bounds.width()/32.;
+    let v=|x,y|c+vec2(x,y)*s;
+    let alpha=((light.reveal-0.2)/0.72).clamp(0.,1.);
+    let ink=crate::paint::alpha(if fill.r() as u16*3+fill.g() as u16*6+fill.b() as u16>1750{Color32::from_gray(23)}else{Color32::WHITE},alpha);
+    match light.kind {
+        IndicatorKind::Location=>{
+            let tip=v(8.,-8.);
+            let base=v(-1.,1.);
+            for end in [v(-9.,-1.),v(1.,9.)]{
+                p.add(Shape::convex_polygon(vec![tip,end,base],ink,Stroke::NONE));
+            }
+        }
+        IndicatorKind::Camera=>{
+            p.rect_filled(Rect::from_center_size(v(-2.,0.),vec2(12.,12.)*s),s*3.,ink);
+            p.add(Shape::convex_polygon(vec![v(5.5,-2.),v(9.,-5.),v(9.,5.),v(5.5,2.)],ink,Stroke::NONE));
+        }
+        IndicatorKind::Microphone=>{
+            p.rect_filled(Rect::from_center_size(v(0.,-3.),vec2(6.6,11.)*s),4.*s,ink);
+            let arc=(0..=24).map(|i|{let a=i as f32*std::f32::consts::PI/24.;v(-6.*a.cos(),-1.+6.*a.sin())}).collect();
+            p.add(Shape::line(arc,Stroke::new(1.9*s,ink)));
+            p.line_segment([v(0.,5.),v(0.,9.)],Stroke::new(2.*s,ink));
+        }
+        IndicatorKind::Unread=>{}
+    }
+}
+#[test]
+fn permission_intro_does_not_replay_or_shrink_other_lights(){
+    let mut i=Intro::default();
+    assert_eq!(i.sample(LOCATION,0.),[0.,0.,1.]);
+    assert_eq!(i.sample(LOCATION,0.99),[0.,0.,1.]);
+    let v=i.sample(LOCATION|MICROPHONE,1.24);
+    assert!((v[2]-0.5).abs()<0.001 && v[1]==1.);
+    assert_eq!(i.sample(LOCATION,2.),[0.;3]);
+    assert_eq!(i.sample(0,3.),[0.;3]);
+    assert_eq!(i.sample(LOCATION,3.1),[0.,0.,1.]);
+    let screen=Rect::from_min_size(Pos2::ZERO,egui::vec2(600.,180.));
+    for dock in [Dock::Top,Dock::Left,Dock::Bottom,Dock::Right]{
+        for x in [60.,300.,540.] {
+            let panel=Rect::from_center_size(egui::pos2(x,26.),egui::vec2(110.,36.));
+            let view=arrange(panel,panel,screen,dock,Form::Capsule,true,7,1.,3,[1.,0.45,1.]);
+            assert_eq!(view.lights().count(),4);
+            for (i,l) in view.lights().enumerate(){
+                if x==300. && l.kind==IndicatorKind::Location {assert_eq!(l.bounds.width(),36.);}
+                assert!(screen.contains_rect(l.bounds) && !panel.intersects(l.bounds));
+                assert!(view.lights().skip(i+1).all(|r|!r.bounds.intersects(l.bounds)));
+                assert!(view.sources.iter().all(|r|!r.bounds.intersects(l.bounds)));
+            }
+        }
+    }
+}
 pub(crate) fn paint_lights(
     ui: &egui::Ui, painter: &egui::Painter, geometry: &Layout,
     colors: IndicatorColors, cursor: Option<Pos2>, contrast: Option<Color32>,
@@ -223,6 +331,7 @@ pub(crate) fn paint_lights(
             Color32::from_black_alpha(138)
         });
         painter.circle(light.bounds.center(), light.bounds.width() * 0.5 - 0.35, fill, Stroke::new(0.7, rim));
+        if light.reveal>0.2 {symbol(painter,*light,fill);}
         let id = ui.id().with(("activity-light", light.kind));
         let response = ui.interact(light.bounds, id, egui::Sense::hover());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, light.kind.active_label()));
@@ -365,5 +474,35 @@ mod tests {
         let constrained=layout(tiny,tiny,tiny,Dock::Right,Form::Card,true,7,1.0,8);
         assert_eq!(constrained.lights().count(),0);
         assert!(constrained.sources.is_empty());
+    }
+}
+
+#[cfg(all(test,windows,feature="sdk-material"))]
+#[test]
+fn privacy_intro_frames() {
+    let ctx=egui::Context::default();
+    let mut raster=crate::preview_raster::Raster::new(304,104);
+    let screen=Rect::from_min_size(Pos2::ZERO,egui::vec2(152.,52.));
+    let panel=Rect::from_min_size(egui::pos2(130.,11.),egui::vec2(214.,30.));
+    for (i,t) in [1.,0.5,0.].into_iter().enumerate() {
+        let geo=arrange(panel,panel,screen,Dock::Top,Form::Capsule,false,LOCATION|MICROPHONE|CAMERA,1.,0,[t;3]);
+        assert_eq!(geo.lights().count(),3);
+        let mut raw=egui::RawInput{screen_rect:Some(screen),..Default::default()};
+        raw.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().native_pixels_per_point=Some(2.);
+        let out=ctx.run(raw,|ctx|{
+            egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx,|ui|{
+                ui.painter().rect_filled(panel,15.,Color32::BLACK);
+                paint_lights(ui,ui.painter(),&geo,Default::default(),None,None);
+            });
+        });
+        if let Some(dir)=std::env::var_os("CAPSULE_DESK_SHOTS") {
+            raster.update_textures(&out.textures_delta);
+            raster.buf.fill([0.20,0.24,0.32,1.]);
+            raster.draw(&ctx.tessellate(out.shapes,out.pixels_per_point),out.pixels_per_point);
+            let mut rgba=Vec::new();
+            raster.to_rgba8(&mut rgba);
+            image::save_buffer(std::path::Path::new(&dir).join(format!("privacy-{i}.png")),&rgba,raster.w as u32,raster.h as u32,image::ColorType::Rgba8).unwrap();
+            raster.free_textures(&out.textures_delta);
+        }
     }
 }

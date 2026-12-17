@@ -50,13 +50,15 @@ impl State {
     fn header(&mut self, ui: &mut egui::Ui) {
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            ui.strong(crate::tr!("和风配置", "QWeather setup"));
+            let text=ui.painter().layout_no_wrap(crate::tr!("和风配置","QWeather setup").into(),crate::theme::font(14.,crate::theme::W::Semibold),ui.visuals().text_color());
+            let (r,_)=ui.allocate_exact_size(egui::vec2(text.size().x,32.),egui::Sense::hover());
+            ui.painter().galley(r.center()-text.mesh_bounds.center().to_vec2(),text,ui.visuals().text_color());
             let action = if self.config_open {
                 crate::tr!("收起", "Collapse")
             } else {
                 crate::tr!("展开", "Expand")
             };
-            if ui.small_button(action).clicked() {
+            if ui.button(action).clicked() {
                 self.config_open = !self.config_open;
             }
             ui.hyperlink_to(
@@ -64,7 +66,7 @@ impl State {
                 "https://console.qweather.com/",
             );
             if ui.link(crate::tr!("配置教程 ↗", "Setup guide ↗")).clicked() {
-                self.tutorial_page = 0; self.guide_step=0;
+                self.tutorial_page = 0; self.guide_jump=Some(0);
                 self.tutorial_open = true;
             }
             // In an unverified expanded draft the city controls may be below the fold.
@@ -214,10 +216,10 @@ impl App {
             match self.weather_source.selected {
                 Provider::Qweather => {
                     let mut hybrid = self.weather_source.hybrid;
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(crate::tr!("预报方式", "Forecast"));
-                        ui.selectable_value(&mut hybrid, false, crate::tr!("和风独立", "QWeather only"));
-                        ui.selectable_value(&mut hybrid, true, crate::tr!("组合模式", "Combined"));
+                    crate::extras::settings_control_row(ui,crate::tr!("预报方式","Forecast"),56.,|ui|{
+                        ui.horizontal_wrapped(|ui|crate::extras::settings_segmented(ui,&mut hybrid,&[
+                            (false,crate::tr!("和风独立","QWeather only")),(true,crate::tr!("组合模式","Combined"))
+                        ],76.)).response
                     });
                     if hybrid != self.weather_source.hybrid { self.change_forecast_mode(hybrid); }
                     if hybrid {

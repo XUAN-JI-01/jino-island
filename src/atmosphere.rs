@@ -35,6 +35,10 @@ pub(crate) struct Preferences {
     pub board: Option<Vec<[u16;5]>>,
     pub active: bool,
     pub ambient: bool,
+    pub strip_light:bool,
+    pub screen_time:bool,
+    pub search_key:bool,
+    pub index_files:bool,
     pub message_light: bool,
     pub quiet: bool,
     pub downloads: bool,
@@ -53,6 +57,10 @@ impl Default for Preferences {
             board: None,
             active: false,
             ambient: false,
+            strip_light:false,
+            screen_time:false,
+            search_key:false,
+            index_files:false,
             message_light: true,
             quiet: false,
             downloads: false,
@@ -331,7 +339,7 @@ impl App {
         if b.width() < 3. || b.height() < 3. {
             return;
         }
-        let glow = self.ambient_enabled() || (self.effective_minimal() && !self.open && motion);
+        let glow = if strip {self.settings.dabai.atmosphere.strip_light} else {self.ambient_enabled()};
         let decorated=festive && !strip && !self.open && self.festival_margin()>0. && b.height()>=26. && b.height()<40.
             && b.width()>=self.resident.target.width+68.;
         if festive {festival::silk(p,b,r,self.glassy());}

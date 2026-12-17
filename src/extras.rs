@@ -6,7 +6,7 @@ use crate::paint::{Card, H};
 use crate::theme::{self, size, W};
 use eframe::egui::{self, Color32, Rect};
 #[path = "settings_navigation.rs"]
-mod settings_navigation;
+pub(crate) mod settings_navigation;
 pub(crate) use settings_navigation::focus_ring as settings_focus_ring;
 pub(crate) use settings_navigation::icon_text as settings_icon_text;
 

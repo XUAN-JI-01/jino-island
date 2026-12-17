@@ -75,6 +75,16 @@ pub(crate) fn setting_switch(ui: &mut Ui, value: &mut bool, title: &str) -> bool
     switch_at(ui, value, title, None)
 }
 pub(crate) fn setting_row_text(ui: &mut Ui, title: &str, desc: &str, width: f32) -> Rect {
+    if desc.is_empty() && !title.is_empty() {
+        let ink=Brush::Text.get(ui.ctx());
+        let text=ui.painter().layout_no_wrap(title.into(),crate::theme::font(14.,crate::theme::W::Semibold),ink);
+        if text.size().x<=width {
+            let (rect,r)=ui.allocate_exact_size(vec2(width,ui.spacing().interact_size.y.max(30.)),egui::Sense::hover());
+            ui.painter().galley(pos2(rect.left(),rect.center().y-text.mesh_bounds.center().y),text,ink);
+            r.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::Label,ui.is_enabled(),title));
+            return rect;
+        }
+    }
     ui.vertical(|ui| {
         ui.set_width(width.max(0.));
         ui.spacing_mut().item_spacing.y = 2.;
@@ -410,6 +420,7 @@ pub(crate) fn settings_apply_style(ui: &mut Ui) {
     let prefs = crate::settings_theme::windows_colors(&ctx);
     let accent = crate::settings_theme::accent(&ctx);
     let style = ui.style_mut();
+    style.center_control_ink=true;
     style.spacing.item_spacing = vec2(8., 6.);
     style.spacing.button_padding = vec2(10., 4.);
     style.spacing.interact_size.y = 32.;
@@ -542,7 +553,7 @@ fn step_button(ui: &mut Ui, delta: i8, allowed: bool, name: &str) -> bool {
             allowed,
             egui::Button::new(icon)
                 .corner_radius(4)
-                .min_size(vec2(26., 28.)),
+                .min_size(vec2(26., 32.)),
         )
         .on_hover_text(name);
     r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, r.enabled(), name));
@@ -570,7 +581,7 @@ pub(super) fn number_stepper<N: egui::emath::Numeric>(
             .suffix(suffix)
             .speed(step.to_f64())
             .fixed_decimals(if N::INTEGRAL { 0 } else { 2 });
-        ui.add_sized([width, 28.], editor);
+        ui.add_sized([width, 32.], editor);
         if step_button(ui, 1, *value < max, crate::tr!("增加", "Increase")) {
             *value = N::from_f64((value.to_f64() + step.to_f64()).min(max.to_f64()));
         }
@@ -590,7 +601,7 @@ pub(super) fn setting_number<N: egui::emath::Numeric>(
     settings_control_row(ui, title, SETTINGS_LABEL_W, |ui| {
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             ui.allocate_ui_with_layout(
-                vec2(140., 30.),
+                vec2(140., 32.),
                 egui::Layout::left_to_right(Align::Center),
                 |ui| number_stepper(ui, value, min, max, suffix, N::from_f64(speed), 76.),
             );
@@ -626,7 +637,7 @@ pub(crate) fn time_stepper(ui: &mut Ui, value: &mut u32, id: &str) -> bool {
                     h.parse::<u32>().ok()?.min(23) * 60 + m.parse::<u32>().ok()?.min(59),
                 ))
             });
-        ui.add_sized([56., 28.], editor);
+        ui.add_sized([56., 32.], editor);
         if step_button(ui, 1, true, crate::tr!("推后 15 分钟", "15 minutes later")) {
             *value = (*value % 1440 + 15) % 1440;
         }
@@ -649,4 +660,46 @@ pub(super) fn setting_choices(
     settings_control_row_right(ui, title, |ui| {
         settings_segmented(ui, value, &options, 62.);
     });
+}
+
+#[test]
+fn settings_control_ink_alignment() {
+    for dark in [false,true] {
+        let ctx=egui::Context::default();
+        crate::theme::load_fonts(&ctx);
+        ctx.set_visuals(if dark {egui::Visuals::dark()}else{egui::Visuals::light()});
+        for ppp in [1.,1.25,1.5,2.] {
+            for w in [540.,960.] {
+                let mut raw=egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,vec2(w,116.))),..Default::default()};
+                raw.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().native_pixels_per_point=Some(ppp);
+                let mut rects=Vec::new();
+                let out=ctx.run(raw,|ctx|{
+                    egui::CentralPanel::default().show(ctx,|ui|{
+                        settings_apply_style(ui);
+                        rects.clear();
+                        ui.horizontal(|ui|{
+                            for (s,w) in [("添加应用",96.),("›",32.),("＋",32.)] {
+                                rects.push(ui.add_sized([w,32.],egui::Button::new(s)).rect);
+                            }
+                            let mut n=10i32;
+                            rects.push(ui.add(egui::DragValue::new(&mut n).suffix(" 分钟")).rect);
+                            rects.push(egui::ComboBox::from_id_salt("alignment").selected_text("显示器 1").show_ui(ui,|_|{}).response.rect);
+                        });
+                    });
+                });
+                assert!((out.pixels_per_point-ppp).abs()<0.01);
+                let mut seen=0;
+                for s in out.shapes {
+                    if let egui::Shape::Text(t)=s.shape {
+                        let mid=t.pos+t.galley.mesh_bounds.center().to_vec2();
+                        let r=rects.iter().find(|r|r.contains(mid)).unwrap();
+                        let err=(mid.y-r.center().y).abs()*ppp;
+                        assert!(err<=1.01,"{} off by {err} px at {ppp}x {w}",t.galley.text());
+                        seen+=1;
+                    }
+                }
+                assert_eq!(seen,rects.len());
+            }
+        }
+    }
 }

@@ -308,7 +308,7 @@ impl PayPortrait {
         let height = PET_HEIGHT - press * 3.;
         let left = x - width / 2.;
         let top = TRACK_CENTER - height / 2.;
-        let (rim, pearl, sole) = match (resting, light_background) {
+        let (rim, pearl, _sole) = match (resting, light_background) {
             (false, false) => (Color32::from_rgb(146, 204, 168), Color32::from_rgb(232, 251, 238), Color32::from_rgb(119, 173, 149)),
             (false, true)  => (Color32::from_rgb(76, 123, 104), Color32::from_rgb(215, 240, 223), Color32::from_rgb(91, 139, 115)),
             (true, false)  => (Color32::from_rgb(213, 172, 125), Color32::from_rgb(255, 239, 216), Color32::from_rgb(191, 152, 112)),
@@ -319,18 +319,8 @@ impl PayPortrait {
         let first = crate::skin_paint::shape_count(ctx, layer);
         c.fill(left, top, width, height, height / 2., rim);
         c.fill(left + 0.85, top + 0.8, width - 1.7, height - 2.4, (height - 2.4) / 2., pearl);
-        // Paint the tucked paws inside the silhouette. They do not move the
-        // visual midpoint down when the body is squeezed over the rail.
-        let step = if animate && shift.phase == "working" { (time as f32 * 2.4).sin() * 0.65 } else { 0. };
-        for (side, lift) in [(-1., step.max(0.)), (1., (-step).max(0.))] {
-            let paw = x + side * width * 0.21;
-            c.fill(paw - 2.2, top + height - 3.4 - lift * 0.45, 4.4, 1.55, 0.8,
-                sole.lerp_to_gamma(pearl, 0.35));
-        }
-        c.path(&[(left + 5.5, top + 5.0), (left + 7.5, top + 3.3), (left + 10.2, top + 2.7)],
-            1.0, Color32::from_white_alpha(205));
         crate::skin_paint::tone_since(ctx, layer, first, |color, _| color);
-        let face_rect = c.rect(x - 17., TRACK_CENTER - 8., 34., 16.);
+        let face_rect = c.rect(x - 14., TRACK_CENTER - 8.5, 28., 16.);
         crate::dabai_face::on_progress(c, face_rect, from, face, mix, time, gaze);
     }
 }
@@ -777,12 +767,12 @@ mod tests {
             let (sum,n)=frame.shapes.iter().filter_map(|s|match &s.shape {
                 egui::Shape::Mesh(m) if m.texture_id==egui::TextureId::default()=>Some(m.vertices.iter()),
                 _=>None,
-            }).flatten().fold((0.,0usize),|(sum,n),v|(sum+v.pos.x,n+1));
+            }).flatten().filter(|v|v.color.b()>v.color.r()+20).fold((0.,0usize),|(sum,n),v|(sum+v.pos.x,n+1));
             (eyes, body, target, sum/n.max(1) as f32)
         };
         let still = frame(&mut pet,&working,0.5,None,None);
-        // Two eyes cover columns 3–10, less a column during a glance.
-        assert!(still.0.width() >= 6.9*34./15. && still.0.height()>3. && still.1.contains_rect(still.0),
+        // Both eyes remain present on the square 1.6-point lattice.
+        assert!(still.0.width() >= 7.*1.6-0.5 && still.0.height()>3. && still.1.contains_rect(still.0),
             "neutral LED bounds {:?}",still.0);
         let left=Some(still.1.center()-egui::vec2(20.,0.));
         let cursor=Some(still.1.center()+egui::vec2(20.,0.));

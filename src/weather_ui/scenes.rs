@@ -62,12 +62,9 @@ fn scene_art(c: &Card, index: usize, day: bool, t: f32, sample: bool, wind: f32,
         }
         c.painter.add(mesh);
     };
-    shade(
-        114. + 14. * (t * 0.42).sin(),
-        72.,
-        139.,
-        alpha(a, gain * 0.43),
-    );
+    if sample {
+        shade(114. + 14. * (t * 0.42).sin(),72.,139.,alpha(a,gain*0.43));
+    }
     shade(298., 116., 146., alpha(b, gain * 0.35));
     if !day || index == 1 {
         for i in 0..27 {
@@ -82,21 +79,6 @@ fn scene_art(c: &Card, index: usize, day: bool, t: f32, sample: bool, wind: f32,
                     theme::WHITE,
                     visibility(x, y) * gain * (0.6 + 0.36 * (t * 1.8 + n).sin()),
                 ),
-            );
-        }
-    }
-    if index == 0 || index == 12 {
-        for j in 0..7 {
-            let u = j as f32;
-            let x = 64. + u * 17. + (t * 0.52 + u * 0.31).sin() * 12.;
-            c.poly(
-                &[
-                    (x, 29.),
-                    (x + 6., 29.),
-                    (x - 51. + u * 9., 155.),
-                    (x - 69. + u * 9., 155.),
-                ],
-                alpha(a, gain * 0.08),
             );
         }
     }

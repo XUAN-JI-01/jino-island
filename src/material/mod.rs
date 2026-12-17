@@ -114,6 +114,8 @@ impl Budget {
 
 #[derive(Default)]
 struct Epoch {
+    last_change: Option<Instant>,
+    revision: Option<u64>,
     backdrop: Option<Backdrop>,
     screen: Option<ScreenRect>,
     controls: Controls,
@@ -207,7 +209,7 @@ impl Runtime {
             _ => return Ok(None),
         };
         let hwnd = window.material_window().ok_or("透明交换链不可用")?;
-        self.finish_surface(ctx,hwnd,&window.material_omissions(),layer,out.animating,time,screen_pointer)
+        self.finish_surface(ctx,hwnd,&window.material_omissions(),layer,out.animating,time,screen_pointer,false)
     }
 
     // Each viewport has its own timing, plate and GPU tile. All share the
@@ -221,6 +223,7 @@ impl Runtime {
         animating:bool,
         time:f64,
         screen_pointer:Option<(i32,i32)>,
+        auxiliary:bool,
     )->Result<Option<Duration>,String>{
         let visible =
             unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(hwnd) }.as_bool();
@@ -265,11 +268,12 @@ impl Runtime {
             self.options.stiffness,
             self.options.damping,
         );
-        let interval = self.epoch.budget.interval(
-            self.epoch
-                .cadence
-                .interval(started, moving || controls.animating),
-        );
+        let mut cadence=self.epoch.cadence.interval(started,moving || controls.animating);
+        if auxiliary {
+            let moving_background=self.epoch.last_change.is_some_and(|at| started.saturating_duration_since(at)<Duration::from_millis(450));
+            cadence=cadence.min(Duration::from_millis(if moving_background{33}else{100}));
+        }
+        let interval=self.epoch.budget.interval(cadence);
         let backdrop = self.epoch.backdrop.get_or_insert_with(Backdrop::default);
         let sample_due = self.epoch.screen != Some(geometry.screen)
             || self.epoch.cadence.remaining(started, interval).is_zero();
@@ -285,6 +289,7 @@ impl Runtime {
 
         let mut light_changing = false;
         let shape = if let Some(plate) = plate {
+            if auxiliary && self.epoch.revision.replace(plate.revision)!=Some(plate.revision){self.epoch.last_change=Some(started);}
             let motion = [speed, self.epoch.motion.light, morph, 0.0];
             let tint = layer.color(&mut self.tint);
             let frame = layer.uniform(

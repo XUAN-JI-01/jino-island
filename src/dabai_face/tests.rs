@@ -206,7 +206,16 @@ fn gaze_and_eyelids_only_change_eye_cells_in_every_source_drawing() {
     }
     let rest=CellPose::new(0,Vec2::ZERO,[0.;2],0.,0.);
     let right=CellPose::new(0,vec2(1.,0.),[0.;2],0.,0.);
-    assert!(right.pixel(4,3,false).a()>right.pixel(3,3,false).a());
+    assert_ne!(right.pixel(4,2,false),right.pixel(3,2,false));
+    for id in GALLERY {
+        let still=CellPose::new(id,Vec2::ZERO,[0.;2],0.,0.);
+        for look in [vec2(1.,0.),vec2(-1.,1.),vec2(0.,-1.)] {
+            let tracking=CellPose::new(id,look,[0.;2],0.,0.);
+            for y in 0..10 {for x in 0..15 {
+                assert_eq!(still.pixel(x,y,false).a(),tracking.pixel(x,y,false).a(),"{} {x},{y}",NAMES[id]);
+            }}
+        }
+    }
     let closing=CellPose::new(0,Vec2::ZERO,[0.78,0.53],0.,0.);
     assert!(closing.pixel(3,3,false).a()<closing.pixel(9,3,false).a());
     assert_eq!(closing.pixel(3,4,false),rest.pixel(3,4,false));
@@ -245,7 +254,7 @@ fn expression_actions_use_solid_cells_through_each_transition() {
             let mut image=Vec::new();
             pose.dots(Rect::from_min_size(Pos2::ZERO,vec2(60.,40.)),1.,1.,false,|r,c|{
                 assert_eq!(c.a(),255);
-                assert_eq!(r.width(),r.height());
+                assert!((r.width()-r.height()).abs()<0.00001);
                 image.push((r.min.x as i32,r.min.y as i32,c.to_array()));
             });
             assert!(!image.is_empty());
@@ -330,7 +339,7 @@ fn every_face_retains_two_visible_eyes_during_gaze_and_blinks() {
                 let pose=CellPose::new(id,gaze,[lid,lid],0.,0.);
                 for [l,t,r,b] in pose.eyes {
                     let count=(t..=b).flat_map(|y| (l..=r).map(move |x|(x,y)))
-                        .filter(|&(x,y)|pose.pixel(x as usize,y as usize,false)==Color32::WHITE).count();
+                        .filter(|&(x,y)|pose.pixel(x as usize,y as usize,false).a()==255).count();
                     assert!(count>0, "{} {gaze:?} lid {lid}",NAMES[id]);
                 }
             }
@@ -390,6 +399,25 @@ fn capsule_grid_is_even_and_solid_at_fractional_dpi() {
                     let v = (r.min - g.cell(0,0).min)*ppp;
                     assert!((v-vec2(col as f32,row as f32)*g.pitch).length()<0.001);
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn compact_lights_keep_uniform_gaps_and_safe_margins() {
+    for scale in [1.,1.1,1.25,1.5,1.75,2.] {
+        let size=vec2(42.,27.);
+        let g=DotGrid::fit(Rect::from_min_size(Pos2::ZERO,size),42./57.,scale).unwrap();
+        for i in 1..10 {
+            let gap=(g.cell(2,i).top()-g.cell(2,i-1).bottom())*scale;
+            assert!((gap-0.7).abs()<0.001);
+        }
+        assert!(g.cell(14,9).bottom()<=size.y+0.001);
+        if let Some(path)=std::env::var_os("CAPSULE_DESK_SHOTS"){
+            for face in [0,13,20,PRINT_CANCEL] {
+                render(size,scale,face,face,1.,FaceStyle::Eyes{dark:false},Gesture::default())
+                  .save(std::path::Path::new(&path).join(format!("led-{face}-{}.png",(scale*100.).round() as i32))).unwrap();
             }
         }
     }

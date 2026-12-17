@@ -256,6 +256,9 @@ pub(crate) fn occupied([l, t, r, b]: [i32; 4]) -> bool {
 pub(crate) enum ShellKey {
     Start,
     Search,
+    Tasks,
+    Input,
+    Notifications,
     Desktop,
 }
 pub(crate) fn shortcut(command: ShellKey) -> bool {
@@ -263,6 +266,14 @@ pub(crate) fn shortcut(command: ShellKey) -> bool {
     let keys: &[VIRTUAL_KEY] = match command {
         ShellKey::Start => &[VK_LWIN],
         ShellKey::Search => &[VK_LWIN, VK_S],
+        ShellKey::Tasks => &[VK_LWIN, VK_TAB],
+        ShellKey::Input => &[VK_LWIN, VK_SPACE],
+        ShellKey::Notifications => {
+            #[link(name="ntdll")]
+            extern "system" { fn RtlGetVersion(version:*mut windows::Win32::System::SystemInformation::OSVERSIONINFOW)->i32; }
+            let mut version=windows::Win32::System::SystemInformation::OSVERSIONINFOW::default(); version.dwOSVersionInfoSize=std::mem::size_of_val(&version) as u32;
+            if unsafe{RtlGetVersion(&mut version)}==0 && version.dwBuildNumber<22000 {&[VK_LWIN,VK_A]}else{&[VK_LWIN,VK_N]}
+        },
         ShellKey::Desktop => &[VK_LWIN, VK_D],
     };
     unsafe {

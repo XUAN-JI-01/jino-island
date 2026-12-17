@@ -58,8 +58,9 @@ pub(super) fn paint_temp(
     width
 }
 pub(super) fn place_width(c: &Card, place: &str) -> f32 {
-    let label = c.fit(place, 10., W::Regular, PLACE_MAX);
-    c.text_w(&label, 10., W::Regular)
+    let size=crate::paint::island_frame::ACTION_FONT;
+    let label = c.fit(place, size, W::Semibold, PLACE_MAX);
+    c.text_w(&label, size, W::Semibold)
 }
 pub(super) fn chevron_down(c: &Card, x: f32, y: f32, open: f32) {
     let height = 2. - 4. * open;

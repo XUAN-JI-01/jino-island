@@ -133,7 +133,7 @@ impl App {
         let busy = state.busy.contains(&account.id);
         let primary = c.hit(211., y - 10., 62., 20., ("workbuddy-credit-action", &account.id));
         let source = c.hit(275., y - 10., crate::jimeng::RIGHT - 275., 20., ("workbuddy-credit-source", &account.id));
-        let settings = header.hit(81., 8., 55., 21., ("workbuddy-credit-settings", &account.id));
+        let settings = header.card_action_response(crate::paint::island_frame::LEAD, 60., ("workbuddy-credit-settings", &account.id),crate::tr!("接入设置","Settings"),true,false);
         let label = needs_login.unwrap_or_else(|| if busy {
             crate::tr!("更新中…", "Updating…")
         } else {
@@ -141,7 +141,6 @@ impl App {
         });
         c.centered_text(242., y, label, 10.5, W::Semibold, if primary.hovered() { tint } else { theme::WHITE }, H::Center);
         c.centered_text(crate::jimeng::RIGHT, y, source_action(display), 10.5, W::Semibold, if source.hovered() { tint } else { theme::WHITE }, H::Right);
-        header.centered_text(108.5, 18.5, crate::tr!("接入设置", "Settings"), 10., W::Regular, if settings.hovered() { theme::WHITE } else { theme::GRAY }, H::Center);
         if source.clicked() {
             let id = account.id.clone();
             self.set_workbuddy_source(Some(&id), !display, "");

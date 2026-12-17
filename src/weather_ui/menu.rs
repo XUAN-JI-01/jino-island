@@ -17,10 +17,11 @@ impl App {
     fn place_bounds(&self, c: &Card, open: f32) -> (f32, f32, f32, f32) {
         if let Some(report) = &self.weather.snapshot {
             let width = place_width(c, &report.place);
-            location_glyph(c, 21., 19., theme::GRAY, Color32::TRANSPARENT);
-            c.text(31., 23., &c.fit(&report.place,10.,W::Semibold,PLACE_MAX),10.,W::Semibold,theme::WHITE,H::Left);
-            chevron_down(c, 38. + width, 19., open);
-            return (14., 8., width + 31., 22.);
+            use crate::paint::island_frame::{LEAD,AXIS,ACTION_FONT};
+            location_glyph(c, LEAD+6., AXIS, theme::WHITE, Color32::TRANSPARENT);
+            c.centered_text(LEAD+16., AXIS, &c.fit(&report.place,ACTION_FONT,W::Semibold,PLACE_MAX),ACTION_FONT,W::Semibold,theme::WHITE,H::Left);
+            chevron_down(c, LEAD+23. + width, AXIS, open);
+            return (LEAD, AXIS-10., width + 31., 20.);
         }
         let label = if self.uses_qweather() {
             self.weather_source

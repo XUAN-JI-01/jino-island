@@ -71,6 +71,18 @@ fn binding(s: &str) -> Option<(u32, u32)> {
 }
 impl App {
     pub fn quick_settings(&mut self, ui: &mut egui::Ui) {
+        #[cfg(windows)]
+        {
+            let opts=&mut self.settings.dabai.atmosphere;
+            settings_label(ui,crate::tr!("小岛搜索","Jino Search"));
+            settings_card(ui,|ui|{
+                setting_row(ui,"Alt + Space",crate::tr!("搜索应用、设置和文件。开启后替代 Windows 窗口菜单快捷键，也可以点击悬浮任务栏上的放大镜。","Search from the dock or replace the Windows menu shortcut."),&mut opts.search_key);
+                if opts.search_key && self.dabai.search.conflict {settings_hint(ui,crate::tr!("快捷键已被占用，可从悬浮任务栏打开。","Shortcut in use. Use the dock instead."));}
+                ui.separator();
+                setting_row(ui,crate::tr!("Everything 文件搜索","Everything file search"),crate::tr!("优先查询已运行的 Everything。否则使用内置版，仅在本机索引桌面、文档和下载目录，首次建立索引需要一点时间。","Use running Everything or index Desktop, Documents and Downloads locally."),&mut opts.index_files);
+                if ui.button(crate::tr!("打开搜索","Open search")).clicked(){self.dabai.search.request();}
+            });
+        }
         settings_label(ui, crate::tr!("快捷操作", "Quick access"));
         let opts = &mut self.settings.dabai.atmosphere.access;
         let s = &mut self.atmosphere.quick;
@@ -167,6 +179,9 @@ impl App {
             None
         };
         let (failed, fire, down) = w.sync_shortcut(key, pass);
+        let (taken,search)=w.sync_search(self.settings.dabai.atmosphere.search_key);
+        self.dabai.search.conflict=taken;
+        if search && !env.screen_locked {self.dabai.search.request();}
         self.atmosphere.quick.conflict = failed;
         env.quick_open = fire && o.summon;
         env.pass_input = down;

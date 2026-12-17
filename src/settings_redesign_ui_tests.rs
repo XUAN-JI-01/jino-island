@@ -249,7 +249,7 @@ fn shortcut_grip(h: &H, label: &str) -> Pos2 {
     let title = page_management_text_rects(h, label).next().expect(label);
     let dots: Vec<_> = h.shapes.iter().filter_map(|shape| match &shape.shape {
         egui::Shape::Circle(dot) if (dot.radius - 1.25).abs() < 0.05
-            && (0.0..40.0).contains(&(title.left() - dot.center.x))
+            && (26.0..74.0).contains(&(title.left() - dot.center.x)) // 26 pt app icon between the grip and title
             && (title.center().y - dot.center.y).abs() < 24.0
             && shape.clip_rect.contains(dot.center) => Some(dot.center),
         _ => None,

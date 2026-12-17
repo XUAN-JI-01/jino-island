@@ -6,8 +6,8 @@ impl App {
         env: &Env,
     ) -> Option<(&mut usize, usize)> {
         let list = self.calendar.agenda;
-        let xmin = if list { 34. } else { 163. };
-        if !(xmin..=378.).contains(&pointer.x) || !(52.0..=208.).contains(&pointer.y) {
+        let xmax = if list { 378. } else { 234. };
+        if !(34.0..=xmax).contains(&pointer.x) || !(52.0..=208.).contains(&pointer.y) {
             return None;
         }
         let today = calendar_today(env);

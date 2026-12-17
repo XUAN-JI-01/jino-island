@@ -14,6 +14,7 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+pub(crate) mod art;
 mod motion;
 #[cfg(windows)]
 mod tray;
@@ -29,7 +30,9 @@ pub(crate) struct Preferences {
     pub enabled: bool,
     pub running: bool,
     pub fold: bool,
-    pub size: u8,
+    pub size: u32,
+    // Missing in old profiles. An empty list is an explicit user choice.
+    pub pins: Option<Vec<Shortcut>>,
     pub clock: bool,
     pub smart: bool,
     pub system: bool,
@@ -40,11 +43,25 @@ impl Default for Preferences {
             enabled: false,
             running: true,
             fold: false,
-            size: 1,
+            size: 100,
+            pins: None,
             clock: true,
             smart: true,
             system: true,
         }
+    }
+}
+
+impl Preferences {
+    pub(crate) fn initialize(&mut self, home: &[Shortcut]) {
+        self.pins.get_or_insert_with(||home.to_vec());
+        self.size = match self.size {
+            0 => 85, 1 => 100, 2 => 115,
+            value => crate::model::island_size_value(value),
+        };
+    }
+    fn apps(&mut self)->&mut Vec<Shortcut>{
+        self.pins.get_or_insert_with(crate::island_home::defaults)
     }
 }
 
@@ -134,9 +151,11 @@ fn group(
 }
 #[derive(Default)]
 pub(crate) struct Runtime {
-    icons: crate::icons::Cache,
+    icons: art::Icons,
+    editor: crate::island_home::ShortcutEditor,
     status: Status,
     reveal: f32,
+    local_pointer:Option<egui::Pos2>,
     badges: Vec<u16>,
     preview_loaded: bool,
     items: Vec<Item>,
@@ -153,6 +172,8 @@ struct Status {
     battery: Option<u8>,
     charging: bool,
     mic: Option<bool>,
+    network:Option<bool>,
+    language:Option<usize>,
 }
 #[cfg(windows)]
 enum Job {
@@ -251,6 +272,11 @@ enum Action {
     Start,
     Search,
     Desktop,
+    Tasks,
+    Network,
+    Input,
+    Notifications,
+    Calendar,
     Tray,
     Microphone,
     Power,
@@ -296,7 +322,7 @@ impl App {
             return None;
         }
         let d = display?;
-        let pins = &self.settings.dabai.home_apps;
+        let pins = pref.pins.as_deref().unwrap_or_default();
         let dark = self.settings.settings_theme.dark(self.dabai.colors.dark);
         let festival = self.new_year();
         let classic = self.effective_skin() == crate::model::Skin::Classic;
@@ -363,7 +389,7 @@ impl App {
                 );
             }
             if pins != &live.pins || pref.running != live.running {
-                live.pins.clone_from(pins);
+                pins.clone_into(&mut live.pins);
                 live.running = pref.running;
                 live.sampled = None;
                 state.items = group(pins, vec![], &Links::new(), false, &[]);
@@ -383,6 +409,8 @@ impl App {
             Duration::from_millis(1350)
         };
         if live.sampled.is_none_or(|last| last.elapsed() >= delay) {
+            state.status.network=env.network;
+            state.status.language=crate::input::State::identity().map(|s|s.layout&1023);
             let links = pins
                 .iter()
                 .filter(|p| {
@@ -503,7 +531,9 @@ impl App {
         }
         let folded = pref.fold && live.entered.elapsed().as_secs_f32() > 0.68;
         ctx.request_repaint_after(Duration::from_millis(
-            if hidden || folded || live.dodge.waiting() {
+            if active && !hidden && !folded && crate::bar_layout::animations_enabled() {
+                32
+            } else if hidden || folded || live.dodge.waiting() {
                 48
             } else if smart || pref.fold {
                 135
@@ -579,6 +609,10 @@ impl App {
                         child.request_repaint();
                         return;
                     }
+                    // Keep hover continuous across the curved ends and the gaps.
+                    // Only real egui responses dispatch commands.
+                    state.local_pointer=native::cursor().map(|(px,py)| b.min+vec2((px-x) as f32,(py-y) as f32)/scale)
+                        .filter(|p|b.contains(*p));
                     let handle = motion::bounds(b, t, bottom);
                     let bounds = motion::pixels(handle, b, w, h);
                     let live = state.live.as_mut().unwrap();
@@ -637,7 +671,7 @@ impl App {
             live.panel.close();
         }
         if live.panel.open {
-            let anchor = x + ((layout.width - layout.right + 51.) * scale).round() as i32;
+            let anchor = x + ((layout.width - layout.right + 51.*layout.zoom) * scale).round() as i32;
             if let Some(entry) = live
                 .panel
                 .show(ctx, anchor, y, h, bottom, scale, d.work, key.4, look, gpu)
@@ -666,10 +700,15 @@ impl App {
         }
         ctx.request_repaint();
         match action {
-            Action::Start | Action::Search | Action::Desktop => {
+            Action::Network => return Some(Cmd::Open("ms-availablenetworks:".into())),
+            Action::Calendar => self.show_page(CALENDAR_PAGE),
+            Action::Search => self.dabai.search.request(),
+            Action::Start | Action::Desktop | Action::Tasks | Action::Input | Action::Notifications => {
                 let key = match action {
                     Action::Start => native::ShellKey::Start,
-                    Action::Search => native::ShellKey::Search,
+                    Action::Tasks => native::ShellKey::Tasks,
+                    Action::Input => native::ShellKey::Input,
+                    Action::Notifications => native::ShellKey::Notifications,
                     _ => native::ShellKey::Desktop,
                 };
                 if !native::shortcut(key) {
@@ -736,15 +775,17 @@ impl App {
                         state.confirm = Some((row.app.target.clone(), Instant::now()));
                         return None;
                     }
-                    self.settings.dabai.home_apps.remove(pin);
+                    let apps=self.settings.dabai.taskbar.apps();
+                    if apps.get(pin).is_none_or(|a|a.target!=row.app.target) {return None;}
+                    apps.remove(pin);
                 } else {
                     let target = row.app.target.clone();
-                    self.add_home_shortcuts(vec![target]);
+                    state.editor.add(self.settings.dabai.taskbar.apps(),vec![target]);
                 }
                 self.settings.save();
             }
             Action::Move(a, b) => {
-                let apps = &mut self.settings.dabai.home_apps;
+                let apps = self.settings.dabai.taskbar.apps();
                 if a != b && a < apps.len() && b < apps.len() {
                     let app = apps.remove(a);
                     apps.insert(b, app);
@@ -783,10 +824,12 @@ struct Layout {
     slots: usize,
     clock: bool,
     overflow: bool,
+    zoom: f32,
     left: f32,
     right: f32,
     system: bool,
     launcher: bool,
+    extended:bool,
     power: bool,
 }
 impl Layout {
@@ -795,15 +838,17 @@ impl Layout {
         Self::with_power(pref, count, available, false)
     }
     fn with_power(pref: &Preferences, count: usize, available: f32, power: bool) -> Self {
-        let size = pref.size.min(2) as usize;
-        let pitch = [36., 43., 50.][size];
-        let height = [52., 60., 68.][size];
+        let zoom = (pref.size.clamp(80,140) as f32 / 100.).min((available/208.).max(0.5));
+        let available = available/zoom;
+        let pitch = 43.;
+        let height = 60.;
         let reserve = if count == 0 { 0. } else { pitch + 42. };
         let room = available - reserve;
         let launcher = pref.system && room >= 172.;
-        let left = if launcher { 84. } else { 18. };
+        let extended=launcher && room>=if power {579.}else{517.};
+        let left = if extended {116.} else if launcher { 84. } else { 18. };
         let clock = pref.clock && room >= left + 56. + 80.;
-        let side = if power { 154. } else { 122. };
+        let side = if extended {if power {280.}else{218.}}else if power {154.}else{122.};
         let mut right = 56. + if clock { 80. } else { 0. };
         let system = launcher && room >= left + right + side;
         if system {
@@ -818,16 +863,18 @@ impl Layout {
             count
         };
         Self {
-            width: left + right + pitch * slots as f32 + pager,
-            height,
-            pitch,
+            width: (left + right + pitch * slots as f32 + pager)*zoom,
+            height: height*zoom,
+            pitch: pitch*zoom,
+            zoom,
             slots,
             clock,
             overflow,
-            left,
-            right,
+            left:left*zoom,
+            right:right*zoom,
             system,
             launcher,
+            extended,
             power,
         }
     }
