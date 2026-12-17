@@ -80,7 +80,7 @@ pub(crate) fn device_icon_tinted(
 pub(crate) fn messenger_icon(card: &Card, x: f32, y: f32, client: crate::app::Messenger) {
     (client.adapter().paint_icon)(card, x, y);
 }
-pub(crate) fn notice_badge(card: &Card, x: f32, y: f32, item: &Alert) {
+pub(crate) fn notice_badge(card: &Card, x: f32, y: f32, item: &Alert, fresh: bool) {
     match item.hud() {
         Some(SystemHud::Bluetooth) => {
             let down=item.bluetooth.map_or_else(|| super::notice_types::bluetooth_notice_content(&item.body).1=="已断开", |(_,event)| event.disconnected());
@@ -98,7 +98,7 @@ pub(crate) fn notice_badge(card: &Card, x: f32, y: f32, item: &Alert) {
         Some(SystemHud::Network)=>network_state(card,x,y,item),
         Some(SystemHud::PowerConnected|SystemHud::OnBattery|SystemHud::FullPower|SystemHud::Volume|SystemHud::Peripheral) => {
             let shifted=card.shifted(x-(crate::app::HUD_W-18.),y-crate::app::BAR_H/2.);
-            super::notice_draw::small_meter(&shifted,item);
+            super::notice_draw::small_meter(&shifted,item,fresh);
         }
         _ => notice_icon(&card.scaled(x, y, 0.85), x, y, item),
     }

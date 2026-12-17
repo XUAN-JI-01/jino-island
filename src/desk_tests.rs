@@ -125,11 +125,14 @@ fn capture(h:&mut H, raster:&mut crate::preview_raster::Raster, filename:&str){
     capture_at(h,raster,filename,Some(Pos2::new(WIN_W/2.0,12.0)));
 }
 fn capture_at(h:&mut H, raster:&mut crate::preview_raster::Raster, filename:&str,cursor:Option<Pos2>){
+    capture_frames(h,raster,filename,cursor,60);
+}
+fn capture_frames(h:&mut H, raster:&mut crate::preview_raster::Raster, filename:&str,cursor:Option<Pos2>,frames:usize){
     let width=WIN_W as usize;let height=WIN_H as usize;
     let mut final_shape=None;
     let pending=h.preview_textures.get_or_insert_with(Default::default);
     raster.update_textures(&std::mem::take(pending));
-    for frame in 0..60{
+    for frame in 0..frames{
         h.t+=1.0/60.0;
         let env=Env{t:h.t,clock:"17:49:00".into(),today:"2026-11-30".into(),date:"11月30日 周一".into(),cursor,volume:(h.app.desk.view==View::Controls).then_some((38,false)),..Default::default()};
         let events=if frame==0{vec![egui::Event::PointerGone]}else{vec![]};
@@ -240,6 +243,7 @@ fn capsule_desk_message_banner_privacy_read_and_close() {
     assert_eq!((h.app.w.target,h.app.h.target),crate::desk_ui::MESSAGE_BANNER);
     h.click_text("关闭");h.frame(vec![]);
     assert!(!h.app.open && h.app.dabai.peek.is_none() && h.app.desk.inbox[0].unread);
+    assert_eq!(crate::visual::emission::count(&h.ctx),0,"closing a banner must not dissolve the inbox");
     h.app.settings.notification_preview=true;
     h.app.desk.add("微信","项目协作组","明天下午的方案评审改在三号会议室，记得带电脑。",wechat(),false);
     capture(&mut h,&mut raster,"peek-content.png");

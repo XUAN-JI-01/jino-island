@@ -102,7 +102,8 @@ pub(crate) fn text_filter(ui: &mut egui::Ui, name: &str, selected: bool) -> bool
     if selected || response.hovered() || response.has_focus() {
         ui.painter().rect_filled(rect, 7.0, Color32::from_white_alpha(if selected { 29 } else { 15 }));
     }
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, name, font, if selected { theme::WHITE } else { theme::GRAY });
+    let c=crate::paint::Card::new(ui,rect.center(),ui.clip_rect());
+    c.centered_text(0.,0.,name,10.5,W::Semibold,if selected { theme::WHITE } else { theme::GRAY },crate::paint::H::Center);
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -118,8 +119,8 @@ pub(crate) fn filter_button(ui:&mut egui::Ui,source:Source,unread:usize,selected
     if selected||response.hovered()||response.has_focus(){ui.painter().rect_filled(r,7.,Color32::from_white_alpha(if selected{29}else{15}));}
     let c=crate::paint::Card::new(ui,egui::pos2(r.left()+13.,r.center().y),ui.clip_rect());
     source.draw(&c,0.,0.,16.);
-    let mut x=r.left()+24.;
-    if selected{ui.painter().text(egui::pos2(x,r.center().y),egui::Align2::LEFT_CENTER,name,theme::font(10.5,W::Semibold),theme::WHITE);x+=name_width;}
-    if unread>0{ui.painter().text(egui::pos2(x,r.center().y),egui::Align2::LEFT_CENTER,count,theme::font(10.5,W::Semibold),theme::GRAY);}
+    let mut x=11.;
+    if selected{c.centered_text(x,0.,name,10.5,W::Semibold,theme::WHITE,crate::paint::H::Left);x+=name_width;}
+    if unread>0{c.centered_text(x,0.,&count,10.5,W::Semibold,theme::GRAY,crate::paint::H::Left);}
     response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(format!("{name} · {unread} 条未读")).clicked()
 }

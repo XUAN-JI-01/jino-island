@@ -2532,10 +2532,13 @@ fn music_volume_popup_slider_unmutes_and_scrolls_without_changing_pages(){
     h.app.show_page(0);h.hover(H::local(210.,60.),1.0);h.click_card_control("m-volume");h.hover(H::local(367.0,71.5+crate::desk_ui::HEADER),0.2);
     let slider = h.ctx.read_response(egui::Id::new(("card-drag",true,"m-volume-track"))).unwrap().rect;
     let mid=slider.center()-egui::vec2(0.,0.5);
+    assert_eq!(crate::visual::emission::count(&h.ctx),0);
     h.click(mid);
     assert_eq!(h.app.music_volume_ui,Some((50,false)));
     assert!(h.cmds.contains(&crate::app::Cmd::MusicVolume(crate::smtc::Transport::SetVolume(50),"QQMusic.exe".into())));
     h.wheel(120.0);assert_eq!(h.app.music_volume_ui,Some((54,false)));assert_eq!(h.app.page,0);
+    for _ in 0..5 {h.frame(vec![]);}
+    assert!(crate::visual::emission::count(&h.ctx)>0,"music volume track");
     h.click(mid-egui::vec2(0.,21.5));assert_eq!(h.app.music_volume_ui,Some((100,false)));
     h.click(mid+egui::vec2(0.,21.5));assert_eq!(h.app.music_volume_ui,Some((0,false)));
     h.click(H::local(387.0,68.0));assert_eq!(h.app.page,0,"浮条遮挡部分不能穿透触发翻页");
@@ -5688,6 +5691,7 @@ fn volume_hud_drag_maps_pointer_to_percentage(){
     h.click_notice_badge();
     // 缩短后的系统音量条仍支持点击和拖动。
     let (x0,y)=if h.app.compact_notices(){(h.notice_button().left()+crate::app::HUD_TRACK_X,55.0)}else{(WIN_W/2.0-h.app.current_width()/2.0+h.app.pet_space()+crate::app::HUD_TRACK_X,19.0)};
+    let before=crate::visual::emission::count(&h.ctx);
     let press=Pos2::new(x0+crate::app::HUD_TRACK_W*0.35,y);
     h.cursor=Some(press);h.frame(vec![egui::Event::PointerMoved(press)]);
     h.frame(vec![egui::Event::PointerButton{pos:press,button:egui::PointerButton::Primary,pressed:true,modifiers:Default::default()}]);
@@ -5696,6 +5700,8 @@ fn volume_hud_drag_maps_pointer_to_percentage(){
     h.frame(vec![egui::Event::PointerButton{pos:to,button:egui::PointerButton::Primary,pressed:false,modifiers:Default::default()}]);
     let last=h.cmds.iter().rev().find_map(|c|match c{crate::app::Cmd::SetVolume(v)=>Some(*v),_=>None});
     assert_eq!(last,Some(70));
+    for _ in 0..5 {h.frame(vec![]);}
+    assert!(crate::visual::emission::count(&h.ctx)>before,"system volume track");
 }
 
 #[test]
@@ -5838,19 +5844,42 @@ fn closing_app_notification_clears_its_bell_and_keeps_queued_messages(){
             h.app.set_lyrics("Track","Artist",120.0,crate::lyrics::parse_lrc("[00:00]晚风吹过了山岗"));
         }
         for _ in 0..60{h.frame(vec![]);}
-        h.app.receive_notification("测试消息".into(),"notice.test".into(),"第一条消息".into());
+        // Windows toasts go to Desk now. Exercise this banner and its own
+        // queue directly. Two distinct sources cannot coalesce on enqueue.
+        h.app.settings.notifications=true;
+        let queue=|h:&mut H,id:&str,body:&str|{
+            h.app.notification_apps.observe(id,"测试消息");
+            h.app.enqueue_alert(crate::extras::Alert{
+                source:crate::extras::AlertSource::External(id.to_owned()),
+                title:"测试消息".into(),body:body.into(),at:h.t,duration:8.,page:usize::MAX,
+                meeting:None,unread:None,bluetooth:None,wireless_id:None,
+                last_wireless_battery:None,awaiting_power:false,
+            },false);
+        };
+        queue(&mut h,"notice.first","第一条消息");
         for _ in 0..60{h.frame(vec![]);}
-        let bell=h.shapes.iter().find_map(|s|match &s.shape{egui::Shape::Path(p)if p.points.len()==17=>Some(p.visual_bounding_rect().center()),_=>None}).unwrap();
-        let close=h.ctx.read_response(egui::Id::new(("card",true,"external-dismiss"))).unwrap().rect;
-        assert!(bell.x>close.right(),"通知铃铛应位于岛内最右侧");
-        h.app.receive_notification("测试消息".into(),"notice.test".into(),"第二条消息".into());
+        h.click_notice_badge();
+        for _ in 0..15{h.frame(vec![]);}
+        let close=h.ctx.read_response(egui::Id::new(("card",true,"external-dismiss"))).expect("visible external banner").rect;
+        assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Path(p)
+            if p.points.len()==17 && p.visual_bounding_rect().center().x>close.right()
+            && (p.visual_bounding_rect().center().y-close.center().y).abs()<6.)),"通知铃铛应位于关闭按钮右侧");
+        queue(&mut h,"notice.second","第二条消息");
         h.click(close.center());
         assert!(h.app.notice.is_none());assert!(h.app.notification_bell_until<=h.t,"关闭正文也应结束铃铛提醒");
-        h.frame(vec![]);assert_eq!(h.app.notice.as_ref().unwrap().body,"第二条消息");
+        h.frame(vec![]);
+        let next=h.app.notice.as_ref().expect("next banner");
+        assert_eq!(next.source,crate::extras::AlertSource::External("notice.second".into()));
+        assert_eq!(next.body,"收到新通知 · 内容已隐藏");
         for _ in 0..30{h.frame(vec![]);}
+        if h.app.compact_notices() && !h.app.notice_details {
+            h.click_notice_badge();
+            for _ in 0..15{h.frame(vec![]);}
+        }
         h.click_text("关闭");h.cursor=None;
         for _ in 0..60{h.frame(vec![]);}
         assert!(h.app.notice.is_none());assert!(h.app.hud_notice.is_none());
+        assert_eq!(crate::visual::emission::count(&h.ctx),0);
         assert!(!h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Circle(c)if c.fill==egui::Color32::from_rgb(255,72,72))),"关闭后不能残留铃铛红点");
     }
 }
@@ -9595,7 +9624,14 @@ fn shoot_feature(h:&mut H,raster:&mut crate::preview_raster::Raster,dest:&std::p
         h.t+=1.0/60.0;
         let env=Env{t:h.t,clock:"09:41:00".into(),today:today.into(),date:"12月14日 周一".into(),battery:h.power.0,charging:h.power.1,volume:h.system_volume.or(h.media.volume),cursor,bt:h.bt.clone(),receivers:h.receivers.clone(),bt_ready:true,receivers_ready:true,media:h.media.clone(),..Default::default()};
         let raw=egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(w,hgt))),time:Some(h.t),focused:true,
-            events:cursor.map(|p|vec![egui::Event::PointerMoved(p)]).unwrap_or_default(),
+            events:cursor.map(|pos|{
+                let mut events=vec![egui::Event::PointerMoved(pos)];
+                if f==0 && matches!(name,"press-down"|"press-release"|"lightstep-04"|"lightstep-16"|"glass-down"|"glass-release"){
+                    events.push(egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,
+                        pressed:matches!(name,"press-down"|"lightstep-04"|"glass-down"),modifiers:Default::default()});
+                }
+                events
+            }).unwrap_or_default(),
             viewports:std::iter::once((egui::ViewportId::ROOT,egui::ViewportInfo{native_pixels_per_point:Some(ppp),..Default::default()})).collect(),..Default::default()};
         let app=&mut h.app;
         let output=h.ctx.run(raw,|ctx|{egui::CentralPanel::default().frame(egui::Frame::new()).show(ctx,|ui|{let win=Rect::from_min_size(ui.max_rect().min,Vec2::new(WIN_W,WIN_H));app.frame(ui,win,&env);});});
@@ -12716,8 +12752,9 @@ fn island_optics_review(){
     h.system_volume=Some((38,false));
     let mut raster=feature_raster();
     let p=Some(Pos2::new(WIN_W*0.5,14.));
-    for (name,n,cursor) in [("base",55,None),("reflection",12,p),("emission",16,p),("open",45,p),("shrink",16,None),("settle",42,None)]{
+    for (name,n,cursor) in [("base",55,None),("reflection",12,p),("expanding",16,p),("open",45,p),("shrink",16,None),("settle",42,None)]{
         shoot_feature(&mut h,&mut raster,&dest,&format!("optics-{name}"),n,cursor,"2026-12-08");
+        assert_eq!(crate::visual::emission::count(&h.ctx),0,"{name}");
     }
 }
 
@@ -12740,4 +12777,117 @@ fn opening_performance_does_not_reveal_music_underneath(){
         }
     }
     assert!(visible);
+}
+
+#[test]
+#[ignore="Use isolated level fixtures and screenshot directory"]
+fn level_particle_gallery(){
+    use crate::{dabai::Tab, visual::emission::count};
+    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let dest=std::path::PathBuf::from(std::env::var_os("CAPSULE_DESK_SHOTS").unwrap());
+    for (name,tab) in [("level",Tab::Controls),("level-home",Tab::Home)] {
+        let mut h=H::new();
+        h.app.settings.visible_pages.fill(true);
+        h.app.settings.skin=crate::model::Skin::Classic;
+        h.app.settings.dabai.atmosphere.edge_particles=true;
+        let sample=|n|crate::control_page::State::preview(true,false,&[("display","显示器",Some(n),false)],true);
+        h.app.dabai.controls=sample(67);
+        h.system_volume=Some((38,false));
+        h.media=crate::smtc::NowPlaying{title:"沿途的风".into(),artist:"演示音乐".into(),duration:213.,position:66.,playing:true,..Default::default()};
+        h.app.show_page(3);
+        h.app.choose_tab(&tab);
+        h.app.forced_open_until=30.;
+        let mut raster=feature_raster();
+        let mut shot=|h:&mut H,stage:&str,n|shoot_feature(h,&mut raster,&dest,&format!("{name}-{stage}"),n,None,"2026-12-17");
+        shot(&mut h,"rest",85);
+        assert_eq!(count(&h.ctx),0,"{name} opened");
+        for (tag,accent) in [("green",egui::Color32::from_rgb(78,209,137)),("violet",egui::Color32::from_rgb(193,146,247))]{
+            crate::settings_theme::preview_accent(&h.ctx,accent);
+            shot(&mut h,tag,2);
+            assert_eq!(crate::settings_theme::action(&h.ctx),accent);
+            assert_eq!(count(&h.ctx),0);
+        }
+        h.app.settings.settings_theme=crate::settings_theme::SettingsTheme::Light;
+        shot(&mut h,"light",5);
+        h.app.settings.skin=crate::model::Skin::GlassLight;
+        shot(&mut h,"light-glass",10);
+        h.app.settings.skin=crate::model::Skin::Classic;
+        h.app.settings.settings_theme=crate::settings_theme::SettingsTheme::Dark;
+        h.ctx.data_mut(|d|d.remove::<(std::time::Instant,crate::settings_theme::WindowsColors)>(egui::Id::new("dabai-personalization")));
+        shot(&mut h,"dark-return",7);
+        assert_eq!(count(&h.ctx),0,"{name} theme changed");
+        h.system_volume=Some((52,false));
+        shot(&mut h,"active",7);
+        let volume=count(&h.ctx);
+        assert!(volume>0,"{name} volume");
+        shot(&mut h,"settle",28);
+        let idle=count(&h.ctx);
+        shot(&mut h,"still",7);
+        assert_eq!(count(&h.ctx),idle,"{name} idle");
+        h.app.dabai.controls=sample(42);
+        shot(&mut h,"brightness",7);
+        assert!(count(&h.ctx)>idle,"{name} brightness");
+        h.app.settings.dabai.atmosphere.edge_particles=false;
+        h.system_volume=Some((25,false));
+        let disabled=count(&h.ctx);
+        shot(&mut h,"disabled",9);
+        assert_eq!(count(&h.ctx),disabled,"{name} disabled");
+        if name=="level" && std::env::var_os("JINO_MOTION_SHOTS").is_some(){
+            h.app.settings.dabai.atmosphere.edge_particles=true;
+            for i in 0..104{
+                let smooth=|v:f32|{let v=v.clamp(0.,1.);v*v*(3.-2.*v)};
+                let vol=25.+52.*smooth((i as f32-6.)/22.)-29.*smooth((i as f32-28.)/14.);
+                let sun=42.+28.*smooth((i as f32-51.)/23.);
+                h.system_volume=Some((vol.round() as u32,false));
+                h.app.dabai.controls=sample(sun.round() as u8);
+                shot(&mut h,&format!("motion-{i:03}"),1);
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore="Press reflection using only simulated inputs and preview devices"]
+fn press_reflection_gallery(){
+    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let dest=std::path::PathBuf::from(std::env::var_os("CAPSULE_DESK_SHOTS").unwrap());
+    let mut h=H::new();
+    h.app.settings.visible_pages.fill(true);
+    h.app.settings.skin=crate::model::Skin::Classic;
+    h.app.settings.dabai.atmosphere.edge_particles=true;
+    h.app.dabai.controls=crate::control_page::State::preview(true,false,&[("display","显示器",Some(67),false)],true);
+    h.system_volume=Some((38,false));
+    h.media=crate::smtc::NowPlaying{title:"沿途的风".into(),artist:"演示音乐".into(),duration:213.,position:66.,playing:true,..Default::default()};
+    h.app.show_page(3);h.app.choose_tab(&crate::dabai::Tab::Controls);h.app.forced_open_until=30.;
+    let mut raster=feature_raster();
+    let mut shot=|h:&mut H,name:&str,frames,at|shoot_feature(h,&mut raster,&dest,name,frames,at,"2026-12-17");
+    shot(&mut h,"press-idle",85,None);
+    let loc=h.ctx.read_response(egui::Id::new(("card",true,("control","night")))).expect("night control").rect.center();
+    let last=|h:&H|h.ctx.data(|d|d.get_temp::<(u64,usize)>(egui::Id::new("press-reflection-qa")));
+    shot(&mut h,"press-hover",2,Some(loc));
+    assert!(last(&h).is_none());
+    shot(&mut h,"press-down",8,Some(loc));
+    let active=last(&h);
+    assert!(active.is_some_and(|(_,n)|n>=3),"source plus neighbours, got {active:?}");
+    shot(&mut h,"press-release",7,Some(loc));
+    assert!(last(&h).unwrap().0>active.unwrap().0);
+    shot(&mut h,"press-faded",28,None);
+    let quiet=last(&h);
+    shot(&mut h,"press-rest",6,None);
+    assert_eq!(last(&h),quiet);
+    assert_eq!(crate::visual::emission::count(&h.ctx),0);
+    if std::env::var_os("JINO_MOTION_SHOTS").is_some(){
+        for i in 0..41{
+            shot(&mut h,&format!("lightstep-{i:02}"),1,Some(loc));
+        }
+    }
+    h.app.settings.skin=crate::model::Skin::GlassDark;
+    shot(&mut h,"glass-before",25,None);
+    let old=last(&h);
+    shot(&mut h,"glass-hover",2,Some(loc));
+    assert_eq!(last(&h),old);
+    shot(&mut h,"glass-down",8,Some(loc));
+    assert!(last(&h).is_some_and(|(frame,n)|frame>old.unwrap().0 && n>=3));
+    shot(&mut h,"glass-reflection",2,Some(loc));
+    shot(&mut h,"glass-release",1,Some(loc));
 }

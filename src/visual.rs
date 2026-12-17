@@ -1,6 +1,5 @@
 //! Quiet edges, a paired pixel signature and a single selection colour.
 use eframe::egui::{self, pos2, vec2, Color32, Painter, Pos2, Rect, StrokeKind};
-pub(crate) const SIGNAL: Color32 = Color32::from_rgb(116, 211, 255);
 pub(crate) const GROUP_RADIUS: u8 = 16;
 
 pub(crate) fn glyph(ui: &egui::Ui, key: &str, b: Rect, ink: Color32) {
@@ -160,8 +159,8 @@ fn island_light_stays_local_and_dim(){
     assert!(!strip_can_glow(false,0.,false,Rect::from_min_size(Pos2::ZERO,vec2(419.,220.))));
 }
 
-mod emission;
-pub(crate) use emission::transition_particles;
+pub(crate) mod emission;
+pub(crate) mod press_light;
 
 /// One short travelling compression of the rim, with a smaller return wave.
 pub(crate) fn recoil(phase:f32,velocity:f32,position:f32)->f32{

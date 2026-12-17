@@ -130,7 +130,7 @@ fn meter(c: &Card, icon: &str, progress: Option<f32>, start: f32, arc: Color32, 
     symbol(c,icon,HUD_W-18.,BAR_H/2.,10.,glyph);
 }
 
-pub(super) fn small_meter(c:&Card,item:&Alert){
+pub(super) fn small_meter(c:&Card,item:&Alert,fresh:bool){
     let top=-std::f32::consts::FRAC_PI_2;
     let level=percentage(&item.body);
     match item.hud(){
@@ -144,7 +144,13 @@ pub(super) fn small_meter(c:&Card,item:&Alert){
                 meter(c,key,ratio,top,ink,ink);
             }else{super::signals::notice_icon(c,HUD_W-18.,BAR_H/2.,item);}
         }
-        Some(SystemHud::Volume)=>meter(c,if level==Some(0){"volume-x"}else{"volume-2"},level.map(|v|v as f32/100.),top,theme::WHITE,theme::WHITE),
+        Some(SystemHud::Volume)=>{
+            let fraction=level.map(|v|v as f32/100.);
+            meter(c,if level==Some(0){"volume-x"}else{"volume-2"},fraction,top,theme::WHITE,theme::WHITE);
+            if let Some(value)=fraction {
+                crate::visual::emission::volume_badge(c,c.pos(HUD_W-18.,BAR_H/2.),value,fresh);
+            }
+        }
         Some(SystemHud::PowerConnected)=>battery_meter(c,"zap",level,theme::GREEN),
         Some(SystemHud::FullPower)=>battery_meter(c,"circle-check",Some(100),theme::GREEN),
         _=>battery_meter(c,"battery-low",level,theme::GREEN),
@@ -431,7 +437,7 @@ impl App {
         let (x,y)=(HUD_W-18.,BAR_H/2.);
         let red=Color32::from_rgb(255,84,84);
         match hud {
-            SystemHud::Volume => self.draw_volume_hud(c),
+            SystemHud::Volume => self.draw_volume_hud(c,self.t-item.at<0.55),
             SystemHud::Bluetooth => bluetooth_hud(c,item,self.t,self),
             SystemHud::InputLanguage | SystemHud::CapsLock | SystemHud::NumLock => {
                 caption(c,if hud==SystemHud::InputLanguage {crate::tr!("输入语言","Language")} else {item.display_title()},theme::WHITE,34.);
@@ -635,7 +641,7 @@ impl App {
             }
         }
     }
-    pub(crate) fn draw_volume_hud(&mut self, c: &Card) {
+    pub(crate) fn draw_volume_hud(&mut self, c: &Card, fresh:bool) {
         let (volume, muted) = self.volume_ui.unwrap_or_default();
         let volume = volume.min(100);
         let speaker = c.hit(HUD_W - 42., 1., 40., BAR_H - 2., "volume-mute").on_hover_text(crate::tr!("切换静音","Toggle mute"));
@@ -704,6 +710,8 @@ impl App {
                 );
             }
         }
+        crate::visual::emission::narrow(c,slider.id,c.rect(HUD_TRACK_X,BAR_H/2.-10.,HUD_TRACK_W,20.),
+            false,level as f32/100.,self.volume_a,fresh && !mute);
         let caption = if mute {
             "0%".into()
         } else {

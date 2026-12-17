@@ -2,6 +2,7 @@
 mod colors;
 pub(crate) use colors::keep_glass_chrome;
 pub use colors::{map_color, Palette, CREAM, GLASS_DARK, GLASS_LIGHT, GLASS_LIGHT_READABLE};
+pub(crate) fn light_surface(p:&Palette)->bool{colors::light(p)}
 use eframe::egui::{self, Color32};
 use eframe::epaint::{shape_transform::adjust_colors, ColorMode, Shape};
 use std::{

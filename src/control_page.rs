@@ -12,23 +12,39 @@ use std::{
 };
 // Both orientations use one surface and one split for the ink. Keep these
 // colors together through palette mapping, including the light previews.
-fn level_surface(c:&Card, rect:[f32;4], fraction:f32, vertical:bool, muted:bool, draw:impl Fn(&Card,Color32)){
+fn level_surface(c:&Card, rect:[f32;4], fraction:f32, vertical:bool, muted:bool, control:Option<egui::Id>, draw:impl Fn(&Card,Color32)){
+    use crate::visual::emission::level_white;
     let [x,y,w,h]=rect;
     let r=w.min(h)*0.5;
     let pass=crate::skin_paint::shape_count(c.ui.ctx(),c.painter.layer_id());
     let f=fraction.clamp(0.,1.);
-    c.fill(x,y,w,h,r,Color32::from_rgba_unmultiplied(43,44,48,213));
-    c.stroke(x,y,w,h,r,0.75,Color32::from_white_alpha(34));
+    // Source-over white keeps the same material on the home page and
+    // control centre. Any colour under the frost comes from the actual scene.
+    let light=crate::settings_theme::light_controls(c.ui.ctx());
+    c.fill(x,y,w,h,r,Color32::from_black_alpha(if light{88}else if vertical{64}else{34}));
+    c.fill(x,y,w,h,r,level_white(if vertical{26}else{16}));
+    c.stroke(x,y,w,h,r,0.70,level_white(35));
+    let ink=if light{Color32::from_rgb(20,22,26)}else{Color32::WHITE};
+    let state=control.and_then(|id|crate::visual::emission::slider_state(c,id,f));
+    let held=control.is_some_and(|id|c.live && c.ui.ctx().read_response(id).is_some_and(|r|r.is_pointer_button_down_on()));
+    let gain=state.as_ref().map_or(0.,|s|s.gain);
+    let margin=r*(if vertical{0.215}else{0.225})*(1.-gain);
+    let (iw,ih)=(w-2.*margin,h-2.*margin);
     let (lit,rest)=if vertical{
-        (c.clipped(x,y+h*(1.-f),w,h*f),c.clipped(x,y,w,h*(1.-f)))
+        let cut=if f<=0.{h}else if f>=1.{0.}else{margin+ih*(1.-f)};
+        (c.clipped(x,y+cut,w,h-cut),c.clipped(x,y,w,cut))
     }else{
-        (c.clipped(x,y,w*f,h),c.clipped(x+w*f,y,w*(1.-f),h))
+        let cut=if f<=0.{0.}else if f>=1.{w}else{margin+iw*f};
+        (c.clipped(x,y,cut,h),c.clipped(x+cut,y,w-cut,h))
     };
     if f>0. {
-        lit.fill(x,y,w,h,r,if muted{Color32::from_white_alpha(170)}else{Color32::WHITE});
-        draw(&lit,Color32::from_rgb(20,22,26));
+        lit.fill(x+margin,y+margin,iw,ih,r-margin,level_white(if held && state.is_none(){86}else if muted{30}else{55}));
     }
-    if f<1. {draw(&rest,Color32::WHITE);}
+    if let Some(state)=state {
+        state.paint(c,c.rect(x,y,w,h),vertical,f);
+    }
+    if f>0. {draw(&lit,if gain>0.54 || light{Color32::from_rgb(20,22,26)}else{Color32::WHITE});}
+    if f<1. {draw(&rest,ink);}
     crate::skin_paint::tone_since(c.ui.ctx(),c.painter.layer_id(),pass,|ink,_|ink);
 }
 
@@ -54,7 +70,6 @@ mod native {
     }
 }
 
-const ACCENT: Color32 = crate::visual::SIGNAL;
 const RADIO_POLL: Duration = Duration::from_secs(12);
 const BRIGHTNESS_POLL: Duration = Duration::from_secs(25);
 
@@ -696,13 +711,13 @@ fn white_meter_has_split_ink_and_complete_ends(){
     for vertical in [true,false]{
         for fraction in [0.,0.05,0.38,0.5,0.67,0.85,1.] {
             let mut samples=Vec::new();
-            let _=ctx.run(Default::default(),|ctx|{
+            let frame=ctx.run(Default::default(),|ctx|{
                 egui::CentralPanel::default().show(ctx,|ui|{
                     samples.clear();
                     let c=Card::new(ui,egui::Pos2::ZERO,ui.clip_rect());
                     let area=if vertical{[40.,40.,38.,112.]}else{[40.,40.,58.,14.]};
                     let lines=std::cell::RefCell::new(Vec::new());
-                    level_surface(&c,area,fraction,vertical,false,|part,ink|{
+                    level_surface(&c,area,fraction,vertical,false,None,|part,ink|{
                         lines.borrow_mut().push((part.painter.clip_rect(),ink));
                     });
                     samples=lines.into_inner();
@@ -712,7 +727,14 @@ fn white_meter_has_split_ink_and_complete_ends(){
             if samples.len()==2{
                 let (a,b)=(samples[0].0,samples[1].0);
                 assert!((if vertical{a.top()-b.bottom()}else{a.right()-b.left()}).abs()<0.001);
-                assert!(samples[0].1.r()<30 && samples[1].1==Color32::WHITE);
+                assert!(samples.iter().all(|s|s.1==Color32::WHITE));
+            }
+            if fraction>0.{
+                let face=frame.shapes.iter().find_map(|s|match &s.shape {
+                    egui::Shape::Rect(r) if r.fill.to_array()==[55,55,55,55]=>Some(r.rect),_=>None
+                }).expect("neutral translucent inset");
+                assert!(face.left()>40. && face.top()>40.);
+                assert!(face.right()<if vertical{78.}else{98.});
             }
         }
     }

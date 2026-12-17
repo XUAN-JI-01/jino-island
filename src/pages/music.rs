@@ -258,7 +258,7 @@ impl App {
                     (width * fraction).max(height),
                     height,
                     height / 2.,
-                    if estimate.is_some(){theme::GRAY}else{crate::visual::SIGNAL},
+                    if estimate.is_some(){theme::GRAY}else{crate::settings_theme::action(c.ui.ctx())},
                 );
                 if estimate.is_none() && length>0. && has {
                     c.circle(x,y,5.,Color32::from_black_alpha(95));
@@ -448,8 +448,8 @@ impl App {
                 }
             }
             let ink = if enabled && control==2 && !glass {
-                button.circle(x,CONTROLS,14.,crate::visual::SIGNAL);
-                Color32::from_rgb(12,22,34)
+                button.circle(x,CONTROLS,14.,crate::settings_theme::action(c.ui.ctx()));
+                crate::settings_theme::on_accent(c.ui.ctx())
             }else if enabled {theme::WHITE}else{quiet};
             let button=button.scaled(x,CONTROLS, (radius-4.)/9.);
             match control {
@@ -776,6 +776,8 @@ impl App {
         if vol > 0 {
             face.fill(364.5, head, 5., (75. - head).max(2.5), 2.5, ink);
         }
+        crate::visual::emission::narrow(&face,track.id,face.rect(357.,32.,20.,43.),
+            true,vol as f32/100.,vol as f32/100.,false);
         face.circle(367., head, if track.dragged() { 5.5 } else { 4.5 }, ink);
         if glass {
             paint::glass_chip(&face, 353., 82., 28., 20., 6., 0.12 + 0.6 * hover);

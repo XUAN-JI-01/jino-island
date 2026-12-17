@@ -1,4 +1,4 @@
-use super::{native, repaint_text, Card, Display, Worker, ACCENT, BRIGHTNESS_POLL, H, W};
+use super::{native, repaint_text, Card, Display, Worker, BRIGHTNESS_POLL, H, W};
 use crate::theme;
 use eframe::egui::{self, Color32};
 use std::time::Instant;
@@ -324,7 +324,7 @@ fn scope_row(
     };
     row.fill(0.0, 0.0, width, 31.0, 6.0, Color32::from_white_alpha(alpha));
     if selected {
-        row.path(&[(8.0, 15.0), (11.0, 18.0), (17.0, 11.5)], 1.6, ACCENT);
+        row.path(&[(8.0, 15.0), (11.0, 18.0), (17.0, 11.5)], 1.6, crate::settings_theme::action(row.ui.ctx()));
     }
     let label = row.fit(name, 12.0, W::Semibold, width - 111.0);
     repaint_text(&row, 25.0, 15.5, &label, 12.0, W::Semibold, theme::WHITE);

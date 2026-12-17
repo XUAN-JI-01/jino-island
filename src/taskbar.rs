@@ -769,7 +769,7 @@ impl App {
                         key.4,
                     );
                     let colors = view::paint_capsule(ui, handle, look);
-                    crate::visual::transition_particles(ui.painter(),handle,handle.height()*0.5,expanded,particles && motion);
+                    crate::visual::emission::configure(child, particles && motion && expanded && t >= 0.99);
                     if !expanded || t < 0.99 {
                         if folded && ui.rect_contains_pointer(handle) {
                             live.entered = Instant::now();

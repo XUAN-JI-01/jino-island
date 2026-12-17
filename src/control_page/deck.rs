@@ -59,7 +59,7 @@ fn press(c: &Card, r: &egui::Response, x: f32, y: f32, radius: f32) -> Press {
                 start,
                 start + std::f32::consts::TAU * ((age - 0.09) / (HOLD - 0.09)) as f32,
                 1.55,
-                ACCENT,
+                crate::settings_theme::action(c.ui.ctx()),
             );
         }
         ctx.request_repaint_after(Duration::from_millis(15));
@@ -71,7 +71,7 @@ fn press(c: &Card, r: &egui::Response, x: f32, y: f32, radius: f32) -> Press {
     }
 }
 pub(crate) fn pill(c: &Card, x: f32, y: f32, w: f32, h: f32, active: bool, hot: bool) {
-    let a = if active { ACCENT } else { theme::WHITE };
+    let a = if active { crate::settings_theme::action(c.ui.ctx()) } else { theme::WHITE };
     c.fill(
         x,
         y,
@@ -124,7 +124,7 @@ pub(super) fn radio_tile(c: &Card, index: usize, state: RadioState, busy: bool) 
         y + 26.,
         16. + h - 1.4 * p,
         if on {
-            ACCENT
+            crate::settings_theme::action(c.ui.ctx())
         } else {
             paint::alpha(theme::WHITE, 0.085)
         },
@@ -135,7 +135,7 @@ pub(super) fn radio_tile(c: &Card, index: usize, state: RadioState, busy: bool) 
         x + 24.,
         y + 26.,
         if on {
-            Color32::from_rgb(10, 36, 55)
+            crate::settings_theme::on_accent(c.ui.ctx())
         } else {
             theme::WHITE
         },
@@ -155,7 +155,7 @@ pub(super) fn radio_tile(c: &Card, index: usize, state: RadioState, busy: bool) 
         if busy { "切换中" } else { state.text() },
         10.,
         W::Regular,
-        if on { ACCENT } else { theme::GRAY },
+        if on { crate::settings_theme::action(c.ui.ctx()) } else { theme::GRAY },
         H::Left,
     );
     press(c, &r, x + 24., y + 26., 19.)
@@ -201,7 +201,7 @@ pub(super) fn radio_detail(c: &Card, index: usize, cmds: &mut Vec<Cmd>) -> bool 
             .hit(48., y, 323., 39., ("radio-option", index, i))
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         pill(c, 48., y, 323., 39., false, r.hovered() || r.has_focus());
-        crate::desk_ui::icon(c, icon, 64., y + 11.5, 16., ACCENT);
+        crate::desk_ui::icon(c, icon, 64., y + 11.5, 16., crate::settings_theme::action(c.ui.ctx()));
         c.centered_text(
             94.,
             y + 19.5,
@@ -282,11 +282,12 @@ pub(super) fn vertical(c: &Card, index: usize, a: ReadingLevel, preview: &mut Op
     } else {
         format!("{v}%")
     };
-    level_surface(c,[x-w/2.,TOP,w,END-TOP],fill,true,false,|face,ink|{
+    level_surface(c,[x-w/2.,TOP,w,END-TOP],fill,true,false,
+        (ready && !consumed && (!a.muted || preview.is_some())).then_some(r.id),|face,ink|{
         face.centered_text(x,85.,&label,10.,W::Semibold,ink,H::Center);
         glyph(face,index+2,x,160.,ink);
     });
-    if r.has_focus(){c.stroke(x-w/2.-1.,TOP-1.,w+2.,END-TOP+2.,w/2.+1.,0.9,ACCENT);}
+    if r.has_focus(){c.stroke(x-w/2.-1.,TOP-1.,w+2.,END-TOP+2.,w/2.+1.,0.9,crate::settings_theme::action(c.ui.ctx()));}
     let gesture = press(c, &r, x, 160., 13.);
     if matches!(gesture, Press::Details) || (!ready && matches!(gesture, Press::Tap)) {
         result = Slide::Details;
@@ -328,7 +329,7 @@ impl App {
             .hit(30., TOP, 104., 76., "control-media")
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text("打开音乐");
-        c.instrument(30., TOP, 104., END - TOP, ACCENT, false, open.hovered());
+        c.instrument(30., TOP, 104., END - TOP, crate::settings_theme::action(c.ui.ctx()), false, open.hovered());
         let cover = c.rect(40., 76., 30., 30.);
         if let Some((image, texture)) = self.music_artwork.as_ref().filter(|_| has) {
             let [w, h] = image.size;
@@ -342,8 +343,8 @@ impl App {
                     .with_texture(texture.id(), uv),
             );
         } else {
-            c.fill(40., 76., 30., 30., 8., paint::alpha(ACCENT, 0.18));
-            crate::desk_ui::icon(c, "music-2", 46., 82., 18., ACCENT);
+            c.fill(40., 76., 30., 30., 8., paint::alpha(crate::settings_theme::action(c.ui.ctx()), 0.18));
+            crate::desk_ui::icon(c, "music-2", 46., 82., 18., crate::settings_theme::action(c.ui.ctx()));
         }
         let title = if has {
             &self.media.title[..]
@@ -488,7 +489,7 @@ impl State {
                 11.,
                 W::Semibold,
                 if selected {
-                    ACCENT
+                    crate::settings_theme::action(c.ui.ctx())
                 } else if enabled {
                     theme::WHITE
                 } else {
@@ -500,7 +501,7 @@ impl State {
                 c.path(
                     &[(341., y + 15.5), (345., y + 19.5), (353., y + 11.5)],
                     1.7,
-                    ACCENT,
+                    crate::settings_theme::action(c.ui.ctx()),
                 );
             }
             if enabled && r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -526,7 +527,7 @@ impl State {
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(label);
             let active = key == "mute" && muted;
-            let ink = if active { ACCENT } else { theme::WHITE };
+            let ink = if active { crate::settings_theme::action(c.ui.ctx()) } else { theme::WHITE };
             pill(
                 c,
                 x - 20.,
@@ -599,7 +600,7 @@ impl State {
             };
             pill(c, x, ROW - 17., w, 34., on, r.hovered() || r.has_focus());
             let x0 = x + (w - c.text_w(label, 11., W::Semibold) - 22.) / 2.;
-            let color = if on { ACCENT } else { theme::WHITE };
+            let color = if on { crate::settings_theme::action(c.ui.ctx()) } else { theme::WHITE };
             crate::desk_ui::icon(c, icon, x0, ROW - 7.5, 15., color);
             c.centered_text(x0 + 22., ROW, label, 11., W::Semibold, color, H::Left);
             if !c.live {

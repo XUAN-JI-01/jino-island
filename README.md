@@ -1,20 +1,20 @@
 # Jino的小岛
 
-**Windows 10 / 11 x64 · V1.2.13 网易云音乐时长修复 · XUAN-JI**
+**Windows 10 / 11 x64 · V1.2.14 交互粒子 · XUAN-JI**
 
 Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。专注时，把它收成一条进度条。想调音量、看日历或打开常用应用，把鼠标移到那双点阵眼睛上就好。
 
-[下载安装包](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.13/Jino-Island-v1.2.13-windows-x64-Setup.exe)　[便携版 ZIP](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.13/Jino-Island-v1.2.13-windows-x64.zip)　[让 AI 帮我安装](docs/AI-INSTALL.md)　[设计规范](DESIGN.md)　[本版更新](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.2.13)
+[下载安装包](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.14/Jino-Island-v1.2.14-windows-x64-Setup.exe)　[便携版 ZIP](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.14/Jino-Island-v1.2.14-windows-x64.zip)　[让 AI 帮我安装](docs/AI-INSTALL.md)　[设计规范](DESIGN.md)　[本版更新](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.2.14)
 
 ## 单击切换，长按展开
 
-<p align="center"><img src="docs/images/v1.2.12/controls.png" width="48%" alt="系统控制卡的音乐、连接、亮度和音量"> <img src="docs/images/v1.2.8/wifi.png" width="48%" alt="长按无线开关打开网络选项"></p>
+<p align="center"><img src="docs/images/v1.2.14/controls.png" width="48%" alt="系统控制卡的音乐、连接、亮度和音量"> <img src="docs/images/v1.2.8/wifi.png" width="48%" alt="长按无线开关打开网络选项"></p>
 
 听歌时可以在同一张卡里切歌、调音量和亮度。单击 Wi-Fi 或蓝牙切换状态，长按约半秒或右键查看选项。连接多台显示器时，长按亮度滑杆选择要调整的屏幕。
 
 ## 展开首页，常用信息一眼可见
 
-<p align="center"><img src="docs/images/v1.2.12/home.png" width="680" alt="经典主题首页，时间、日历、快捷控制与设备"></p>
+<p align="center"><img src="docs/images/v1.2.14/home.png" width="680" alt="经典主题首页，时间、日历、快捷控制与设备"></p>
 
 左侧是时间、Jino 和 CPU 走势，日历显示在中间。调节亮度或音量，直接拖动右侧滑块。底部保留常用应用。已保存的自定义布局会继续使用。
 
@@ -30,7 +30,7 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 
 点上箭头打开小岛托盘，移开鼠标或按 Esc 就能收起。Windows 没有提供可用图标时，面板会列出运行中的应用。
 
-收起的小岛与任务栏共用随鼠标移动的边缘反光。卡片展开后关闭追光。展开、收回时的微粒可在「设置 → 外观 → 边缘粒子」中关闭。
+收起的小岛与任务栏共用随鼠标移动的边缘反光。卡片展开后关闭追光。按下按钮时，周围控件朝向按压点的一侧会出现短暂高光。已开启的无线开关和当前页签跟随 Windows 强调色。首页和控制中心的滑杆平时透出背景，调节音量和亮度时，光点沿半透明白色填充的边缘流动。清空消息和 AI 提醒时，光点从原来的内容位置散开。可在「设置 → 外观 → 交互粒子」中关闭。
 
 任务栏跟随小岛主题，大小和固定的应用可单独设置。支持导入可读取的 Windows 固定快捷方式。暗点表示运行中的应用，亮点表示当前应用。选「智能避让」后，窗口挡住它时自动隐藏。在对应的工作区边缘中央稍停就能唤出。默认关闭，开启后保留 Windows 自带任务栏。[查看任务栏设置](docs/images/v1.2.12/settings.png) · [使用方法](使用说明.md)
 
@@ -122,7 +122,7 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 
 这是个人非盈利项目。图中为 Windows 客户端使用示例数据运行的界面。不同硬件、播放器和第三方接口的能力有差异。WorkBuddy 部分个人账户仍可能遇到 HTTP 403，真实余额自动同步有待验证。
 
-[使用说明](使用说明.md) · [隐私说明](PRIVACY.md) · [更新日志](CHANGELOG.md) · [校验文件](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.13/SHA256SUMS.txt)
+[使用说明](使用说明.md) · [隐私说明](PRIVACY.md) · [更新日志](CHANGELOG.md) · [校验文件](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.14/SHA256SUMS.txt)
 
 ## 源码
 

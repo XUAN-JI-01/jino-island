@@ -73,10 +73,8 @@ pub(super) fn paint_surface(ui: &Ui, b: Rect, look: Look, radius: f32) -> (Color
     let accent = contrast.map_or(
         if look.festival {
             Color32::from_rgb(255, 217, 129)
-        } else if dark {
-            visual::SIGNAL
         } else {
-            Color32::from_rgb(0, 92, 170)
+            crate::settings_theme::windows_colors(ui.ctx()).accent(dark)
         },
         |c| c.highlight,
     );
@@ -202,7 +200,8 @@ impl Runtime {
             let c = pos2(r.center().x,y)-vec2(0.,sign*value*3.5*z);
             let strength=if matches!(cmd,Action::Power|Action::Desktop){0.06}else{0.16};
             let scale=z*(1.+strength*value);
-            system_glyph(ui,c,&cmd,&self.status,ink,accent,scale);
+            system_glyph(ui,c,&cmd,&self.status,ink,accent,scale,
+                live && self.meter.is_some_and(|m| m.2.elapsed().as_millis()<120));
             if cmd==Action::Notifications && self.status.notices>0{
                 badge(ui,c+vec2(8.,-11.)*z,self.status.notices,z*0.88,Color32::from_rgb(12,128,240));
             }
@@ -351,7 +350,7 @@ impl Runtime {
             }
             if !row.windows.is_empty() {
                 let marker=pos2(center.x,y+sign*22.5*z);
-                p.circle_filled(marker,if selected{2.3*z}else{1.9*z},crate::paint::alpha(ink,if selected{0.98}else{0.42}));
+                p.circle_filled(marker,if selected{2.3*z}else{1.9*z},if selected{accent}else{crate::paint::alpha(ink,0.42)});
             }
             if live {
                 if over {
@@ -715,6 +714,7 @@ fn system_glyph(
     ink: Color32,
     _accent: Color32,
     k:f32,
+    recent_adjustment:bool,
 ) {
     let p = ui.painter();
     let at = |x, y| c + vec2(x, y)*k;
@@ -743,6 +743,7 @@ fn system_glyph(
             let v=if crate::bar_layout::animations_enabled(){ui.ctx().animate_value_with_time(ui.id().with("ring-value"),progress,0.18)}else{progress};
             if v>0. {arc(v,if v<=0.2 && !status.charging && status.battery.is_some() && status.level.is_none(){Color32::from_rgb(255,87,82)}else{ink});}
             if let Some((light,_))=status.level {
+                crate::visual::emission::ring(ui,c,k,light,progress,v,recent_adjustment);
                 visual::glyph(ui,if light{"sun"}else{"volume-2"},Rect::from_center_size(c,Vec2::splat(15.*k)),ink);
             }else{
                 for rad in [4.,7.5,11.]{

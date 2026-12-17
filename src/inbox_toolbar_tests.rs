@@ -35,6 +35,7 @@ fn capsule_desk_bulk_toolbar_in_both_views_and_source_alignment() {
     let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut h = H::new();
     h.preview_textures = Some(Default::default());
+    h.app.settings.dabai.atmosphere.edge_particles = true;
     h.app.settings.notifications = true;
     h.app.settings.read_notifications = true;
     h.app.settings.dabai.agent = true;
@@ -60,16 +61,30 @@ fn capsule_desk_bulk_toolbar_in_both_views_and_source_alignment() {
     let all = h.shapes.iter().find_map(|s| match &s.shape {
         egui::Shape::Text(t) if t.galley.text() == "全部" => Some(t.visual_bounding_rect()), _ => None
     }).unwrap();
-    assert!((all.center().y-read.center().y).abs()<2.5, "source label {all:?}, bulk action {read:?}");
+    assert!((all.center().y-read.center().y).abs()*h.ctx.pixels_per_point()<=1., "source label {all:?}, bulk action {read:?}");
     assert_eq!(read.center().y, clear.center().y);
     assert!(all.right()<read.left() && read.right()<clear.left());
     assert!(!h.shapes.iter().any(|s|matches!(&s.shape, egui::Shape::Text(t) if matches!(t.galley.text(), "全部已读"|"全部清除"|"清空全部提醒"))));
     h.app.desk.source = Some("微信".into());
+    let before=crate::visual::emission::count(&h.ctx);
     h.click(read.center());
     assert!(h.app.desk.inbox.iter().all(|m| !m.unread));
     assert_eq!(h.app.desk.inbox.len(), 2);
+    assert_eq!(crate::visual::emission::count(&h.ctx),before);
+    h.app.desk.source=None;
+    for _ in 0..4 {h.frame(vec![]);}
+    let initial_height=h.app.expanded_height();
     h.click(clear.center());
     assert!(h.app.desk.inbox.is_empty());
+    assert_eq!(h.app.expanded_height(),initial_height);
+    if std::env::var_os("JINO_MOTION_SHOTS").is_some(){
+        for i in 0..38 {capture_frames(&mut h,&mut raster,&format!("dissolve-{i:02}.png"),None,1);}
+    }else{capture_frames(&mut h,&mut raster,"clear-message.png",None,11);}
+    assert!(crate::visual::emission::count(&h.ctx)>before,"message clear");
+    for _ in 0..38 {h.frame(vec![]);}
+    let idle=crate::visual::emission::count(&h.ctx);
+    h.frame(vec![]);
+    assert_eq!(crate::visual::emission::count(&h.ctx),idle);
 
     let mut d = event(Agent::Codex, "00112233-4455-4677-8899-aabbccddeeff", Stage::Complete, "").0;
     d.event.origin.set_title("整理本周日程",2);
@@ -91,8 +106,16 @@ fn capsule_desk_bulk_toolbar_in_both_views_and_source_alignment() {
     assert!(!visible("仅有运行状态") && !visible("170a68") && !visible("正在复制工具结果"));
     let [read, clear] = buttons(&h, "desk-agent", "agent-actions");
     assert_eq!(read.center().y, clear.center().y);
+    let before=crate::visual::emission::count(&h.ctx);
     h.click(read.center());
     assert_eq!(h.app.desk.replies.len(), 1);
+    assert_eq!(crate::visual::emission::count(&h.ctx),before);
     h.click(clear.center());
     assert!(h.app.desk.replies.is_empty() && h.app.desk.sessions.is_empty());
+    capture_frames(&mut h,&mut raster,"clear-agent.png",None,6);
+    assert!(crate::visual::emission::count(&h.ctx)>before,"agent clear");
+    for _ in 0..38 {h.frame(vec![]);}
+    let idle=crate::visual::emission::count(&h.ctx);
+    h.frame(vec![]);
+    assert_eq!(crate::visual::emission::count(&h.ctx),idle);
 }

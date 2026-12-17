@@ -31,7 +31,7 @@ impl WindowsColors {pub fn accent(self,dark:bool)->Color32{if dark{self.dark_acc
 pub(crate) fn windows_colors(ctx:&egui::Context)->WindowsColors {
     let id=egui::Id::new("dabai-personalization");
     if let Some((at,colors))=ctx.data(|d|d.get_temp::<(std::time::Instant,WindowsColors)>(id)) {
-        if at.elapsed()<std::time::Duration::from_secs(1){return colors;}
+        if at.elapsed()<std::time::Duration::from_millis(500){return colors;}
     }
     #[cfg(windows)]
     let dark={
@@ -69,8 +69,29 @@ pub(crate) fn windows_colors(ctx:&egui::Context)->WindowsColors {
                 highlight:system(COLOR_HIGHLIGHT),on_highlight:system(COLOR_HIGHLIGHTTEXT)});
         }
     }
+    ctx.request_repaint_after(std::time::Duration::from_millis(500));
     ctx.data_mut(|d|d.insert_temp(id,(std::time::Instant::now(),colors)));
     colors
+}
+// The island may use a different surface from the settings window.
+// Resolve its semantic colour once per pass, after choosing that surface.
+pub(crate) fn bind_actions(ctx:&egui::Context,system:WindowsColors,dark:bool){
+    let color=system.contrast.map_or_else(||system.accent(dark),|c|c.highlight);
+    let id=egui::Id::new(("island-action",ctx.viewport_id()));
+    ctx.data_mut(|d|d.insert_temp(id,(color,dark)));
+}
+pub(crate) fn action(ctx:&egui::Context)->Color32{
+    let id=egui::Id::new(("island-action",ctx.viewport_id()));
+    ctx.data(|d|d.get_temp::<(Color32,bool)>(id)).map(|pair|pair.0).unwrap_or_else(||accent(ctx))
+}
+pub(crate) fn light_controls(ctx:&egui::Context)->bool{
+    let id=egui::Id::new(("island-action",ctx.viewport_id()));
+    ctx.data(|d|d.get_temp::<(Color32,bool)>(id)).is_some_and(|pair|!pair.1)
+}
+#[cfg(test)]
+pub(crate) fn preview_accent(ctx:&egui::Context,accent:Color32){
+    let colors=WindowsColors{light_accent:accent,dark_accent:accent,..Default::default()};
+    ctx.data_mut(|d|d.insert_temp(egui::Id::new("dabai-personalization"),(std::time::Instant::now(),colors)));
 }
 pub fn system_dark(ctx:&egui::Context)->bool{windows_colors(ctx).dark}
 pub(crate) fn accent(ctx:&egui::Context)->Color32{
@@ -101,7 +122,7 @@ pub(crate) fn on_accent(ctx:&egui::Context)->Color32{
     if let Some(c)=windows_colors(ctx).contrast{return c.on_highlight;}
     // WCAG relative luminance selects readable text for any custom Windows accent.
     let linear=|v:u8|{let v=v as f32/255.0;if v<=0.04045{v/12.92}else{((v+0.055)/1.055).powf(2.4)}};
-    let c=accent(ctx);
+    let c=action(ctx);
     let luminance=0.2126*linear(c.r())+0.7152*linear(c.g())+0.0722*linear(c.b());
     if luminance>0.179 {Color32::BLACK} else {Color32::WHITE}
 }

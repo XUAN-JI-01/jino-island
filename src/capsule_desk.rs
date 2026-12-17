@@ -48,6 +48,7 @@ pub(crate) struct Desk {
     pub replies:VecDeque<AgentReply>,pub reply_queue:VecDeque<u64>,pub reply_selected:Option<u64>,
     pub view:View, pub inbox:VecDeque<Message>, pub sessions:VecDeque<Session>, pub approvals:Vec<Approval>,
     pub view_entered:Option<f64>,
+    pub clearing_surface:Option<(View,f32,f64)>,
     pub selected:Option<u64>, pub source:Option<String>, pub approval:Option<u64>,
     pub composer: Option<crate::island_reply::Composer>,
     pub sending: Option<mpsc::Receiver<crate::island_reply::Receipt>>,
@@ -424,7 +425,7 @@ impl Desk {
                     (119.0 + 59.0 * count as f32 + if self.jump_feedback.is_empty() {0.0} else {30.0}).clamp(180.0,330.0)
                 }
             },
-            View::Messages=>if self.selected.is_some(){155.0}else{(90.0+48.0*self.inbox.len().max(1) as f32).clamp(145.0,322.0)},
+            View::Messages=>if self.selected.is_some(){155.0}else{(110.0+51.0*self.inbox.len().max(1) as f32).clamp(206.0,322.0)},
             View::Home|View::Clipboard=>206.0,View::Controls=>248.0,View::Original=>0.0,
         }
     }

@@ -385,3 +385,34 @@ fn dock_spacing_and_preview_keep_whole_controls(){
         }
     }
 }
+
+#[test]
+fn dock_particles_require_a_live_level_and_never_follow_expansion_or_battery(){
+    use crate::visual::emission;
+    let ctx=egui::Context::default();
+    crate::theme::load_fonts(&ctx);
+    egui_extras::install_image_loaders(&ctx);
+    let mut state=Runtime::default();
+    let layout=Layout::new(&Preferences{system:true,..Default::default()},0,1440.);
+    let b=Rect::from_min_size(pos2(0.,0.),vec2(layout.width,layout.height));
+    let mut sample=|frame:u32,live:bool,level:Option<(bool,u32)>|{
+        state.status.battery=Some((frame%100) as u8);
+        state.status.level=level;
+        state.meter=level.map(|(k,v)|(k,v,Instant::now()));
+        let _=ctx.run(egui::RawInput{screen_rect:Some(b),time:Some(frame as f64/60.),..Default::default()},|ctx|{
+            egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx,|ui|{
+                emission::configure(ctx,live);
+                state.draw(ui,b,layout,(Color32::WHITE,Color32::LIGHT_BLUE),0,"09:41",false,live);
+            });
+        });
+        emission::count(&ctx)
+    };
+    for f in 0..25{assert_eq!(sample(f,f>=12,None),0);}
+    for f in 25..34{sample(f,true,Some((false,54)));}
+    let volume=sample(34,true,Some((false,55)));
+    assert!(volume>0);
+    for f in 35..44{sample(f,true,Some((true,70)));}
+    let light=sample(44,true,Some((true,69)));
+    assert!(light>volume);
+    assert_eq!(sample(45,false,Some((true,71))),light);
+}

@@ -48,7 +48,7 @@ pub(crate) fn icon_button(c:&Card,key:&str,label:&str,id:impl std::hash::Hash,x:
     let highlight=c.ui.ctx().animate_bool_with_time(b.id.with("highlight"),active||b.hovered(),duration);
     let press=c.ui.ctx().animate_bool_with_time(b.id.with("press"),b.is_pointer_button_down_on(),duration*0.5);
     let icon_card=c.scaled(x+11.5,15.5,1.-0.10*press+0.05*highlight);
-    let accent=crate::visual::SIGNAL;
+    let accent=crate::settings_theme::action(c.ui.ctx());
     // Selection follows a single baseline; the glyph does not jump on activation.
     if highlight>0.001 {
         let tint=if active{accent}else{theme::WHITE};
@@ -115,7 +115,7 @@ fn desk_action(ui:&mut egui::Ui,label:&str,ink:Color32,alpha:u8,height:f32)->egu
     let g=ui.painter().layout_no_wrap(label.into(),theme::font(11.,theme::W::Semibold),ink);
     let (rect,r)=ui.allocate_exact_size(egui::vec2(g.size().x+16.,height),egui::Sense::click());
     let intensity=ui.ctx().animate_bool_with_time(r.id.with("action"),r.hovered(),0.11);
-    ui.painter().rect_filled(rect,height*0.5,crate::paint::alpha(if ink==theme::WHITE{ACCENT}else{ink},alpha as f32/200.+0.12*intensity));
+    ui.painter().rect_filled(rect,height*0.5,crate::paint::alpha(if ink==theme::WHITE{crate::settings_theme::action(ui.ctx())}else{ink},alpha as f32/200.+0.12*intensity));
     ui.painter().galley(rect.center()-g.mesh_bounds.center().to_vec2(),g,ink);
     r.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::Button,ui.is_enabled(),label));
     r.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -340,7 +340,7 @@ impl App {
             let active=match tab{Tab::Home=>self.desk.view==View::Home, Tab::Controls=>self.desk.view==View::Controls,Tab::Agent=>self.desk.view==View::Agent,Tab::Messages=>self.desk.view==View::Messages || self.desk.view==View::Original && self.page()==5,
                 Tab::Clipboard=>self.desk.view==View::Clipboard,
                 Tab::Page(p)=>self.desk.view==View::Original&&self.page()==*p};
-            if active{current=Some((x+11.5,self.tab_color(tab)));}
+            if active{current=Some((x+11.5,crate::settings_theme::action(c.ui.ctx())));}
             if matches!(tab,Tab::Home) && active && !self.editing_home() {
                 if icon_button(c,"house",crate::tr!("自定义首页","Customize Home"),"home-layout",x,true){self.start_layout();}
             } else if icon_button(c,self.tab_icon(tab),self.tab_name(tab),("desk-tab",tab),x,active){requested=Some(tab);}
@@ -441,7 +441,7 @@ impl App {
         }
     }
     pub(crate) fn draw_agent(&mut self,c:&Card){
-        let height=self.desk.height();
+        let height=self.expanded_height();
         if self.desk.connections.is_none(){self.desk.detect_connections();}
         let connections=self.desk.connections.clone().unwrap_or_default();
         if self.desk.setup{
@@ -563,9 +563,10 @@ impl App {
         ui.add_space(26.);
         let can_read = self.desk.replies.iter().any(|r| self.desk.dismissed.unread(r.agent, &r.session, r.at));
         let can_clear = !self.desk.replies.is_empty();
-        if let Some(action) = inbox_toolbar(&mut ui, "agent-actions", can_read, can_clear, |left| self.agent_balances(left)) {
-            self.desk.read_all_agents(action == InboxAction::Clear);
-        }
+        let action = inbox_toolbar(&mut ui, "agent-actions", can_read, can_clear, |left| self.agent_balances(left));
+        let clear=action==Some(InboxAction::Clear);
+        if action==Some(InboxAction::Read) || (clear && count==0) {self.desk.read_all_agents(clear);}
+        let dissolving=crate::visual::emission::clearing(&ui,!self.desk.replies.is_empty() || !self.desk.approvals.is_empty());
         ui.add_space(3.0);
         if !self.desk.approvals.is_empty(){
             let mut choice=None;let mut selected=self.desk.approval;
@@ -597,7 +598,7 @@ impl App {
             if let Some(id)=desktop{if chip(&mut ui,"豆包 · 查看桌面通知",false).clicked(){self.desk.select_message(id);self.desk.mark_read(id);}}
         }
         if count==0 {
-            if !self.desk.approvals.is_empty() {return;}
+            if dissolving || !self.desk.approvals.is_empty() {return;}
             let detected:Vec<_>=connections.iter().filter(|(a,s)|s.connectable()&&self.settings.dabai.enabled(*a)).map(|(a,_)|a.name()).collect();
             let configured=connections.iter().any(|(a,s)|*s==Connection::Configured&&self.settings.dabai.enabled(*a));
             ui.add_space((c.pos(0.,102.).y-ui.next_widget_position().y).max(3.));
@@ -626,7 +627,8 @@ impl App {
             let mut jump=None;
             let mut compose=None;
             let mut delete=None;
-            ScrollArea::vertical().id_salt("desk-sessions").show(&mut ui,|ui|{
+            let marker=crate::skin_paint::shape_count(ui.ctx(),ui.layer_id());
+            let list=ScrollArea::vertical().id_salt("desk-sessions").show(&mut ui,|ui|{
                 let mut rows:Vec<_>=self.desk.answered_sessions().filter(|(s,_,_)|self.settings.dabai.enabled(s.event.agent)).collect();
                 if self.settings.dabai.first_seen_sort {
                     rows.sort_by_key(|(s,_,_)|s.first);
@@ -661,6 +663,13 @@ impl App {
                     }
                 }
             });
+            if clear {
+                if self.desk.approvals.is_empty() && crate::visual::emission::start_clear(&ui,marker,list.inner_rect){
+                    self.desk.clearing_surface=Some((View::Agent,height,self.t+crate::visual::emission::CLEAR_TIME));
+                }
+                self.desk.read_all_agents(true);
+                return;
+            }
             if let Some((agent,id))=delete{self.desk.dismiss_thread(agent,&id);}
             if let Some((agent,id))=compose{self.desk.begin_reply(agent,id);}
             if let Some(id)=selected_reply{
@@ -674,8 +683,11 @@ impl App {
         }
     }
     pub(crate) fn draw_messages(&mut self,c:&Card,cmds:&mut Vec<Cmd>){
-        let h=self.desk.height();
-        let mut ui=region(c,"desk-inbox",37.0,h-11.0);
+        let h=self.expanded_height();
+        // Keep filter chips and actions clear of the centred card title, even
+        // when every source is enabled and the strip scrolls horizontally.
+        let top=if self.desk.selected.is_none(){HEADER+37.}else{37.};
+        let mut ui=region(c,"desk-inbox",top,h-11.0);
         if self.desk.selected.is_none(){c.shifted(0.,HEADER).card_heading("消息");}
         if let Some(msg)=self.desk.inbox.iter().find(|m|Some(m.id)==self.desk.selected).cloned(){
             let mut open=false;
@@ -743,21 +755,20 @@ impl App {
                 });
             });
         });
-        if let Some(action) = action {
-            match action {
-                InboxAction::Read => self.desk.read_all_messages(),
-                InboxAction::Clear => self.desk.clear_inbox(),
-            }
-            self.dabai.peek = None;
-        }
+        let clear=action==Some(InboxAction::Clear);
+        if action==Some(InboxAction::Read){self.desk.read_all_messages();}
+        if action.is_some(){self.dabai.peek=None;}
         ui.add_space(4.0);
+        let dissolving=crate::visual::emission::clearing(&ui,!self.desk.inbox.is_empty());
         let filter=self.desk.source.clone();
         let matches=|m:&crate::capsule_desk::Message|message_source(m).is_none_or(|s|enabled.contains(&s))&&filter.as_deref().is_none_or(|name|m.source==name);
         let has_rows=self.desk.inbox.iter().any(matches);
         if filter.as_deref()==Some("邮件") && chip(&mut ui,"打开收件箱",false).clicked(){self.show_page(5);}
         if !has_rows{
+            if clear {self.desk.clear_inbox();}
+            if dissolving{return;}
             let title = if let Some(name)=&filter {format!("{name}暂无新消息")} else {"尚无新消息".into()};
-            let y=(h*0.5+17.).max(115.);
+            let y=(h+HEADER+66.0)*0.5;
             c.empty_state(y,"messages-square",GREEN,&title,"");
             let (action,button)=crate::paint::capsule(c,162.5,y+17.,94.,26.,"message-preferences",theme::BTN,theme::BTN_HOVER);
             button.centered_text(209.5,y+30.,"通知设置",11.5,theme::W::Semibold,GREEN,crate::paint::H::Center);
@@ -766,7 +777,8 @@ impl App {
         }
         let mut clicked=None;
         let mut launch=None;
-        ScrollArea::vertical().id_salt("desk-inbox-list").show(&mut ui,|ui|{
+        let marker=crate::skin_paint::shape_count(ui.ctx(),ui.layer_id());
+        let list=ScrollArea::vertical().id_salt("desk-inbox-list").show(&mut ui,|ui|{
             for m in self.desk.inbox.iter().filter(|m|matches(m)){
                 let card=egui::Frame::new().inner_margin(egui::Margin::symmetric(4,5)).show(ui,|ui|{
                     ui.set_min_width((ui.available_width()-2.0).max(10.0));
@@ -788,6 +800,13 @@ impl App {
                 if ui.interact(body,ui.id().with(("message",m.id)),egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked(){launch=Some(m.clone());}
             }
         });
+        if clear {
+            if crate::visual::emission::start_clear(&ui,marker,list.inner_rect){
+                self.desk.clearing_surface=Some((View::Messages,h,self.t+crate::visual::emission::CLEAR_TIME));
+            }
+            self.desk.clear_inbox();
+            return;
+        }
         if let Some(id)=clicked{self.desk.select_message(id);if let Some(m)=self.desk.inbox.iter_mut().find(|m|m.id==id){m.unread=false;}}
         if let Some(m)=launch{self.desk.select_message(m.id);self.activate_message(m,cmds,c.ui.ctx());}
     }

@@ -109,7 +109,7 @@ impl App {
             let live=self.notice.is_some()&&opacity>=0.85;
             let draw=card.faded(opacity);
             let draw=if live{draw}else{draw.ghost()};
-            if a.source==AlertSource::Internal {crate::extras::notice_badge(&draw,18.,15.,a);}
+            if a.source==AlertSource::Internal {crate::extras::notice_badge(&draw,18.,15.,a,self.t-a.at<0.55);}
             else{
                 paint::bell(&draw.scaled(18.,15.,0.85),18.,15.,theme::WHITE,paint::bell_swing(self.t-a.at));
                 draw.circle(22.,10.5,2.,Color32::from_rgb(255,72,72));

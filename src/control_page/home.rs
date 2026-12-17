@@ -20,12 +20,12 @@ impl State {
             let y = 50. + 23. * i as f32;
             let state = self.radios.value[i];
             let on=state==RadioState::On;
-            let ink=if on{ACCENT}else{crate::paint::alpha(theme::WHITE,0.085)};
+            let ink=if on{crate::settings_theme::action(c.ui.ctx())}else{crate::paint::alpha(theme::WHITE,0.085)};
             let r = c
                 .hit(19., y - 11., 86., 22., ("overview-radio", i))
                 .on_hover_text(format!("{} · {}", title, state.text()));
             c.circle(30.,y,8.,ink);
-            glyph(&c.scaled(30.,y,0.75),i,30.,y,if on{Color32::from_rgb(10,36,55)}else{theme::WHITE});
+            glyph(&c.scaled(30.,y,0.75),i,30.,y,if on{crate::settings_theme::on_accent(c.ui.ctx())}else{theme::WHITE});
             c.centered_text(42.,y,title,10.,W::Semibold,theme::WHITE,H::Left);
             let label = if self.switching_radio == Some(i) || state==RadioState::Pending {
                 "…"
@@ -96,7 +96,7 @@ impl State {
             let (x,w)=(43.,58.);
             let rect=[x,y-7.,w,14.];
             let Some(v) = level else {
-                super::level_surface(c,rect,0.,false,false,|_,_|{});
+                super::level_surface(c,rect,0.,false,false,None,|_,_|{});
                 if c.hit(42., y - 9., 59., 18., ("home-unavailable", i))
                     .on_hover_text(format!("{} · 暂不可用", title))
                     .clicked()
@@ -127,7 +127,7 @@ impl State {
                 (((c.to_local(p).x - x) / w * 100.).round() as u8).clamp(minimum, 100)
             });
             let readout=format!("{shown}%");
-            super::level_surface(c,rect,shown as f32/100.,false,i==0 && muted && point.is_none(),|face,color|{
+            super::level_surface(c,rect,shown as f32/100.,false,i==0 && muted && point.is_none(),Some(r.id),|face,color|{
                 face.centered_text(x+w*0.5,y,&readout,8.6,W::Bold,color,H::Center);
             });
             if c.live && (r.drag_stopped() || r.clicked()) && point.is_some() {

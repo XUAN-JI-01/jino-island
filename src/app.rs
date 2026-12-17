@@ -1505,6 +1505,14 @@ impl App {
 
     pub(crate) fn expanded_height(&self)->f32 {
         if self.desk.overflow{return 206.0;}
+        if let Some((view,height,until))=self.desk.clearing_surface {
+            if view==self.desk.view && self.t<until && self.settings.dabai.atmosphere.edge_particles &&
+                match view {
+                    crate::capsule_desk::View::Messages=>self.desk.inbox.is_empty(),
+                    crate::capsule_desk::View::Agent=>self.desk.replies.is_empty() && self.desk.approvals.is_empty() && !self.desk.setup,
+                    _=>false,
+                } {return height;}
+        }
         if self.desk.view!=crate::capsule_desk::View::Original{return self.desk.height().max(206.);}
         self.page_content_height().max(176.) + crate::desk_ui::HEADER
     }
@@ -1783,6 +1791,7 @@ impl App {
         let native_blur = glass_skin && !native_liquid && self.settings.glass_blur;
         let layer = painter.layer_id();
         let palette = self.island_palette();
+        crate::settings_theme::bind_actions(&ctx,self.dabai.colors,!palette.is_some_and(|colors|crate::skin_paint::light_surface(&colors)));
         // 换色时跳过的图形范围（岛体底色、阴影、吉祥物）。
         let mut keep_colors:Vec<(usize,usize)>=Vec::new();
         // 毛玻璃：真实模糊下保留柔和投影增加层次；无模糊时阴影再减淡一些，保持轻盈。
@@ -1879,11 +1888,10 @@ impl App {
             let cursor=env.cursor.or_else(||ctx.pointer_hover_pos()).filter(|p|body.contains(*p));
             let dark=if self.effective_skin()==model::Skin::Liquid && self.glassy(){!self.liquid_light}
                 else{self.settings.settings_theme.dark(self.dabai.colors.dark)};
-            let accent=if self.new_year(){Color32::from_rgb(255,217,129)}else if dark{crate::visual::SIGNAL}else{Color32::from_rgb(0,92,170)};
+            let accent=if self.new_year(){Color32::from_rgb(255,217,129)}else{self.dabai.colors.accent(dark)};
             crate::visual::bar_light(ui,&painter,body,cursor,accent,motion);
         }
-        crate::visual::transition_particles(&painter,body,radius,self.open,
-            optical && motion && self.settings.dabai.atmosphere.edge_particles && !strip_settled);
+        crate::visual::emission::configure(&ctx, optical && motion && self.settings.dabai.atmosphere.edge_particles);
         let content_from=crate::skin_paint::shape_count(&ctx,layer);
 
         // 内容只随形体「揭开」：不缩放，按面板裁剪，到 55% 才开始淡入
@@ -1999,6 +2007,10 @@ impl App {
             let gaps=Self::theme_ranges(keep_colors,content_from,end);
             crate::skin_paint::recolor_layer(&ctx,layer,&gaps,&colors);
         }
+        crate::visual::press_light::paint(&ctx,layer,content_from,panel,
+            egui::Id::new((self.desk.view as u8,self.page())),
+            optical && motion && self.open && reveal>0.99 && !sorting,
+            palette.is_some_and(|colors|crate::skin_paint::light_surface(&colors)));
         // 原生裁剪还需包含悬停提示；只扩大绘制区域，保持桌面点击穿透。
         let mut tooltips=Vec::new();
         ctx.memory(|memory|{
