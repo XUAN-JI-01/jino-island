@@ -42,9 +42,8 @@ fn read_time(
     let Ok(fields) = session.GetTimelineProperties() else {
         return Default::default();
     };
-    let (Ok(start), Ok(end)) = (fields.StartTime(), fields.EndTime()) else {
-        return Default::default();
-    };
+    let start=fields.StartTime().ok().map(|t|t.Duration);
+    let end=fields.EndTime().ok().map(|t|t.Duration);
     let position = fields.Position().ok().map(|t| t.Duration);
     let updated = fields
         .LastUpdatedTime()
@@ -52,8 +51,15 @@ fn read_time(
         .map(|t| t.UniversalTime)
         .unwrap_or_default();
     let now = filetime();
-    let start = start.Duration;
-    let end = end.Duration;
+    let (Some(start),Some(end))=(start,end) else{
+        // Missing EndTime is common on partial sessions. Keep a moving
+        // position for the read-only clock, never promote it to Timeline.
+        if cloud && start==Some(0) && end.is_none(){
+            let (raw,span)=cloud_parts(0,0,position,updated);
+            return (None,raw,span);
+        }
+        return Default::default();
+    };
     let time = position
         .and_then(|pos| public_players::clock(pos, start, end, updated, now, playing, rate))
         .map(|(position, duration)| Timeline {

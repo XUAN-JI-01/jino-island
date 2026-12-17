@@ -134,9 +134,6 @@ pub fn skip(c: &Card, x: f32, y: f32, dir: f32, ink: Color32) {
         s.fill([(-4.6 * dir, -6.), (4.6 * dir, 0.), (-4.6 * dir, 6.)], ink);
     }
 }
-pub fn playback_bars(c: &Card, x: f32, y: f32, time: f64, playing: bool, ink: Color32) {
-    wave(c,x,y,time,playing,ink,false)
-}
 pub fn wave_ink(n:f32,time:f64,moving:bool)->Color32{
     let phase=n*0.69-if moving{(time%30.) as f32*std::f32::consts::TAU/3.}else{0.};
     let component=|a:f32|(174.+81.*(phase+a).cos()) as u8;

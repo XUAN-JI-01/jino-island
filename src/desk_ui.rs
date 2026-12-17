@@ -81,6 +81,7 @@ fn inbox_toolbar(ui: &mut egui::Ui, id: &str, can_read: bool, can_clear: bool, l
         let enabled = enabled && ui.is_enabled();
         let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
         let mut button = ui.interact(rect, ui.id().with((id, key)), sense);
+        if !enabled && ui.is_enabled(){crate::visual::press_light::action(&button);}
         button.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, name));
         if enabled {
             button = button.on_hover_cursor(egui::CursorIcon::PointingHand);

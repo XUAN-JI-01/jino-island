@@ -268,7 +268,7 @@ pub(super) fn fetch_netease(base: &str, title: &str, artist: &str, duration: f64
         if !ids.is_empty() {
             return load_recordings(ids, |id| {
                 let mut lyrics = fetch_netease_song(base, id)?;
-                if duration <= 0. {
+                if duration <= 0. && lyrics.recording_seconds.is_none() {
                     let last = lyrics.lines.last().map_or(0., |l| f64::from(l.t));
                     // A search suggestion is not a player-supplied song ID.
                     lyrics.recording_seconds = recording_seconds(rows, title, artist, None, last)

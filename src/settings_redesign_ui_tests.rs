@@ -307,8 +307,18 @@ fn home_shortcut_settings_gear_edit_order_remove_and_reopen() {
     for arrow in ["\u{e74a}", "\u{e74b}", "↑", "↓"] {
         assert!(page_management_text_rects(&h, arrow).next().is_none());
     }
-    for path in [&target, &other] {
-        assert!(page_management_text_rects(&h, &path.to_string_lossy()).next().is_some());
+    for (row, (name, path)) in [("Sketch", &target), ("便笺", &other)].into_iter().enumerate() {
+        let filename=path.to_string_lossy();
+        assert!(!h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)
+            if t.galley.text().contains(filename.as_ref()))), "Paths should stay out of the resting row");
+        let text=page_management_text_rects(&h,name).next().unwrap();
+        assert!(text.right()<controls[row].left());
+        for _ in 0..45 {
+            draw_page_management(&mut h,vec![egui::Event::PointerMoved(text.center())]);
+        }
+        assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)
+            if t.galley.text().contains(filename.as_ref()))), "The hovered shortcut must expose its full path");
+        for _ in 0..12 { draw_page_management(&mut h,vec![egui::Event::PointerGone]); }
     }
     let click_action = |h: &mut H, glyph: &str, fallback: &str, row: usize| {
         let pos = page_management_text_rects(h, glyph).nth(row)

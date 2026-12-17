@@ -258,27 +258,6 @@ impl<'a> Card<'a> {
     ) {
         self.tabular_text_in(x, cy, text, size, weight, color, align, f32::INFINITY);
     }
-    /// A fixed points slot keeps neighbouring controls still through 999 → 1k.
-    /// Only a long compact balance needs tighter spacing between glyphs.
-    pub(crate) fn resident_points_value(
-        &self,
-        x: f32,
-        cy: f32,
-        text: &str,
-        color: Color32,
-        width: f32,
-    ) {
-        self.tabular_text_in(
-            x,
-            cy,
-            text,
-            theme::size::RESIDENT_VALUE,
-            W::Semibold,
-            color,
-            H::Right,
-            width,
-        );
-    }
     fn tabular_text_in(
         &self,
         x: f32,
@@ -492,6 +471,10 @@ impl<'a> Card<'a> {
             Sense::click(),
         )
     }
+    pub(crate) fn content_hit(&self,x:f32,y:f32,w:f32,h:f32,key:impl std::hash::Hash)->Response{
+        crate::visual::press_light::content(self.hit(x,y,w,h,key))
+    }
+
     /// A capsule can move or rebuild its widgets between press and release.
     pub(crate) fn capsule_activated(&self, response: &Response) -> bool {
         if !self.live { return false; }
@@ -850,20 +833,6 @@ pub fn clipboard_glyph(c: &Card, x: f32, y: f32, size: f32, ink: Color32, shade:
 mod trail;
 pub use trail::chase;
 
-/// Separate ticks keep a progress gauge legible at the resident card's scale.
-pub(crate) fn instrument_arc(c:&Card,center:(f32,f32),radius:f32,width:f32,
-    start:f32,sweep:f32,progress:f32,steps:u32,track:Color32,ink:Color32) {
-    let (x,y)=center;
-    let pitch=sweep/(steps as f32);
-    for i in 0..steps {
-        let angle=start+i as f32*pitch;
-        let span=pitch*0.76;
-        c.arc(x,y,radius,angle,angle+span,width,track);
-        let filled=(progress.clamp(0.,1.)*steps as f32-i as f32).clamp(0.,1.);
-        if filled>0. { c.arc(x,y,radius,angle,angle+filled*span,width,ink); }
-    }
-}
-
 #[test]
 fn island_122_body_and_numeric_punctuation(){
     for (text,pieces) in [
@@ -884,7 +853,7 @@ impl Card<'_> {
     /// Common low-contrast panel for interactive data and control groups.
     pub(crate) fn instrument(&self,x:f32,y:f32,w:f32,h:f32,accent:Color32,selected:bool,hover:bool){
         let r=12_f32.min(h/2.);
-        let ink=if selected||hover{accent}else{theme::WHITE};
+        let ink=if selected{accent}else{theme::WHITE};
         self.fill(x,y,w,h,r,alpha(ink,if selected {0.17}else if hover{0.11}else{0.055}));
         self.stroke(x,y,w,h,r,0.8,alpha(ink,if hover{0.28}else if selected{0.33}else{0.105}));
     }

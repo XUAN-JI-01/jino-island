@@ -103,6 +103,21 @@ impl App {
                 &mut s.bluetooth_notifications,
             );
         });
+        settings_label(ui,crate::tr!("提醒行为","Alert behavior"));
+        settings_card(ui,|ui|{
+            let v=&mut self.settings.dabai.atmosphere;
+            setting_row(
+                ui,
+                crate::tr!("专注免打扰", "Quiet focus"),
+                crate::tr!(
+                    "专注期间收起普通消息，保留计时、日程、健康和低电量等重要提醒。",
+                    "Keep time-sensitive alerts while focusing."
+                ),
+                &mut v.quiet,
+            );
+            ui.separator();
+            setting_row(ui,crate::tr!("下载进度","Downloads"),crate::tr!("在本机检测系统和浏览器下载目录，读取 Edge、Chrome 等的下载进度。","Watch temporary files in Downloads and read supported browser progress locally."),&mut v.downloads);
+        });
         settings_label(ui, crate::tr!("通知来源", "Notification Sources"));
         let enabled = self.settings.notifications;
         if !enabled {

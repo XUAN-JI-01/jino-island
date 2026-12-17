@@ -247,10 +247,6 @@ impl App {
                 self.set_minimal(strip);
             }
             ui.separator();
-            setting_row(ui,crate::tr!("灵动条流光","Strip glow"),crate::tr!("默认沿用小岛材质。开启后，收起时显示彩色流光。","Use a colourful glow instead of the island finish when collapsed."),&mut self.settings.dabai.atmosphere.strip_light);
-            ui.separator();
-            setting_row(ui,crate::tr!("交互粒子","Interaction particles"),crate::tr!("调节音量、亮度或清空消息提醒时显示粒子。","Show particles when adjusting volume or brightness or clearing notifications."),&mut self.settings.dabai.atmosphere.edge_particles);
-            ui.separator();
             let mut pet = self.settings.pet;
             if setting_row(
                 ui,

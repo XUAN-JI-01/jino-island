@@ -129,7 +129,7 @@ impl App {
         let seek = has && estimate.is_none() && self.media.can_seek();
         let length = estimate.map_or(self.media.duration, |(_, duration)| duration);
         let hit = if seek {
-            c.hit_drag(start - 4., y - 7., width + 8., 14., "m-seek")
+            crate::visual::press_light::content(c.hit_drag(start - 4., y - 7., width + 8., 14., "m-seek"))
         } else {
             c.ui.interact(
                 c.rect(start - 4., y - 7., width + 8., 14.)
@@ -310,7 +310,7 @@ impl App {
             c.centered_text(start, base, &position, 11., W::Regular, theme::GRAY, H::Left);
             c.centered_text(start + width * 0.5, base, &middle, 10., W::Regular, theme::GRAY, H::Center);
             c.centered_text(start + width, base, &length, 11., W::Regular, theme::WHITE, H::Right);
-            if c.hit(start, 78., width, 33., "current-music-player")
+            if c.content_hit(start, 78., width, 33., "current-music-player")
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(crate::tr!("打开网易云音乐，查看播放器进度", "Open CloudMusic to check playback"))
                 .clicked()
@@ -349,7 +349,7 @@ impl App {
                 theme::WHITE,
                 H::Center,
             );
-            if c.hit(162., 78., 96., 26., "current-music-player")
+            if c.content_hit(162., 78., 96., 26., "current-music-player")
                 .on_hover_text(crate::tr!("打开播放器", "Open player"))
                 .clicked()
             {
@@ -583,7 +583,7 @@ impl App {
             face.centered_text(x,if failed {51.} else {61.},&face.fit(status,10.5,W::Regular,width-8.),10.5,W::Regular,theme::GRAY,H::Center);
             if failed {
                 face.centered_text(x,72.,crate::tr!("点击重试","Click to retry"),10.,W::Semibold,theme::CYAN,H::Center);
-                if c.hit(left, 30., width, 62., "lyrics-retry")
+                if c.content_hit(left, 30., width, 62., "lyrics-retry")
                     .on_hover_text(crate::tr!("重新查询当前歌曲的歌词", "Look up lyrics again"))
                     .clicked()
                 {
@@ -634,7 +634,7 @@ impl App {
             if align && !line.text.trim().is_empty() {
                 let top = (y-10.).max(30.);
                 let bottom = (y+10.).min(92.);
-                if bottom > top && c.hit(left, top, width, bottom-top, ("lyrics-align", i))
+                if bottom > top && c.content_hit(left, top, width, bottom-top, ("lyrics-align", i))
                     .on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
                 {
                     self.ly.line_anchor = Some((line.t as f64 + self.settings.lyric_delay_ms as f64 / 1000., self.t));

@@ -36,6 +36,7 @@ pub(crate) struct Preferences {
     pub active: bool,
     pub ambient: bool,
     pub strip_light:bool,
+    pub immersive_light:bool,
     pub edge_particles:bool,
     pub screen_time:bool,
     pub search_key:bool,
@@ -59,6 +60,7 @@ impl Default for Preferences {
             active: false,
             ambient: false,
             strip_light:false,
+            immersive_light:true,
             edge_particles:true,
             screen_time:false,
             search_key:false,
@@ -531,4 +533,14 @@ fn wash(
         }
     }
     p.add(mesh);
+}
+
+#[test]
+fn hover_zones_old_settings_keep_light_and_particles_independent(){
+    let mut v:Preferences=serde_json::from_str(r#"{"edge_particles":false}"#).unwrap();
+    assert!(v.immersive_light && !v.edge_particles);
+    v.immersive_light=false;
+    v.edge_particles=true;
+    let saved:Preferences=serde_json::from_str(&serde_json::to_string(&v).unwrap()).unwrap();
+    assert!(!saved.immersive_light && saved.edge_particles);
 }

@@ -9622,7 +9622,8 @@ fn shoot_feature(h:&mut H,raster:&mut crate::preview_raster::Raster,dest:&std::p
     let ppp=2.0;let (w,hgt)=(crate::app::CANVAS_W,WIN_H);
     for f in 0..frames {
         h.t+=1.0/60.0;
-        let env=Env{t:h.t,recording:name.starts_with("material-"),clock:"09:41:00".into(),today:today.into(),date:"12月14日 周一".into(),battery:h.power.0,charging:h.power.1,volume:h.system_volume.or(h.media.volume),cursor,bt:h.bt.clone(),receivers:h.receivers.clone(),bt_ready:true,receivers_ready:true,media:h.media.clone(),..Default::default()};
+        let env=Env{t:h.t,screen:name.starts_with("zones-").then(||Rect::from_min_size(Pos2::ZERO,egui::vec2(1920.,1080.))),
+            recording:name.starts_with("material-"),clock:"09:41:00".into(),today:today.into(),date:"12月14日 周一".into(),battery:h.power.0,charging:h.power.1,volume:h.system_volume.or(h.media.volume),cursor,bt:h.bt.clone(),receivers:h.receivers.clone(),bt_ready:true,receivers_ready:true,media:h.media.clone(),..Default::default()};
         let raw=egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(w,hgt))),time:Some(h.t),focused:true,
             events:cursor.map(|pos|{
                 let mut events=vec![egui::Event::PointerMoved(pos)];
@@ -9636,6 +9637,7 @@ fn shoot_feature(h:&mut H,raster:&mut crate::preview_raster::Raster,dest:&std::p
         let app=&mut h.app;
         let output=h.ctx.run(raw,|ctx|{egui::CentralPanel::default().frame(egui::Frame::new()).show(ctx,|ui|{let win=Rect::from_min_size(ui.max_rect().min,Vec2::new(WIN_W,WIN_H));app.frame(ui,win,&env);});});
         raster.update_textures(&output.textures_delta);
+        if f+1==frames && name.starts_with("zones-"){h.shapes=output.shapes.clone();}
         let primitives=h.ctx.tessellate(output.shapes,output.pixels_per_point);
         if f+1==frames {
             raster.buf.fill([0.20,0.24,0.32,1.0]);
@@ -10448,7 +10450,9 @@ fn settings_gallery(){
     let w = width;
     let scale=std::env::var("DAOZAI_SETTINGS_DPI").ok().and_then(|v|v.parse::<f32>().ok()).unwrap_or(1.5).clamp(1.,2.);
     for (mode,dark) in [(SettingsTheme::Dark,true),(SettingsTheme::Light,false)] {
-        let tabs=if std::env::var_os("DAOZAI_LAYOUT_REVIEW").is_some(){vec![10,21,25]}else{vec![0usize,13,14,10,21,25,1,2,3,4,6,7,8,11,12,9]};
+        let tabs=if std::env::var_os("DAOZAI_LAYOUT_REVIEW").is_some(){vec![13,25,6]}else{
+            vec![0usize,13,14,10,21,25,1,2,3,4,5,6,7,8,11,12,15,16,19,20,22,23,24,9]
+        };
         for tab in tabs {
             let mut h=H::new();h.app.open_settings();h.ctx.set_embed_viewports(false);
             h.quota_accounts(2);
@@ -12903,6 +12907,15 @@ fn press_reflection_gallery(){
         }
     }
     shot(&mut h,"meter-exit",15,None);
+    h.app.settings.dabai.atmosphere.immersive_light=false;
+    let off=last(&h);
+    shot(&mut h,"lights-off",4,Some(loc));
+    assert_eq!(last(&h),off);
+    assert!(h.app.settings.dabai.atmosphere.edge_particles);
+    h.app.settings.dabai.atmosphere.immersive_light=true;
+    shot(&mut h,"lights-on",4,Some(loc));
+    assert!(last(&h).unwrap().0>off.unwrap().0);
+    shot(&mut h,"lights-rest",15,None);
     if std::env::var_os("JINO_MOTION_SHOTS").is_some(){
         for i in 0..41{
             shot(&mut h,&format!("lightstep-{i:02}"),1,Some(loc));
@@ -12982,6 +12995,75 @@ fn material_cards_gallery(){
         shot(&mut h,"finger",7,Some(at));
         let sample=read(&h);
         assert!(sample.is_some_and(|(frame,n)|frame>hover.unwrap().0 && n>=2),"{name}: {sample:?} at {at:?} in {r:?}");
+        assert_eq!(crate::visual::emission::count(&h.ctx),0);
+    }
+}
+
+#[test]
+#[ignore="Inspect passive content and active message actions with sample data"]
+fn hover_zones_gallery(){
+    use crate::dabai::Tab;
+    let _guard=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let dest=std::path::PathBuf::from(std::env::var_os("CAPSULE_DESK_SHOTS").unwrap());
+    let mut raster=feature_raster();
+    let mut shot=|h:&mut H,name:&str,n,at|shoot_feature(h,&mut raster,&dest,&format!("zones-{name}"),n,at,"2026-12-08");
+    let light=|h:&H|h.ctx.data(|d|d.get_temp::<(u64,Rect)>(egui::Id::new("lit-face-qa")));
+    let control=|h:&H,id|h.ctx.read_response(id).expect("visible control").rect.center();
+    for (name,tab,key) in [
+        ("messages",Tab::Messages,""),
+        ("weather",Tab::Page(crate::app::WEATHER_PAGE),"weather-details"),
+        ("detail",Tab::Page(crate::app::WEATHER_PAGE),"weather-forecast-period"),
+        ("focus",Tab::Page(crate::app::FOCUS_PAGE),"focus-progress"),
+        ("water",Tab::Page(crate::app::WATER_PAGE),"w-view"),
+        ("shelf",Tab::Page(crate::app::SHELF_PAGE),"shelf-drop"),
+        ("music",Tab::Page(crate::app::MUSIC_PAGE),"m-seek"),
+    ]{
+        let mut h=H::new();
+        h.app.settings.visible_pages.fill(true);
+        h.app.settings.notifications=true;
+        h.app.settings.read_notifications=true;
+        h.app.settings.skin=crate::model::Skin::Classic;
+        h.app.settings.dabai.atmosphere.immersive_light=true;
+        h.app.settings.dabai.atmosphere.forecast=false;
+        h.app.weather.snapshot=Some(crate::weather::Snapshot{
+            place:"杭州".into(),temp:19.,day:true,
+            days:["今天","明天","周五","周六","周日","周一","周二"].into_iter().map(|label|crate::weather::Day{
+                label:label.into(),high:23.,low:15.,..Default::default()}).collect(),
+            hours:(1..=8).map(|hour|crate::weather::Hour{at:chrono::Utc::now().timestamp()+hour*3600,..Default::default()}).collect(),
+            at:chrono::Utc::now().timestamp(),..Default::default()});
+        h.media=crate::smtc::NowPlaying{title:"沿途的风".into(),artist:"演示音乐".into(),duration:213.,position:66.,playing:true,..Default::default()};
+        h.app.show_page(3);h.app.choose_tab(&tab);h.app.forced_open_until=30.;
+        if name=="detail"{h.app.weather_source.forecast_detail=true;}
+        shot(&mut h,&format!("{name}-rest"),75,None);
+        let title=if name=="messages"{
+            h.shapes.iter().find_map(|s|match &s.shape{
+                egui::Shape::Text(t) if t.galley.text()=="消息"=>Some(t.visual_bounding_rect().center()),
+                _=>None,
+            }).expect("messages heading")
+        }else{
+            control(&h,egui::Id::new(("card-drag",true,"island-position")))
+        };
+        shot(&mut h,&format!("{name}-title"),3,Some(title));
+        assert!(light(&h).is_none(),"title on {name}");
+        if name=="messages"{
+            let empty=h.shapes.iter().find_map(|s|match &s.shape{
+                egui::Shape::Text(t) if t.galley.text()=="尚无新消息"=>Some(t.visual_bounding_rect().center()),
+                _=>None,
+            }).expect("empty inbox");
+            shot(&mut h,"empty",5,Some(empty));
+            assert!(light(&h).is_none());
+            for k in ["check-check","trash-2"]{
+                let at=control(&h,egui::Id::new("desk-inbox").with(("message-actions",k)));
+                shot(&mut h,k,4,Some(at));
+                assert!(light(&h).is_some_and(|(_,r)|r.contains(at)),"{k} should reflect");
+            }
+            assert!(h.app.desk.inbox.is_empty());
+        }else{
+            let kind=if key=="m-seek"{"card-drag"}else{"card"};
+            let at=h.ctx.read_response(egui::Id::new((kind,true,key))).expect(key).rect.center();
+            shot(&mut h,name,6,Some(at));
+            assert!(light(&h).is_none(),"{key} must not light");
+        }
         assert_eq!(crate::visual::emission::count(&h.ctx),0);
     }
 }

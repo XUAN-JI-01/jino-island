@@ -115,37 +115,6 @@ fn surface(
     edge(&mask, shape, radius, alpha(hue, dim), true);
 }
 
-pub(super) fn tank(
-    c: &Card,
-    shape: [f32; 4],
-    value: Option<f32>,
-    hue: Color32,
-    time: f64,
-    seed: u32,
-) {
-    let [x, y, w, h] = shape;
-    let radius = 3_f32.min(w * 0.22);
-    c.fill(x, y, w, h, radius, alpha(hue, 0.045));
-    edge(c, shape, radius, hue, false);
-    grain(c, shape, shape, hue, time, -1., seed, 1.);
-    if let Some(level) = value
-        .filter(|v| v.is_finite() && *v > 0.4)
-        .map(|v| (v * 0.01).min(1.))
-    {
-        let rise = (h * level).max(1.5).min(h);
-        let top = y + h - rise;
-        surface(c, shape, [x, top, w, rise], hue, level, time, seed, 1.);
-        if level < 0.995 && w > 2. {
-            c.seg(
-                (x + 1., top + 0.7),
-                (x + w - 1., top + 0.7),
-                1.2,
-                mix(hue, INK, 0.4),
-            );
-        }
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn glass_bar(
     c: &Card,

@@ -463,7 +463,7 @@ impl App {
         });
         settings_label(ui, crate::tr!("常驻显示", "Persistent display"));
         settings_card(ui, |ui| {
-            setting_row(ui, crate::tr!("显示在岛上", "Show on the island"), crate::tr!("点击指标可展开系统性能", "Click a metric to open Performance"), &mut self.settings.show_performance);
+            self.resident_link(ui,self.settings.show_performance);
             ui.separator();
             ui.add_enabled_ui(self.settings.show_performance, |ui| {
                 ui.spacing_mut().item_spacing.y = 6.;

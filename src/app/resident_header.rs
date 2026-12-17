@@ -100,17 +100,13 @@ impl App {
         let a=center-50.;
         let b=center+50.;
         if b<=a{return;}
-        let response=c.hit_drag(a,4.,b-a,26.,"island-position").on_hover_text(crate::tr!("按住拖动位置","Drag to move"));
-        let (_,press)=c.hover_t(&response);
-        let now=self.t;
-        let age=if response.hovered(){(now-*self.grip_hover_since.get_or_insert(now)) as f32}else{self.grip_hover_since.take();0.};
-        if response.hovered()&&age<1.2 || response.is_pointer_button_down_on(){c.ui.ctx().request_repaint();}
-        let ease=|key:&str,start:f32,end:f32|c.ui.ctx().animate_value_with_time(response.id.with(key),smoothstep(start,end,age),0.12).max(press);
-        let mark=ease("grip",0.30,0.65);
-        let fill=ease("grip-fill",0.50,1.);
-        if fill>0.003 {c.fill(a-6.,5.,b-a+12.,26.,13.,Color32::from_white_alpha((fill*7.+press*12.) as u8));}
-        let width=lerp(14.,22.,press)*lerp(0.5,1.,mark);
-        if mark+press>0.01{c.fill(center-width/2.,2.,width,2.,1.,Color32::from_white_alpha(((mark+press)*60.) as u8));}
+        let response=crate::visual::press_light::content(c.hit_drag(a,4.,b-a,26.,"island-position"))
+            .on_hover_text(crate::tr!("按住拖动位置","Drag to move"));
+        // Keep the drag affordance independent of surface lighting.
+        if response.hovered() || response.is_pointer_button_down_on(){
+            c.fill(center-7.,2.,14.,2.,1.,Color32::from_white_alpha(60));
+        }
+        if response.is_pointer_button_down_on(){c.ui.ctx().request_repaint();}
         let held=response.is_pointer_button_down_on()&&c.ui.input(|i|i.pointer.primary_down()&&i.pointer.press_start_time().is_some_and(|t|i.time-t>=LIFT_HOLD));
         if held||response.drag_started_by(egui::PointerButton::Primary) {
             if let Some(first)=c.ui.input(|i|i.pointer.press_origin()){self.start_position_drag(first,screen);}

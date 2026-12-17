@@ -3,19 +3,18 @@ use crate::extras::{setting_row, settings_card, settings_hint, settings_label};
 
 impl App {
     pub fn atmosphere_settings(&mut self, ui: &mut egui::Ui) {
-        let v = &mut self.settings.dabai.atmosphere;
-        let before = v.clone();
-        settings_label(ui, crate::tr!("显示与提醒", "Display and alerts"));
-        settings_card(ui, |ui| {
-            setting_row(
-                ui,
-                crate::tr!("专注免打扰", "Quiet focus"),
-                crate::tr!(
-                    "专注期间收起普通消息，保留计时、日程、健康和低电量等重要提醒。",
-                    "Keep time-sensitive alerts while focusing."
-                ),
-                &mut v.quiet,
-            );
+        let strip=self.settings.minimal;
+        let v=&mut self.settings.dabai.atmosphere;
+        settings_label(ui,crate::tr!("光感与动效","Light and motion"));
+        settings_card(ui,|ui|{
+            setting_row(ui,crate::tr!("沉浸光感","Immersive light"),crate::tr!("移入卡片和按钮时点亮相邻边缘。关闭可减少绘制开销。","Light nearby edges on hover. Turn off to reduce rendering work."),&mut v.immersive_light);
+            ui.separator();
+            setting_row(ui,crate::tr!("交互粒子","Interaction particles"),crate::tr!("调节音量、亮度或清空提醒时显示粒子。","Show particles on level changes and when clearing alerts."),&mut v.edge_particles);
+            ui.separator();
+            if strip{
+                setting_row(ui,crate::tr!("灵动条流光","Strip glow"),crate::tr!("收至灵动条时显示彩色流光。","Show a colour flow on the collapsed strip."),&mut v.strip_light);
+                ui.separator();
+            }
             setting_row(
                 ui,
                 crate::tr!("环境流光", "Ambient light"),
@@ -25,6 +24,7 @@ impl App {
                 ),
                 &mut v.ambient,
             );
+            ui.separator();
             setting_row(
                 ui,
                 crate::tr!("提醒光影", "Notification flow"),
@@ -34,7 +34,7 @@ impl App {
                 ),
                 &mut v.message_light,
             );
-            setting_row(ui,crate::tr!("下载进度","Downloads"),crate::tr!("在本机检测系统和浏览器下载目录，读取 Edge、Chrome 等的下载进度。","Watch temporary files in Downloads and read supported browser progress locally."),&mut v.downloads);
+            ui.separator();
             setting_row(
                 ui,
                 crate::tr!("天气动效", "Weather motion"),
@@ -46,10 +46,6 @@ impl App {
             );
         });
 
-        if before != *v {
-            self.settings.save();
-            ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
-        }
     }
     pub fn market_settings(&mut self, ui: &mut egui::Ui) {
         let s = &mut self.atmosphere;

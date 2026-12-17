@@ -278,7 +278,7 @@ impl App {
                 self.say(crate::tr!("已撤销这次记录", "Entry undone"));
             }
         }
-        if c.hit(214., 30., 166., 96., "w-view").clicked() {
+        if c.content_hit(214., 30., 166., 96., "w-view").clicked() {
             self.water_view = usize::from(self.water_view == 0);
         }
         let t = 1. - self.water_view_t.pos.clamp(0.,1.);

@@ -6,7 +6,7 @@ use egui::ColorImage;
 #[derive(Default)]
 pub(crate) struct Icons {
     // Settings preview and the live dock can have different monitor scales.
-    levels: Vec<(usize, crate::icons::Cache)>,
+    levels: Vec<((usize,bool), crate::icons::Cache)>,
 }
 impl Icons {
     pub(crate) fn retain(&mut self, paths: &[PathBuf]) {
@@ -28,23 +28,25 @@ impl Icons {
         self.draw(ui,path,rect,base,rest,true)
     }
     fn draw(&mut self,ui:&Ui,path:&Path,rect:Rect,base:f32,rest:bool,shadow:bool)->bool{
+        // Scrolled-off rows should not queue shell I/O or churn the LRU.
+        if !ui.is_rect_visible(rect){return true;}
         let scale = ui.painter().pixels_per_point();
         let px = (base * scale).round().clamp(8., 192.) as usize;
-        if let Some(index) = self.levels.iter().position(|(s, _)| *s == px) {
+        if let Some(index) = self.levels.iter().position(|(s, _)| *s == (px,shadow)) {
             self.levels.swap(0, index);
         } else {
             self.levels.truncate(1);
-            self.levels.insert(0, (px, Default::default()));
+            self.levels.insert(0, ((px,shadow), Default::default()));
         }
         let Some(tex) = self.levels[0]
             .1
-            .prepared(ui.ctx(), path, move |src| atlas(src, px))
+            .prepared(ui.ctx(), path, move |src| atlas(src, px, shadow))
         else {
             return false;
         };
         let [w, height] = tex.size();
-        let h=(height-2)/3;
-        let side = w - h - 2;
+        let side=px.min((w-2)/2);
+        let h=w-side-2;
         let (x, d) = if rect.width() * scale > px as f32 * 1.13 {
             (side + 2, h)
         } else {
@@ -78,7 +80,7 @@ fn snap(rect: Rect, scale: f32) -> Rect {
     )
 }
 
-fn atlas(src: ColorImage, px: usize) -> ColorImage {
+fn atlas(src: ColorImage, px: usize, shadow:bool) -> ColorImage {
     use image::{
         imageops::{resize, FilterType},
         RgbaImage,
@@ -87,7 +89,12 @@ fn atlas(src: ColorImage, px: usize) -> ColorImage {
     let max = w.max(h);
     let small = px.min(max).max(2);
     let large = (px * 3).div_ceil(2).min(max).max(2);
-    let mut out = ColorImage::new([small + 2 + large, 3*large+2], Color32::TRANSPARENT);
+    let pad=large.div_ceil(8);
+    let span=large+2*pad;
+    // Only live dock icons need the mask. Do not allocate a blank third
+    // row, or blur a shadow for settings, the tray or the file stack.
+    let height=if shadow{large+2+span}else{large};
+    let mut out=ColorImage::new([small+2+large,height],Color32::TRANSPARENT);
     let source = RgbaImage::from_fn(w as u32, h as u32, |x, y| {
         image::Rgba(src.pixels[y as usize * w + x as usize].to_array())
     });
@@ -103,8 +110,7 @@ fn atlas(src: ColorImage, px: usize) -> ColorImage {
     }
     // Bake one padded, soft alpha mask on the icon worker. A single
     // image quad can then follow outline, holes and scale without CPU blur.
-    let pad=large.div_ceil(8);
-    let span=large+2*pad;
+    if !shadow{return out;}
     let mask=image::GrayImage::from_fn(span as u32,span as u32,|x,y|{
         let (x,y)=(x as usize,y as usize);
         let inside=(pad..pad+large).contains(&x) && (pad..pad+large).contains(&y);
@@ -132,7 +138,12 @@ fn alpha_edges_are_filtered_and_origins_follow_monitor_pixels() {
         assert_eq!(rect.min * k, (rect.min * k).round());
         assert_eq!(rect.max * k, (rect.max * k).round());
         let side = (k * 32.) as usize;
-        let pair = atlas(src.clone(), side);
+        let pair = atlas(src.clone(), side,true);
+        let plain=atlas(src.clone(),side,false);
+        let large=(side*3).div_ceil(2).min(96);
+        assert_eq!(plain.size,[pair.size[0],large]);
+        assert_eq!(&pair.pixels[..plain.pixels.len()],plain.pixels.as_slice());
+        assert!(pair.size[1]<3*large+2);
         assert!((1..side - 1).all(|i| (50..=225).contains(&pair[(i, i)].a())));
         assert!(pair
             .pixels
@@ -149,8 +160,8 @@ fn dock_shadow_respects_transparent_corners_and_cutouts(){
             let r=(vec2(x as f32+0.5,y as f32+0.5)-Vec2::splat(size as f32*0.5)).length()/size as f32;
             if (0.22..0.46).contains(&r){icon[(x,y)]=Color32::WHITE;}
         }}
-        let img=atlas(icon,60);
-        let h=(img.size[1]-2)/3;
+        let img=atlas(icon,60,true);
+        let h=img.size[0]-2-60.min((img.size[0]-2)/2);
         let origin=h.div_ceil(8);
         let alpha=|x:usize,y:usize|img[(origin+x,origin+h+2+y)].a();
         if size>=24 {

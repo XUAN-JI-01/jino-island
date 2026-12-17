@@ -107,7 +107,7 @@ impl App {
             if drag < 1. {
                 clear_placeholder(header);
                 empty_frame(&empty);
-                if c.hit(36., 48., 347., 96., "shelf-drop")
+                if c.content_hit(36., 48., 347., 96., "shelf-drop")
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .clicked()
                 {

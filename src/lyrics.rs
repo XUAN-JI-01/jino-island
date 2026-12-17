@@ -235,8 +235,8 @@ impl Query<'_> {
     }
 }
 
-// Prepare this *before* fetching lyrics. A new search already supplies
-// duration metadata. Only a pre-existing LRC or a direct ID skips that search.
+// Missing metadata can also follow a first lookup served by a secondary
+// lyric provider. Never require an existing cache file to repair a track.
 pub(crate) struct DurationRepair {
     path: std::path::PathBuf,
     id: Option<u64>,
@@ -252,8 +252,7 @@ impl DurationRepair {
         if let Some(n) = id {
             path.set_file_name(format!("netease-{n}.lrc"));
         }
-        (id.is_some() || path.is_file() || cache::negative_path(&path).is_file())
-            .then_some(Self { path, id })
+        Some(Self { path, id })
     }
 
     pub(crate) fn resolve(self, source: &str, title: &str, artist: &str, last: f64) -> Option<f64> {

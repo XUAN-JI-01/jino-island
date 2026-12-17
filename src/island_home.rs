@@ -96,12 +96,11 @@ impl ShortcutEditor {
                 self.draft = app.label.clone();
                 ui.memory_mut(|m| m.request_focus(name_id));
             }
-            let width = ui.available_width();
-            ui.allocate_ui_with_layout(egui::vec2(width, 36.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+            let width=ui.available_width();
+            ui.allocate_ui_with_layout(egui::vec2(width,32.),egui::Layout::left_to_right(egui::Align::Center),|ui|{
                 ui.set_width(width);
-                ui.add(egui::Label::new(&app.label).truncate()).on_hover_text(&app.label);
-                let path = app.target.to_string_lossy();
-                ui.add(egui::Label::new(egui::RichText::new(path.as_ref()).small().weak()).truncate()).on_hover_text(path.as_ref());
+                let title=ui.add(egui::Label::new(egui::RichText::new(&app.label).strong()).truncate());
+                if title.hovered(){title.on_hover_text(format!("{}\n{}",app.label,app.target.display()));}
             });
             remove
         }).inner
@@ -250,7 +249,7 @@ impl ShortcutEditor {
                 }
             });
             if dock {
-                settings_hint(ui, crate::tr!("拖动手柄调整顺序。在任务栏上右键应用即可固定或取消固定。", "Drag to reorder. Right-click an app on the dock to pin or unpin."));
+                settings_hint(ui, crate::tr!("拖动手柄排序，悬停在名称上查看完整路径。", "Drag to reorder. Hover over a name for its full path."));
             } else if apps.is_empty() {
                 settings_hint(ui, crate::tr!("添加应用后，即可从主页打开。", "Add an app to launch it from Home."));
             } else {

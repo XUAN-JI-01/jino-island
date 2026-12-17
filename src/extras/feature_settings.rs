@@ -26,13 +26,7 @@ impl App {
             self.builtin_wireless_settings(ui);
             settings_label(ui, crate::tr!("岛上常驻", "Always on the Island"));
             settings_card(ui, |ui| {
-                resident_setting_row(
-                    ui,
-                    crate::tr!("无线设备电量", "Wireless Battery Levels"),
-                    wireless_summary(),
-                    on,
-                    &mut self.settings.show_bluetooth,
-                );
+                self.resident_link(ui,self.settings.show_bluetooth);
                 if self.settings.show_bluetooth {
                     ui.separator();
                     self.wireless_resident_settings(ui);
@@ -50,6 +44,14 @@ impl App {
                     &mut self.settings.bluetooth_battery_notifications,
                 );
             });
+        });
+    }
+    pub(crate) fn resident_link(&mut self,ui:&mut Ui,shown:bool){
+        ui.horizontal_wrapped(|ui|{
+            settings_hint(ui,if shown{crate::tr!("已在岛上显示","Visible on the island")}else{crate::tr!("未在岛上显示","Hidden on the island")});
+            if ui.link(crate::tr!("管理岛上显示","Manage island items")).clicked(){
+                self.settings_tab=super::SETTINGS_TAB_PAGES;
+            }
         });
     }
     pub(super) fn page_preferences(&mut self, ui: &mut Ui) {
@@ -84,8 +86,8 @@ impl App {
                     &mut s.show_clock,
                     crate::tr!("时间", "Time"),
                     crate::tr!(
-                        "关闭后仍可在展开顶栏查看",
-                        "Time stays visible in the expanded header"
+                        "收起时显示系统时间",
+                        "Show the system time when collapsed"
                     ),
                 ),
                 (

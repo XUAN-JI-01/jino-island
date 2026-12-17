@@ -118,14 +118,16 @@ impl App {
                             );
                             ui.add_space(3.);
                         };
-                        for (section, padding) in [(&all[..4], 2.), (&all[4..7], 8.), (&all[7..9], 8.)] {
-                            heading(ui, section[0].3, padding);
-                            for group in section {
-                                self.native_nav(ui, group, height, gap);
-                            }
+                        // Section titles belong to the route list. Only the tools
+                        // section follows the user's island page order.
+                        let rows=&all[..all.len()-super::SETTINGS_BOTTOM_ROWS];
+                        let tools=rows.iter().rposition(|row|!row.3.is_empty()).unwrap_or(rows.len());
+                        for (i,group) in rows[..tools].iter().enumerate(){
+                            if !group.3.is_empty(){heading(ui,group.3,if i==0{2.}else{8.});}
+                            self.native_nav(ui,group,height,gap);
                         }
-                        let features = &all[9..all.len() - super::SETTINGS_BOTTOM_ROWS];
-                        heading(ui, features[0].3, 8.);
+                        let features=&rows[tools..];
+                        if let Some(group)=features.first(){heading(ui,group.3,8.);}
                         let mut seen = 0u32;
                         let mut feature = |app: &mut App, ui: &mut Ui, page: usize| {
                             let Some(&mapping) = crate::app::PAGE_SETTINGS_TABS.get(page) else {
@@ -133,7 +135,6 @@ impl App {
                             };
                             for group in features.iter().filter(|(_, first, last, _)| {
                                 (*first..=*last).contains(&mapping)
-                                    || (*first == 6 && page == crate::app::MAIL_PAGE)
                                     || (*first == super::SETTINGS_TAB_CLIPBOARD && page == crate::app::SHELF_PAGE)
                             }) {
                                 let bit = 1u32 << group.1;

@@ -20,12 +20,6 @@ impl Card<'_> {
             if length > 0. { self.fill(left,y,length,height,r.min(length*0.5),accent); }
         }
     }
-    pub(crate) fn section_heading(&self,x:f32,y:f32,key:&str,title:&str,accent:Color32) {
-        use crate::{paint::H,theme::{self,W}};
-        crate::desk_ui::icon(self,key,x,y-7.,14.,accent);
-        self.centered_text(x+19.,y,&self.fit(title,12.5,W::Semibold,88.),12.5,W::Semibold,theme::WHITE,H::Left);
-    }
-
     // Centre the empty state in the usable area, below the page toolbar.
     pub(crate) fn empty_state(&self, y:f32, key:&str, ink:Color32, title:&str, detail:&str) {
         use crate::{paint::H,theme::{self,W}};

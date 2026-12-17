@@ -1,6 +1,6 @@
 [package]
 name = "daozai"
-version = "1.2.16"
+version = "1.2.17"
 edition = "2021"
 license = "MIT"
 description = "Jino的小岛 · Windows 桌面助手"

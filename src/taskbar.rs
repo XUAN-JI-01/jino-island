@@ -84,7 +84,7 @@ impl Preferences {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 pub(crate) struct Window {
     pub handle: isize,
     pub pid: u32,
@@ -174,6 +174,7 @@ pub(crate) struct Runtime {
     following:String,
     edge_since:Option<(String,Instant)>,
     icons: art::Icons,
+    lifts: motion::Lifts,
     editor: crate::island_home::ShortcutEditor,
     status: Status,
     reveal: f32,
@@ -190,6 +191,7 @@ pub(crate) struct Runtime {
     stack_open: bool,
 
     badges: Vec<u16>,
+    badge_refresh:Option<Instant>,
     preview_loaded: bool,
     items: Vec<Item>,
     offset: usize,
@@ -223,7 +225,7 @@ enum Job {
 }
 #[cfg(windows)]
 enum Reply {
-    Windows(Vec<Window>, Links, Option<bool>),
+    Windows(Vec<Window>, std::sync::Arc<Links>, Option<bool>),
     Mute(Option<bool>),
     Tray(Vec<tray::Entry>),
     Invoked(bool),
@@ -246,6 +248,7 @@ struct Live {
     spring: motion::Spring,
     hover: motion::Hover,
     sampled: Option<Instant>,
+    window_key:Option<egui::Id>,
     entered: Instant,
     placement: Option<(i32, i32, i32, i32, bool, bool)>,
     active: isize,
@@ -263,12 +266,12 @@ impl Live {
             .name("jino-task-windows".into())
             .spawn(move || {
                 let mut last = vec![];
-                let mut targets = Links::new();
+                let mut targets = std::sync::Arc::new(Links::new());
                 while let Ok(job) = jobs.recv() {
                     let result = match job {
                         Job::Sample(paths, system) => {
                             if paths != last {
-                                targets = native::links(&paths);
+                                targets = std::sync::Arc::new(native::links(&paths));
                                 last = paths;
                             }
                             Reply::Windows(
@@ -301,6 +304,7 @@ impl Live {
             tx,
             rx,
             sampled: None,
+            window_key:None,
             entered: Instant::now(),
             placement: None,
             hwnd: 0,
@@ -427,8 +431,9 @@ impl App {
         let pins = pref.pins.as_deref().unwrap_or_default();
         let dark = self.settings.settings_theme.dark(self.dabai.colors.dark);
         let festival = self.new_year();
-        let classic = self.effective_skin() == crate::model::Skin::Classic;
-        let liquid = self.effective_skin() == crate::model::Skin::Liquid;
+        let skin=self.effective_skin();
+        let classic=skin==crate::model::Skin::Classic;
+        let liquid=skin==crate::model::Skin::Liquid;
         let look = Look {
             dark,
             festival,
@@ -458,7 +463,7 @@ impl App {
         state.status.level=state.meter.filter(|m|m.2.elapsed().as_millis()<1500).map(|(sun,n,_)|(sun,n));
         if state.status.level.is_some(){ctx.request_repaint_after(Duration::from_millis(45));}
         state.status.wave=(self.settings.dabai.wave_rgb,self.settings.dabai.wave_flow);
-        state.status.notices=if self.settings.notifications && self.settings.dabai.unread_light {self.desk.inbox.iter().filter(|n|n.unread && !n.quiet).count()}else{0};
+        let show_badges=self.settings.notifications && self.settings.dabai.unread_light;
         state.status.volume = env.volume;
         state.status.playing=env.media.playing;
         state.status.music_volume=self.music_volume_ui.map(|v|v.0);
@@ -470,9 +475,13 @@ impl App {
         let live = state.live.as_mut()?;
         let foreground = native::foreground();
         let changed = live.active != foreground;
+        // Defer a periodic refresh during a reveal, but never block the
+        // initial scan or a foreground change on the transition.
+        let in_transition=live.spring.value()>0. && live.spring.value()<1.;
         live.active = foreground;
-        if state.drag.is_none() || pins != &live.pins {
-            if pins != &live.pins {
+        let pins_changed=pins!=&live.pins;
+        if state.drag.is_none() || pins_changed {
+            if pins_changed {
                 state.drag = None;
             }
             let mut incoming = None;
@@ -504,19 +513,22 @@ impl App {
                 if pref.scope==2 || (pref.scope==1 && !d.primary) {
                     windows.retain(|w|native::on_display(w,d.bounds));
                 }
-                state.items = group(pins, windows, &links, pref.running, &state.items);
-                state.icons.retain(
-                    &state
-                        .items
-                        .iter()
-                        .map(|r| r.app.target.clone())
-                        .collect::<Vec<_>>(),
-                );
+                // Z order, handle, PID, executable or a re-resolved shortcut
+                // can change the grouping. A foreground change alone cannot.
+                let key=egui::Id::new((&windows,pins.iter().map(|p|links.get(&p.target)).collect::<Vec<_>>()));
+                if live.window_key!=Some(key){
+                    state.items=group(pins,windows,&links,pref.running,&state.items);
+                    state.icons.retain(&state.items.iter().map(|r|r.app.target.clone()).collect::<Vec<_>>());
+                    live.window_key=Some(key);
+                    state.badge_refresh=None;
+                }
             }
-            if pins != &live.pins || pref.running != live.running {
+            if pins_changed || pref.running != live.running {
                 pins.clone_into(&mut live.pins);
                 live.running = pref.running;
                 live.sampled = None;
+                live.window_key=None;
+                state.badge_refresh=None;
                 state.items = group(pins, vec![], &Links::new(), false, &[]);
                 state.offset = 0;
             }
@@ -527,9 +539,9 @@ impl App {
         } else {
             Duration::from_millis(1350)
         };
-        if live.sampled.is_none_or(|last| last.elapsed() >= delay) {
+        if live.sampled.is_none_or(|last| last.elapsed()>=delay && (changed || !in_transition || last.elapsed()>=Duration::from_secs(2))) {
             state.status.network=env.network;
-            state.status.language=crate::input::State::identity().map(|s|s.layout&1023);
+            state.status.language=if pref.system && pref.buttons[5]{crate::input::State::identity().map(|s|s.layout&1023)}else{None};
             let links = pins
                 .iter()
                 .filter(|p| {
@@ -539,14 +551,24 @@ impl App {
                 })
                 .map(|p| p.target.clone())
                 .collect();
-            if live.tx.try_send(Job::Sample(links, pref.system)).is_ok() {
+            if live.tx.try_send(Job::Sample(links, pref.system && pref.buttons[11])).is_ok() {
                 live.sampled = Some(Instant::now());
             }
         }
-        state.badges.clear();
-        state.badges.resize(state.items.len(), 0);
-        if self.settings.notifications && self.settings.dabai.unread_light {
+        // Resolve unread message sources at most eight times a second.
+        // Never rescan every notification for each spring frame.
+        if !show_badges || self.desk.inbox.is_empty(){
+            state.badges.clear();
+            state.status.notices=0;
+            state.badge_refresh=None;
+        }else if state.badge_refresh.is_none_or(|t|t.elapsed()>=Duration::from_millis(125))
+            || state.badges.len()!=state.items.len(){
+            state.badge_refresh=Some(Instant::now());
+            state.badges.clear();
+            state.badges.resize(state.items.len(),0);
+            state.status.notices=0;
             for msg in self.desk.inbox.iter().filter(|m| m.unread && !m.quiet) {
+                state.status.notices+=1;
                 let crate::capsule_desk::Target::Windows {
                     app_id,
                     client,
@@ -607,7 +629,7 @@ impl App {
             [mid - half, baseline + edge, mid + half, baseline + depth]
         };
         let smart = pref.hidden || (pref.smart && !pref.fold);
-        let covered = if smart {
+        let covered = if smart && !pref.hidden {
             if changed
                 || live.checked.is_none_or(|(at, last, _)| {
                     last != area || at.elapsed() >= Duration::from_millis(220)
@@ -751,7 +773,7 @@ impl App {
                     }
                     // Keep hover continuous across the curved ends and the gaps.
                     // Only real egui responses dispatch commands.
-                    state.local_pointer=native::cursor().map(|(px,py)| b.min+vec2((px-x) as f32,(py-y) as f32)/scale)
+                    state.local_pointer=cursor.map(|(px,py)| b.min+vec2((px-x) as f32,(py-y) as f32)/scale)
                         .filter(|p|b.contains(*p));
                     let b = layout.stretch.rect(canvas, layout, bottom);
                     let handle = motion::visible(canvas,b,t,bottom);

@@ -778,7 +778,6 @@ pub struct App {
     /// 光标停在日期时间拖动区的起始时间：停留越久把手提示越明显，划过不打扰。
     strip_wake: Option<StripWake>,
     strip_home_anchor: Option<Pos2>,
-    grip_hover_since: Option<f64>,
 
     // 切页
     pub(crate) page: usize,
@@ -1021,7 +1020,6 @@ impl App {
             center_lock_a: 0.0,
             strip_wake: None,
             strip_home_anchor: None,
-            grip_hover_since: None,
             page: initial_page,
             page_from: initial_page,
             page_from_offset: 0.0,
@@ -2010,7 +2008,7 @@ impl App {
         crate::visual::press_light::paint(&ctx,layer,content_from,panel,
             egui::Id::new((self.desk.view as u8,self.page())),
             env.cursor.or_else(||ctx.pointer_hover_pos()),
-            optical && motion && self.open && reveal>0.99 && !sorting,
+            optical && motion && self.settings.dabai.atmosphere.immersive_light && self.open && reveal>0.99 && !sorting,
             palette.is_some_and(|colors|crate::skin_paint::light_surface(&colors)));
         // 原生裁剪还需包含悬停提示；只扩大绘制区域，保持桌面点击穿透。
         let mut tooltips=Vec::new();

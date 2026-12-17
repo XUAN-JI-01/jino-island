@@ -89,7 +89,7 @@ impl App {
         );
         let used = ((total - self.pomo.remaining).max(0.) / 60.).floor() as u32;
         let minutes = (total / 60.).round() as u32;
-        c.hit(62., 51., 295., 66., "focus-progress")
+        c.content_hit(62., 51., 295., 66., "focus-progress")
             .on_hover_text(crate::tr!("已用 {} / {} 分钟","{} / {} min elapsed";used,minutes));
         for (kind, x, key, title, tint) in [
             (

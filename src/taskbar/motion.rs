@@ -97,6 +97,75 @@ impl Spring {
         self.x.clamp(-0.08, 1.09)
     }
 }
+// Each dock owns one ordered set of springs. Avoid locking egui's
+// shared state and scheduling a repaint separately for every icon.
+#[derive(Default)]
+pub(super) struct Lifts {
+    items: Vec<(egui::Id, Spring)>,
+    cursor: usize,
+    moving: bool,
+}
+impl Lifts {
+    pub(super) fn begin(&mut self) {
+        self.cursor = 0;
+        self.moving = false;
+    }
+    pub(super) fn sample(&mut self, id: egui::Id, target: f32, now: f64, enabled: bool) -> f32 {
+        let i = self.cursor;
+        self.cursor += 1;
+        let fresh = || (id, Spring { time: Some(now - 1. / 90.), ..Default::default() });
+        if i == self.items.len() {
+            self.items.push(fresh());
+        } else if self.items[i].0 != id {
+            self.items[i] = fresh();
+        }
+        let spring = &mut self.items[i].1;
+        if !enabled {
+            *spring = Spring { time: Some(now), ..Default::default() };
+            return target;
+        }
+        if target == 0. && spring.x == 0. && spring.v == 0. && spring.goal == 0. {
+            return 0.;
+        }
+        self.moving |= spring.update(target, now, true);
+        spring.x
+    }
+    pub(super) fn finish(&mut self, ctx: &egui::Context) {
+        self.items.truncate(self.cursor);
+        if self.moving {
+            ctx.request_repaint();
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+        }
+    }
+}
+
+#[test]
+fn dock_lifts_reorder_and_release_without_stale_impulses() {
+    let ctx = egui::Context::default();
+    let mut lifts = Lifts::default();
+    let a = egui::Id::new("a");
+    let b = egui::Id::new("b");
+    for n in 0..120 {
+        let now = n as f64 / 60.;
+        lifts.begin();
+        let x = lifts.sample(a, if n < 8 { 1. } else { 0. }, now, true);
+        assert!((-0.10..1.1).contains(&x));
+        if n == 0 { assert!(x > 0. && x < 0.1); }
+        if n == 8 { assert!(x > 0.8); }
+        assert_eq!(lifts.sample(b, 0., now, true), 0.);
+        lifts.finish(&ctx);
+    }
+    assert!(!lifts.moving);
+    lifts.begin();
+    assert_eq!(lifts.sample(a, 1., 3., false), 1.);
+    lifts.finish(&ctx);
+    assert_eq!(lifts.items.len(), 1);
+    lifts.begin();
+    assert!(lifts.sample(a, 1., 3.016, true) > 0.);
+    lifts.begin();
+    assert_eq!(lifts.sample(b, 0., 3.032, true), 0.);
+}
+
 pub(crate) fn lift(ui: &Ui, id: egui::Id, target: f32, animate: bool) -> f32 {
     if !animate {
         // Prime a resting icon while it is being revealed. The first

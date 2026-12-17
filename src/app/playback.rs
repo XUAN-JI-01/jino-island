@@ -157,6 +157,33 @@ impl App {
         }
         self.spawn_lyrics_job();
         self.receive_lyrics();
+        self.repair_late_track_id();
+    }
+
+    // Windows can publish the recording ID after the cached lyrics.
+    // Keep their scroll position, playback anchor and text intact. The
+    // result is delivered only to this track's receiver, never to a seek.
+    fn repair_late_track_id(&mut self){
+        let Some(id)=self.media.song_id.filter(|v|*v>0) else{return;};
+        if self.ly.song_id.is_some() || self.ly.loading || self.ly.pending.is_some()
+            || self.ly.duration_rx.is_some() || self.music_duration_hint().is_some()
+            || self.lyric_fallback().is_none() || !lyric_key_matches(&self.ly.key,&self.media)
+            || !crate::smtc::is_cloud_music(&self.media.source)
+            || self.ly_worker.as_ref().is_some_and(|w|!w.is_finished()){return;}
+        let Some(text)=self.ly.lyrics.as_ref().filter(|l|l.synced) else{return;};
+        let tail=text.lines.last().map_or(0.,|l|f64::from(l.t));
+        let (title,artist)=lyric_query_fields(&self.media);
+        let source=self.media.source.clone();
+        let Some(job)=lyrics::DurationRepair::prepare(&source,&title,&artist,0.,Some(id)) else{return;};
+        let Some(slot)=crate::resources::LYRICS.acquire() else{return;};
+        let (tx,rx)=mpsc::channel();
+        self.ly_worker=slot.spawn(move ||{
+            if let Some(seconds)=job.resolve(&source,&title,&artist,tail){let _=tx.send(seconds);}
+        });
+        if self.ly_worker.is_some(){
+            self.ly.duration_rx=Some(rx);
+            self.ly.song_id=Some(id);
+        }
     }
 
     pub(super) fn spawn_lyrics_job(&mut self) {

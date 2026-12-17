@@ -1,10 +1,10 @@
 # Jino的小岛
 
-**Windows 10 / 11 x64 · V1.2.16 悬停光感 · XUAN-JI**
+**Windows 10 / 11 x64 · V1.2.17 光感分区与设置整理 · XUAN-JI**
 
 Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。专注时，把它收成一条进度条。想调音量、看日历或打开常用应用，把鼠标移到那双点阵眼睛上就好。
 
-[下载安装包](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.16/Jino-Island-v1.2.16-windows-x64-Setup.exe)　[便携版 ZIP](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.16/Jino-Island-v1.2.16-windows-x64.zip)　[让 AI 帮我安装](docs/AI-INSTALL.md)　[设计规范](DESIGN.md)　[本版更新](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.2.16)
+[下载安装包](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-Island-v1.2.17-windows-x64-Setup.exe)　[便携版 ZIP](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-Island-v1.2.17-windows-x64.zip)　[让 AI 帮我安装](docs/AI-INSTALL.md)　[设计规范](DESIGN.md)　[本版更新](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.2.17)
 
 ## 单击切换，长按展开
 
@@ -32,7 +32,7 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 
 收起的小岛与任务栏共用随鼠标移动的边缘反光。展开后，将鼠标移入首页卡片、系统性能卡片或灵动卡按钮，当前区域和相邻控件靠近指针的一侧就会亮起。按下时更亮，松开后保持悬停亮度，移开后淡出。已开启的无线开关和当前页签跟随 Windows 强调色。首页和控制中心的滑杆平时透出背景，调节音量和亮度时，光点沿半透明白色填充的边缘流动。清空消息和 AI 提醒时，光点从原来的内容位置散开。可在「设置 → 外观 → 交互粒子」中关闭。
 
-任务栏跟随小岛主题，大小和固定的应用可单独设置。支持导入可读取的 Windows 固定快捷方式。暗点表示运行中的应用，亮点表示当前应用。选「智能避让」后，窗口挡住它时自动隐藏。在对应的工作区边缘中央稍停就能唤出。默认关闭，开启后保留 Windows 自带任务栏。[查看任务栏设置](docs/images/v1.2.15/settings.png) · [使用方法](使用说明.md)
+任务栏跟随小岛主题，大小和固定的应用可单独设置。支持导入可读取的 Windows 固定快捷方式。暗点表示运行中的应用，亮点表示当前应用。选「智能避让」后，窗口挡住它时自动隐藏。在对应的工作区边缘中央稍停就能唤出。默认关闭，开启后保留 Windows 自带任务栏。[查看任务栏设置](docs/images/v1.2.17/settings.png) · [使用方法](使用说明.md)
 
 点放大镜搜索应用与设置，留空查看本次运行最近打开的十项。在「通用 → 小岛搜索」可分别开启 Alt + 空格和 Everything 文件搜索。已有 Everything 实例时沿用其索引，否则默认只索引桌面、文档和下载目录。
 
@@ -51,6 +51,8 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 ## 一眼看清新消息
 
 <p align="center"><img src="docs/images/v1.2.7/message.png" alt="微信新消息及查看、已读、关闭按钮"></p>
+
+在「设置 → 外观 → 光感与动效」中，可分别关闭卡片的沉浸光感和交互粒子。标题、歌词、进度条和图表等内容区保持原有外观。[查看消息操作](docs/images/v1.2.17/messages.png)。
 
 在「设置 → 外观」开启提醒光影。微信、钉钉等应用使用品牌色渐变，未识别来源使用默认色。颜色约 1.05 秒铺满胶囊，单条提醒仍停留约 7.75 秒。
 
@@ -94,7 +96,7 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 
 <p align="center"><img src="docs/images/v1.2.12/music.png" width="48%" alt="音乐封面、同步歌词和播放控制"> <img src="docs/images/v1.2.9/weather.png" width="48%" alt="七日预报和返回概览按钮"></p>
 
-**音乐**　歌词长句在固定宽度内滚动，点歌词或律动条进入音乐卡片。网易云音乐的时间信息不完整时，小岛会尝试读取播放控件。开启歌词后，旧歌词缓存缺少总时长时可在后台按曲目补全。只有总时长时会单独显示在右侧。[标有「估算」的进度条](docs/images/v1.2.13/estimated.png)仅供参考，点当前歌词可校准。内置字体补充彝、藏、泰、日、韩等文字的缺字。
+**音乐**　歌词长句在固定宽度内滚动，点歌词或律动条进入音乐卡片。网易云音乐的时间信息不完整时，小岛会尝试读取播放控件。开启歌词后，小岛会读取歌词中的有效总时长标签，缺失时尝试按曲目补全。只有总时长时会单独显示在右侧。[标有「估算」的进度条](docs/images/v1.2.13/estimated.png)仅供参考，点当前歌词可校准。内置字体补充彝、藏、泰、日、韩等文字的缺字。
 
 **天气**　展开先看实况和未来五天，点击五日预报区域查看[分时和七日预报](docs/images/v1.2.9/weather.png)。点「返回概览」或按 Esc 退出详情。天气图标来自 [Meteocons](https://github.com/basmilius/weather-icons)。和风天气支持预警提醒。可在天气设置里点「配置教程」查看十步图解。测试连接并选好城市后即可开启。组合模式用 Open-Meteo 获取常规天气，和风提供城市查询和预警。用量以和风控制台为准。
 
@@ -104,7 +106,7 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 
 <p align="center"><img src="docs/images/v1.2.3/downloading.png" width="48%" alt="Edge 下载过程中显示百分比"> <img src="docs/images/v1.2.3/complete.png" width="48%" alt="点击绿色的下载完成提示可定位文件"></p>
 
-在「设置 → 外观」开启「下载进度」，小岛可识别 Edge 和 Chrome 的自定义下载目录。浏览器没有提供总大小时显示已接收量。下载完成后，点「查看」定位文件。
+在「设置 → 消息提醒」开启「下载进度」，小岛可识别 Edge 和 Chrome 的自定义下载目录。浏览器没有提供总大小时显示已接收量。下载完成后，点「查看」定位文件。
 
 ## 一天里的常用工具
 
@@ -122,7 +124,7 @@ Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。
 
 这是个人非盈利项目。图中为 Windows 客户端使用示例数据运行的界面。不同硬件、播放器和第三方接口的能力有差异。WorkBuddy 部分个人账户仍可能遇到 HTTP 403，真实余额自动同步有待验证。
 
-[使用说明](使用说明.md) · [隐私说明](PRIVACY.md) · [更新日志](CHANGELOG.md) · [校验文件](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.16/SHA256SUMS.txt)
+[使用说明](使用说明.md) · [隐私说明](PRIVACY.md) · [更新日志](CHANGELOG.md) · [校验文件](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/SHA256SUMS.txt)
 
 ## 源码
 

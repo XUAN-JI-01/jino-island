@@ -85,7 +85,7 @@ pub(super) fn read_cache(path: &Path) -> Option<Lyrics> {
         })
         .filter(|v| {
             (1.0..=86400.).contains(v) && lyrics.lines.last().is_some_and(|l| f64::from(l.t) <= *v)
-        });
+        }).or(lyrics.recording_seconds);
     lyrics
         .lines
         .iter()

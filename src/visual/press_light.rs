@@ -19,7 +19,12 @@ struct Face { index:usize, rect:Rect, radius:f32 }
 // Home tiles are material surfaces even when they are read-only. They
 // participate in lighting without adding a response or intercepting a drag.
 #[derive(Default,Clone)]
-struct CardFaces { pass:u64, rects:Vec<Rect> }
+struct CardFaces {
+    pass:u64,
+    rects:Vec<Rect>,
+    content:Vec<Rect>,
+    actions:Vec<Rect>,
+}
 fn card_id(ctx:&Context,layer:LayerId)->Id{
     Id::new(("card-material",ctx.viewport_id(),layer))
 }
@@ -28,13 +33,33 @@ pub(crate) fn card_face(c:&crate::paint::Card,b:Rect){
     let ctx=c.ui.ctx();
     let rect=c.rect(b.left(),b.top(),b.width(),b.height());
     if !rect.intersects(c.painter.clip_rect()){return;}
+    register(ctx,c.painter.layer_id(),|list|list.rects.push(rect));
+}
+fn register(ctx:&Context,layer:LayerId,record:impl FnOnce(&mut CardFaces)){
     let pass=ctx.cumulative_pass_nr();
-    let id=card_id(ctx,c.painter.layer_id());
+    let id=card_id(ctx,layer);
     ctx.data_mut(|d|{
         let list=d.get_temp_mut_or_default::<CardFaces>(id);
-        if list.pass!=pass{list.rects.clear();list.pass=pass;}
-        list.rects.push(rect);
+        if list.pass!=pass{
+            list.rects.clear();
+            list.content.clear();
+            list.actions.clear();
+            list.pass=pass;
+        }
+        record(list);
     });
+}
+
+// Content can still respond to drags, tooltips and taps. Its bounds
+// must not turn into a virtual button or reflect another button's light.
+pub(crate) fn content(r:egui::Response)->egui::Response{
+    register(&r.ctx,r.layer_id,|list|list.content.push(r.interact_rect));
+    r
+}
+
+// Empty-inbox actions remain visible without making them clickable.
+pub(crate) fn action(r:&egui::Response){
+    register(&r.ctx,r.layer_id,|list|list.actions.push(r.interact_rect));
 }
 
 const HOVER:f32=0.66;
@@ -115,6 +140,11 @@ fn bounce(face:Face,source:Pos2,reach:f32,power:f32,lit:bool,light:bool)->Option
     // Sample a radial field in screen space. A single triangle fan with
     // a bright vertex in the middle produces visible diagonal creases.
     let rings=if lit{10}else{1};
+    // One allocation per buffer instead of repeated growth as the
+    // perimeter is sampled. The fan uses a fixed number of radial bands.
+    let samples=48+2*(((rect.width()-2.*radius)/4.).ceil() as usize+((rect.height()-2.*radius)/4.).ceil() as usize);
+    mesh.vertices.reserve_exact(samples*(6+rings));
+    mesh.indices.reserve_exact(6*samples*(5+rings));
     let falloff_radius=(rect.size().length()*0.43).clamp(21.,99.);
     // Sample the same field through the rim and the body. Restarting
     // a gradient at the inner contour leaves a dark band near the pointer.
@@ -165,6 +195,11 @@ fn bounce(face:Face,source:Pos2,reach:f32,power:f32,lit:bool,light:bool)->Option
     Some(Shape::mesh(mesh))
 }
 
+fn matches_face(a:Rect,b:Rect)->bool{
+    let overlap=a.intersect(b);
+    overlap.is_positive() && overlap.area()>=a.area().max(b.area())*0.60
+}
+
 pub(crate) fn paint(ctx:&Context,layer:LayerId,first:usize,panel:Rect,scope:Id,cursor:Option<Pos2>,enabled:bool,light:bool){
     let id=Id::new(("press-reflection",ctx.viewport_id(),scope));
     let frame=ctx.cumulative_pass_nr();
@@ -177,12 +212,13 @@ pub(crate) fn paint(ctx:&Context,layer:LayerId,first:usize,panel:Rect,scope:Id,c
     let pos=cursor.filter(|p|panel.contains(*p));
     if pos.is_some_and(|p|ctx.layer_id_at(p)!=Some(layer)){clear();return;}
     if pos.is_none() && stored.is_none(){return;}
-    let tiles={let key=card_id(ctx,layer);ctx.data(|d|d.get_temp::<CardFaces>(key))}
-        .filter(|v|v.pass==frame).map(|v|v.rects).unwrap_or_default();
+    let CardFaces{rects:tiles,content,actions,..}={let key=card_id(ctx,layer);ctx.data(|d|d.get_temp::<CardFaces>(key))}
+        .filter(|v|v.pass==frame).unwrap_or_default();
     // Current-pass bounds also work on first entry and for read-only
     // home tiles. Prefer a nested control to the tile behind it.
     let mut controls=ctx.visible_button_rects(layer);
-    controls.retain(|r|r.width().min(r.height())>=10. && r.height()<=panel.height()*0.76
+    controls.extend(actions);
+    controls.retain(|r|!content.contains(r) && r.width().min(r.height())>=10. && r.height()<=panel.height()*0.76
         && r.area()<=panel.area()*0.70 && panel.contains(r.center()));
     let hit=pos.and_then(|p|controls.iter().chain(&tiles)
         .filter(|r|r.contains(p)).min_by(|a,b|a.area().total_cmp(&b.area()))
@@ -210,6 +246,9 @@ pub(crate) fn paint(ctx:&Context,layer:LayerId,first:usize,panel:Rect,scope:Id,c
             if short<14. || corner<4. || (!tile && (r.width()>203. || r.height()>152.)) || !panel.contains(r.center())
                 || r.distance_to_pos(source.origin)>reach || !item.clip_rect.intersects(r) || (!tile && !item.clip_rect.contains(r.center()))
                 || surfaces.iter().any(|s|s.rect==r) {continue;}
+            // An illustration, album art or empty-state icon has no
+            // control behind it. Do not outline decorative shapes.
+            if !tile && !controls.iter().any(|b|matches_face(*b,r)){continue;}
             surfaces.push(Face{index,rect:r,radius:corner.min(short*0.5)});
         }
     });
@@ -218,10 +257,7 @@ pub(crate) fn paint(ctx:&Context,layer:LayerId,first:usize,panel:Rect,scope:Id,c
     let mut virtuals=0;
     for r in controls{
         if r.distance_to_pos(source.origin)>reach {continue;}
-        if surfaces.iter().any(|s|{
-            let overlap=s.rect.intersect(r);
-            overlap.is_positive() && overlap.area()>=r.area().max(s.rect.area())*0.60
-        }) {continue;}
+        if surfaces.iter().any(|s|matches_face(s.rect,r)){continue;}
         let radius=(r.height().min(r.width())*0.5).min(12.);
         surfaces.push(Face{index:usize::MAX-virtuals,rect:r,radius});
         virtuals+=1;
@@ -252,6 +288,7 @@ pub(crate) fn paint(ctx:&Context,layer:LayerId,first:usize,panel:Rect,scope:Id,c
         let mark=Id::new("press-reflection-qa");
         ctx.data_mut(|d|{
             d.insert_temp(mark,(frame,shapes.len()+bare.len()));
+            d.insert_temp(Id::new("lit-face-qa"),(frame,active.rect));
             d.insert_temp(Id::new("hover-light-qa"),(frame,source.origin,power));
         });
     }

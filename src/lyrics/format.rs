@@ -30,11 +30,22 @@ pub fn parse_lrc(raw: &str) -> Lyrics {
     }
     let mut result = Lyrics::default();
     let mut copied = 0usize;
+    let mut declared=None;
+    let mut conflict=false;
     let mut stamps = Vec::new();
     for row in raw.lines() {
         stamps.clear();
         let mut body = row.trim_start_matches('\u{feff}');
         while let Some((tag, rest)) = body.strip_prefix('[').and_then(|s| s.split_once(']')) {
+            // A length tag describes the complete recording. The last
+            // time-coded lyric only bounds it from below.
+            if let Some(seconds)=tag.split_once(':')
+                .filter(|(key,_)|stamps.is_empty() && key.trim().eq_ignore_ascii_case("length"))
+                .and_then(|(_,v)|time_tag(v.trim())).map(f64::from)
+                .filter(|s|(1.0..=86400.).contains(s)) {
+                conflict|=declared.is_some_and(|old:f64|(old-seconds).abs()>0.01);
+                declared=Some(seconds);
+            }
             match time_tag(tag) {
                 Some(seconds) => stamps.push(seconds),
                 None if !stamps.is_empty() => break,
@@ -57,6 +68,8 @@ pub fn parse_lrc(raw: &str) -> Lyrics {
     }
     result.lines.sort_by(|a, b| a.t.total_cmp(&b.t));
     result.synced = !result.lines.is_empty();
+    result.recording_seconds=declared.filter(|span|!conflict &&
+        result.lines.last().is_some_and(|line|f64::from(line.t)<=*span));
     result
 }
 
@@ -222,4 +235,16 @@ pub(crate) fn romanized(title: &str, lyrics: &Lyrics) -> bool {
         latin += usize::from(c.is_ascii_alphabetic());
     }
     latin >= 40 && original * 19 < latin
+}
+
+#[test]
+fn cloud_duration_reads_explicit_lrc_length_only(){
+    for (raw,span) in [
+        ("[length:04:06.50]\n[03:55]last",Some(246.5)),
+        ("[LENGTH: 3:24]\n[00:02]intro",Some(204.)),
+        ("[04:05]last",None),
+        ("[length:01:06]\n[01:07]too late",None),
+        ("[length:04:80]\n[01:02]invalid",None),
+        ("[length:04:06]\n[length:05:02]\n[01:01]ambiguous",None)
+    ]{assert_eq!(parse_lrc(raw).recording_seconds,span);}
 }
