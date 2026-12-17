@@ -107,112 +107,61 @@ pub(crate) fn preview_stage(ui: &egui::Ui, stage: Rect, festive: bool, glass: bo
     }
 }
 
-fn light_profile(bounds:egui::Vec2, press:f32) -> (f32,f32,f32) {
-    let width=(bounds.x*0.19).clamp(20.,48.).min(bounds.y*0.95+6.)*(1.-0.18*press);
-    let height=width.min(bounds.y*0.48+4.);
-    (width,height,8.+4.*press)
-}
-#[test]
-fn island_light_stays_local_and_dim() {
-    for (w,h) in [(126.,30.),(419.,30.),(419.,248.),(36.,206.)] {
-        let (x,y,a)=light_profile(egui::vec2(w,h),0.);
-        assert!(x<=48. && y<=48. && a<=8.);
-        let (u,v,b)=light_profile(egui::vec2(w,h),1.);
-        assert!(u<=x && v<=y && b<=12.);
-    }
-}
-// Bound the light field to the rounded silhouette. Pressing concentrates it,
-// and a short exponentially damped trail follows a moving pointer.
-pub(crate) fn pointer_light(p:&Painter,body:Rect,radius:f32,pointer:Option<Pos2>) {
-    let ctx=p.ctx();
-    let down=ctx.input(|i|i.pointer.primary_down());
-    edge_light(p,body,radius,pointer,down);
-    let b=body.shrink(1.25);
-    if b.width().min(b.height())<6. {return;}
-    let id=egui::Id::new(("island-light",p.layer_id(),ctx.viewport_id()));
-    let motion=crate::bar_layout::animations_enabled() && ctx.style().animation_time>0.;
-    let over=pointer.filter(|pt|b.contains(*pt));
-    let (down,dt)=ctx.input(|i|(i.pointer.primary_down(),i.stable_dt.min(0.1)));
-    let brightness=if motion {ctx.animate_bool_with_time(id.with("fade"),over.is_some(),0.165)} else {u8::from(over.is_some()) as f32};
-    if brightness<0.005 {ctx.data_mut(|d|d.remove::<Pos2>(id));return;}
-    let stored=ctx.data(|d|d.get_temp::<Pos2>(id));
-    let target=over.or(stored).unwrap_or(b.center());
-    let prev=stored.unwrap_or(target);
-    let lag=if motion{prev.lerp(target,1.-(-dt*22.).exp())}else{target};
-    ctx.data_mut(|d|d.insert_temp(id,lag));
-    if lag.distance_sq(target)>0.3 {ctx.request_repaint();}
-    let press=if motion {ctx.animate_bool_with_time(id.with("press"),down,0.105)} else {u8::from(down) as f32};
-    let (extent,height,peak)=light_profile(b.size(),press);
-    let lag=target+(lag-target)*(extent*0.45/(lag-target).length().max(0.001)).min(1.);
-    let r=(radius-1.).clamp(0.,b.width().min(b.height())*0.5);
+// A soft local reflection follows the pointer without changing button geometry.
+pub(crate) fn bar_light(ui:&egui::Ui,p:&Painter,area:Rect,pointer:Option<Pos2>,color:Color32,motion:bool){
+    if area.size().min_elem()<=4. {return;}
+    // The same strip, timing curve and mesh are used in both native windows.
+    // Rotate the coordinate system for a side-docked island, not the texture.
+    let vertical=area.height()>area.width();
+    let local=|p:Pos2| if vertical {pos2(p.y,p.x)} else {p};
+    let b=Rect::from_min_max(local(area.min),local(area.max));
+    let id=ui.id().with(("bar-reflection",ui.ctx().viewport_id(),vertical));
+    let amount=crate::taskbar::light_spring(ui,id.with("fade"),if pointer.is_some(){1.}else{0.},motion).clamp(0.,1.08);
+    if amount<=0.002{return;}
+    let x=ui.ctx().data_mut(|data|{
+        if let Some(pos)=pointer {data.insert_temp(id,local(pos).x);}
+        data.get_temp::<f32>(id).unwrap_or(b.center().x).clamp(b.left(),b.right())
+    });
+    let radius=b.height()*0.5;
     let mut mesh=egui::Mesh::default();
-    let left=(lag.x.min(target.x)-extent).max(b.left());
-    let right=(lag.x.max(target.x)+extent).min(b.right());
-    if left>=right{return;}
-    for i in 0..=32 {
-        let x=egui::lerp(left..=right,i as f32/32.);
-        let dx=(r-(x-b.left()).min(b.right()-x)).max(0.);
-        let inset=r-(r*r-dx*dx).max(0.).sqrt();
-        for j in 0..=16 {
-            let lo=(b.top()+inset).max(target.y.min(lag.y)-height);
-            let hi=(b.bottom()-inset).min(target.y.max(lag.y)+height);
-            let y=egui::lerp(lo..=hi.max(lo),j as f32/16.);
-            let at=|pt:Pos2| (1.-((x-pt.x)/extent).powi(2)-((y-pt.y)/height).powi(2)).max(0.).powi(3);
-            let energy=(0.82*at(target)+0.18*at(lag))*brightness;
-            let alpha=(peak*energy).round() as u8;
-            mesh.colored_vertex(pos2(x,y),Color32::from_rgba_unmultiplied(201,228,255,alpha));
-            if i>0 && j>0 {let n=i*17+j;mesh.add_triangle(n-18,n-17,n);mesh.add_triangle(n-18,n,n-1);}
+    let steps=48;
+    for i in 0..=steps{
+        let u=i as f32/steps as f32;
+        let dx=(u*2.-1.)*radius*1.72;
+        let px=(x+dx).clamp(b.left()+2.,b.right()-2.);
+        let d=(px-b.center().x).abs()-(b.width()*0.5-radius);
+        let h=((radius-1.).powi(2)-d.max(0.).powi(2)).max(0.).sqrt();
+        let power=(u*std::f32::consts::PI).sin().powi(3)*amount*0.39;
+        for (j,(dy,a)) in [(-h,0.54),(-h*0.88,0.15),(0.,0.085),(h*0.89,0.17),(h,0.46)].iter().enumerate(){
+            mesh.colored_vertex(local(pos2(px,b.center().y+dy)),crate::paint::alpha(color,power*a));
+            if i>0 && j>0 {
+                let n=mesh.vertices.len() as u32-1;
+                mesh.add_triangle(n-6,n-1,n);
+                mesh.add_triangle(n-6,n,n-5);
+            }
         }
     }
     p.add(egui::Shape::mesh(mesh));
 }
 
-/// The reflected edge follows the cursor without increasing the luminance of the label.
-/// Sample the true rounded outline, including fractional DPI and vertical controls.
-pub(crate) fn edge_light(p:&Painter,b:Rect,r:f32,pointer:Option<Pos2>,pressed:bool){
-    let Some(cursor)=pointer else{return;};
-    if !b.is_positive() || !b.expand(21.).contains(cursor) || b.width().min(b.height())<3. ||
-        crate::settings_theme::windows_colors(p.ctx()).contrast.is_some(){return;}
-    let px=1./p.pixels_per_point();
-    let b=b.shrink(px*0.8);
-    if !b.is_positive(){return;}
-    let r=(r-px*0.8).clamp(0.,b.width().min(b.height())*0.5);
-    let centers=b.shrink(r);
-    let reach=if pressed{19.}else{26.};
-    let peak=if pressed{56.}else{36.};
-    let mut mesh=egui::Mesh::default();
-    let mut line=|pt:Pos2,n:egui::Vec2|{
-        let d=cursor-pt;
-        let fade=(1.-d.length_sq()/(reach*reach)).clamp(0.,1.).powi(2);
-        let v=mesh.vertices.len() as u32;
-        let hue=(peak*fade) as u8;
-        for (depth,alpha) in [(-px,0),(0.,hue),(1.1*px,hue/3),(2.4*px,0)]{
-            mesh.colored_vertex(pt-n*depth,Color32::from_rgba_unmultiplied(211,234,255,alpha));
-        }
-        if v>=4 {
-            for i in v..v+3 {mesh.add_triangle(i-4,i-3,i);mesh.add_triangle(i,i-3,i+1);}
-        }
-    };
-    let corners=[centers.right_top(),centers.right_bottom(),centers.left_bottom(),centers.left_top()];
-    for j in 0..4{
-        let origin=corners[j];
-        let mut normal=egui::Vec2::ZERO;
-        for n in 0..=12{
-            let a=(j as f32-1.+n as f32/12.)*std::f32::consts::FRAC_PI_2;
-            normal=vec2(a.cos(),a.sin());
-            line(origin+normal*r,normal);
-        }
-        let next=corners[(j+1)%4];
-        let count=(origin.distance(next)/6.).ceil().max(1.) as usize;
-        for n in 1..=count{line(origin.lerp(next,n as f32/count as f32)+normal*r,normal);}
-    }
-    p.add(egui::Shape::mesh(mesh));
+// Hover illumination belongs to the resident strip. The card and every
+// intermediate frame on its way back to the strip are deliberately excluded.
+pub(crate) fn strip_can_glow(open:bool,progress:f32,expanded_message:bool,body:Rect)->bool{
+    !open && !expanded_message && progress.abs()<0.075 && body.size().min_elem()<=46.
 }
-pub(crate) fn control_light(c:&crate::paint::Card,b:Rect,r:f32){
-    if !c.live {return;}
-    let (at,down)=c.ui.input(|i|(i.pointer.hover_pos(),i.pointer.primary_down()));
-    edge_light(&c.painter,b,r*c.s,at,down);
+#[test]
+fn island_light_stays_local_and_dim(){
+    let b=Rect::from_min_size(Pos2::ZERO,vec2(240.,36.));
+    assert!(strip_can_glow(false,0.,false,b));
+    assert!(strip_can_glow(false,0.,false,Rect::from_min_size(Pos2::ZERO,vec2(12.,88.))));
+    assert!(!strip_can_glow(true,0.,false,b));
+    assert!(!strip_can_glow(false,0.15,false,b));
+    assert!(!strip_can_glow(false,0.,true,b));
+    assert!(!strip_can_glow(false,0.,false,Rect::from_min_size(Pos2::ZERO,vec2(419.,220.))));
 }
+
+mod emission;
+pub(crate) use emission::transition_particles;
 
 /// One short travelling compression of the rim, with a smaller return wave.
 pub(crate) fn recoil(phase:f32,velocity:f32,position:f32)->f32{

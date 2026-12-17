@@ -156,29 +156,6 @@ pub(super) fn paint_surface(ui: &Ui, b: Rect, look: Look, radius: f32) -> (Color
     }
     (ink, accent)
 }
-// A soft local reflection follows the pointer without changing button geometry.
-fn hover_light(p:&egui::Painter,b:Rect,x:f32,amount:f32,color:Color32){
-    let radius=b.height()*0.5;
-    let mut mesh=egui::Mesh::default();
-    let steps=48;
-    for i in 0..=steps{
-        let u=i as f32/steps as f32;
-        let dx=(u*2.-1.)*radius*1.72;
-        let px=(x+dx).clamp(b.left()+2.,b.right()-2.);
-        let d=(px-b.center().x).abs()-(b.width()*0.5-radius);
-        let h=((radius-1.).powi(2)-d.max(0.).powi(2)).max(0.).sqrt();
-        let power=(u*std::f32::consts::PI).sin().powi(3)*amount*0.39;
-        for (j,(dy,a)) in [(-h,0.54),(-h*0.88,0.15),(0.,0.085),(h*0.89,0.17),(h,0.46)].iter().enumerate(){
-            mesh.colored_vertex(pos2(px,b.center().y+dy),crate::paint::alpha(color,power*a));
-            if i>0 && j>0 {
-                let n=mesh.vertices.len() as u32-1;
-                mesh.add_triangle(n-6,n-1,n);
-                mesh.add_triangle(n-6,n,n-5);
-            }
-        }
-    }
-    p.add(egui::Shape::mesh(mesh));
-}
 impl Runtime {
     pub(super) fn draw(
         &mut self,
@@ -197,14 +174,8 @@ impl Runtime {
         let pointer = self.local_pointer.or_else(||ui.input(|i| i.pointer.hover_pos()))
             .filter(|v| live && b.expand2(vec2(0.,10.*l.zoom)).contains(*v));
         let z=l.zoom;
-        let arrival=motion::lift(ui,ui.id().with("dock-entry"), if pointer.is_some(){1.}else{0.},motion).clamp(0.,1.08);
-        if live && arrival>0.002 {
-            let id=ui.id().with("dock-light");
-            let x=ui.ctx().data_mut(|data|{
-                if let Some(pos)=pointer {data.insert_temp(id,pos.x);}
-                data.get_temp::<f32>(id).unwrap_or(b.center().x)
-            });
-            hover_light(p,b,x,arrival,accent);
+        if live && crate::settings_theme::windows_colors(ui.ctx()).contrast.is_none() {
+            visual::bar_light(ui,p,b,pointer,accent,motion);
         }
         let sign=if self.top_edge{-1.}else{1.};
         let y=b.center().y;
@@ -451,7 +422,7 @@ impl Runtime {
             }
         }
         if n>0 && l.right>11.*z {divider(ui,at(l.width-l.right).x,y,ink);}
-        self.lift_rect=spill.is_positive().then_some(spill);
+        self.lift_rect=(live && spill.is_positive()).then_some(spill);
         self.name_rect=None;
         if let Some((name,rect))=tip.filter(|_|live && self.drag.is_none() && !self.preview_open){
             let since=self.tooltip.as_ref().filter(|v|v.0==name).map_or(now,|v|v.1);
@@ -645,8 +616,11 @@ fn dock_slider<T:egui::emath::Numeric + PartialEq>(
     crate::extras::settings_control_row(ui,title,56.,|ui|{
         ui.horizontal_wrapped(|ui|{
             let gap=ui.spacing().item_spacing.x;
-            let reset=egui::vec2(82.,30.);
-            let number=egui::vec2(60.,30.);
+            // add_sized centers the child before the widget enforces its own
+            // minimum. Give the editor, reset button and rail the same slot.
+            let height=ui.spacing().interact_size.y.max(ui.text_style_height(&egui::TextStyle::Body));
+            let reset=egui::vec2(82.,height);
+            let number=egui::vec2(60.,height);
             ui.spacing_mut().slider_width=(ui.available_width()-reset.x-number.x-2.*gap-2.).clamp(44.,180.);
             ui.add(egui::Slider::new(value,range.clone()).show_value(false).step_by(step));
             ui.add_sized(number,egui::DragValue::new(value).range(range).speed(step).suffix(suffix));
@@ -655,6 +629,46 @@ fn dock_slider<T:egui::emath::Numeric + PartialEq>(
             }
         }).response
     });
+}
+
+#[test]
+fn dock_slider_shares_axis_with_value_and_reset() {
+    for dark in [false, true] {
+        let ctx = egui::Context::default();
+        crate::theme::load_fonts(&ctx);
+        ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
+        for scale in [1., 1.25, 1.5, 2.] {
+            for width in [360., 612.] {
+                for (label, mut n, default, unit) in [("大小", 100, 100, "%"), ("图标间距", 4, 6, "")] {
+                    let mut raw = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 100.))),
+                        ..Default::default()
+                    };
+                    raw.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().native_pixels_per_point = Some(scale);
+                    let out = ctx.run(raw, |ctx| {
+                        egui::CentralPanel::default().show(ctx, |ui| {
+                            crate::extras::settings_apply_style(ui);
+                            dock_slider(ui, label, &mut n, 2..=140, 1., default, unit);
+                        });
+                    });
+                    let axis = out.shapes.iter().find_map(|s| match &s.shape {
+                        egui::Shape::Circle(c) => Some(c.center.y),
+                        _ => None,
+                    }).expect("slider handle");
+                    let mut count = 0;
+                    for item in &out.shapes {
+                        if let egui::Shape::Text(text) = &item.shape {
+                            let y = text.pos.y + text.galley.mesh_bounds.center().y;
+                            let err = (axis - y).abs() * scale;
+                            assert!(err <= 1.01, "{} error {err} px at {scale}x {width}", text.galley.text());
+                            count += 1;
+                        }
+                    }
+                    assert_eq!(count, 3);
+                }
+            }
+        }
+    }
 }
 
 fn dock_buttons()->[(Action,&'static str);15]{

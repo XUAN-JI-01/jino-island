@@ -100,7 +100,14 @@ impl Raster {
 }
 
 fn orient(from: Pos2,to: Pos2,at: Pos2) -> f32 {
-    (to.x-from.x)*(at.y-from.y)-(to.y-from.y)*(at.x-from.x)
+    // Evaluate a shared edge from the sample, so reversing the endpoints
+    // exactly negates the result even at fractional DPI. The top-left rule
+    // then blends every translucent pixel exactly once.
+    let ax=f64::from(from.x)-f64::from(at.x);
+    let ay=f64::from(from.y)-f64::from(at.y);
+    let bx=f64::from(to.x)-f64::from(at.x);
+    let by=f64::from(to.y)-f64::from(at.y);
+    (ax*by-ay*bx) as f32
 }
 
 fn paint_triangle(pixels:&mut [Pixel], stride:usize, mut vertices:[&epaint::Vertex;3],

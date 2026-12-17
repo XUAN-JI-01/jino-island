@@ -61,21 +61,9 @@ impl State {
         }
         let (light, mixed) = self.brightness.levels(target);
         let muted = env.volume.is_some_and(|(_, m)| m);
-        for (i, y, level, title, ink) in [
-            (
-                1usize,
-                95.,
-                light,
-                crate::tr!("亮度", "Brightness"),
-                Color32::from_rgb(255, 172, 64),
-            ),
-            (
-                0,
-                114.,
-                env.volume.map(|(v, _)| v.min(100) as u8),
-                crate::tr!("音量", "Volume"),
-                Color32::from_rgb(107, 198, 255),
-            ),
+        for (i, y, level, title) in [
+            (1usize,95.,light,crate::tr!("亮度","Brightness")),
+            (0,114.,env.volume.map(|(v,_)|v.min(100) as u8),crate::tr!("音量","Volume")),
         ] {
             if slot != 3-i { continue; }
             let icon = if level.is_some() {
@@ -106,9 +94,9 @@ impl State {
                 }
             }
             let (x,w)=(43.,58.);
-            let rail=c.clipped(x,y-7.,w,14.);
-            rail.fill(x,y-7.,w,14.,7.,crate::paint::alpha(theme::WHITE,0.082));
+            let rect=[x,y-7.,w,14.];
             let Some(v) = level else {
+                super::level_surface(c,rect,0.,false,false,|_,_|{});
                 if c.hit(42., y - 9., 59., 18., ("home-unavailable", i))
                     .on_hover_text(format!("{} · 暂不可用", title))
                     .clicked()
@@ -138,18 +126,10 @@ impl State {
             let shown = point.map_or(v, |p| {
                 (((c.to_local(p).x - x) / w * 100.).round() as u8).clamp(minimum, 100)
             });
-            let filled = w * shown as f32 / 100.;
-            if filled>0.{
-                let tint=if i==0 && muted && point.is_none(){theme::GRAY}else{ink};
-                rail.clipped(x,y-7.,filled,14.).fill(x,y-7.,w,14.,7.,crate::paint::alpha(tint,0.81));
-            }
             let readout=format!("{shown}%");
-            let label=|face:&Card,color|face.centered_text(x+w*0.5,y,&readout,8.6,W::Bold,color,H::Center);
-            if filled>0. {label(&rail.clipped(x,y-7.,filled,14.),Color32::from_rgb(12,26,36));}
-            if filled<w {label(&rail.clipped(x+filled,y-7.,w-filled,14.),theme::WHITE);}
-            if r.hovered() || point.is_some() {
-                rail.stroke(x+0.5,y-6.5,w-1.,13.,6.5,0.8,crate::paint::alpha(theme::WHITE,0.39));
-            }
+            super::level_surface(c,rect,shown as f32/100.,false,i==0 && muted && point.is_none(),|face,color|{
+                face.centered_text(x+w*0.5,y,&readout,8.6,W::Bold,color,H::Center);
+            });
             if c.live && (r.drag_stopped() || r.clicked()) && point.is_some() {
                 if i == 0 {
                     cmds.push(Cmd::SetVolume(shown.into()));
@@ -157,7 +137,6 @@ impl State {
                     self.set_brightness(ctx, target, shown);
                 }
             }
-            crate::visual::control_light(c,c.rect(x,y-7.,w,14.),7.);
             r.on_hover_text(format!("{title}  {shown}%"));
         }
     }

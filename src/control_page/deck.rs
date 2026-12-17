@@ -107,7 +107,6 @@ pub(crate) fn pill(c: &Card, x: f32, y: f32, w: f32, h: f32, active: bool, hot: 
             },
         ),
     );
-    crate::visual::control_light(c,c.rect(x,y,w,h),h*0.5);
 }
 pub(super) fn radio_tile(c: &Card, index: usize, state: RadioState, busy: bool) -> Press {
     let (x, y) = (143., TOP + 60. * index as f32);
@@ -233,11 +232,7 @@ pub(super) enum Slide {
     Details,
 }
 pub(super) fn vertical(c: &Card, index: usize, a: ReadingLevel, preview: &mut Option<u8>) -> Slide {
-    let (x, name, ink) = if index == 0 {
-        (319., "音量", ACCENT)
-    } else {
-        (274., "亮度", Color32::from_rgb(255, 191, 93))
-    };
+    let (x,name)=if index==0 {(319.,crate::tr!("音量","Volume"))}else{(274.,crate::tr!("亮度","Brightness"))};
     let w = 38.;
     let r = c
         .hit_drag(
@@ -252,15 +247,6 @@ pub(super) fn vertical(c: &Card, index: usize, a: ReadingLevel, preview: &mut Op
     let old = a.value.unwrap_or(0);
     let ready = !a.busy && a.value.is_some() && c.live;
     r.widget_info(|| WidgetInfo::slider(ready, old.into(), name));
-    pill(
-        c,
-        x - w / 2.,
-        TOP,
-        w,
-        END - TOP,
-        false,
-        r.hovered() || r.has_focus(),
-    );
     let mut result = Slide::None;
     let dragging = r.dragged() || r.drag_stopped();
     // Once the detail view has opened, do not interpret later motion as a level change.
@@ -283,17 +269,6 @@ pub(super) fn vertical(c: &Card, index: usize, a: ReadingLevel, preview: &mut Op
     } else {
         v as f32 / 100.
     };
-    let y = END - fill * (END - TOP);
-    if fill > 0. {
-        c.clipped(x - w / 2., y, w, END - y).fill(
-            x - w / 2.,
-            TOP,
-            w,
-            END - TOP,
-            w * 0.5,
-            paint::alpha(ink, 0.76),
-        );
-    }
     let label = if a.value.is_none() {
         if a.busy {
             "…".to_string()
@@ -307,15 +282,11 @@ pub(super) fn vertical(c: &Card, index: usize, a: ReadingLevel, preview: &mut Op
     } else {
         format!("{v}%")
     };
-    let contrast = |at: f32| {
-        if at > y + 1. {
-            Color32::from_rgb(14, 31, 40)
-        } else {
-            theme::WHITE
-        }
-    };
-    c.centered_text(x, 85., &label, 10., W::Semibold, contrast(85.), H::Center);
-    glyph(c, index + 2, x, 160., contrast(160.));
+    level_surface(c,[x-w/2.,TOP,w,END-TOP],fill,true,false,|face,ink|{
+        face.centered_text(x,85.,&label,10.,W::Semibold,ink,H::Center);
+        glyph(face,index+2,x,160.,ink);
+    });
+    if r.has_focus(){c.stroke(x-w/2.-1.,TOP-1.,w+2.,END-TOP+2.,w/2.+1.,0.9,ACCENT);}
     let gesture = press(c, &r, x, 160., 13.);
     if matches!(gesture, Press::Details) || (!ready && matches!(gesture, Press::Tap)) {
         result = Slide::Details;

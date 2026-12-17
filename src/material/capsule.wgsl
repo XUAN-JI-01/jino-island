@@ -26,12 +26,13 @@ fn button_surface(pixel: vec2<f32>, dpi: f32) -> ButtonSurface {
         let cover = clamp(0.5 - boundary, 0.0, 1.0);
         if (cover > 0.0) {
             let rim = 1.0 - smoothstep(0.0, 1.2 * dpi, -boundary);
-            let hover = shape.z;
             let press = shape.w;
             let amount = mix(0.32, 1.0, shape.y) * cover;
             // The same press spring positions the native icon above this little lens.
             surface.displacement = (spring.xy * 0.65 - local * (0.025 + 0.045 * press)) * amount;
-            surface.reflection = amount * (0.027 + hover * 0.044 + rim * (0.13 + 0.10 * press));
+            // A stable material edge, independent of the pointer. Pressure
+            // changes lens depth and the contact shadow, never a cursor light.
+            surface.reflection = amount * (0.021 + rim * 0.137);
             surface.shade = amount * (0.038 + 0.055 * press);
         }
     }
@@ -94,16 +95,21 @@ fn material(input: MaterialIn) -> vec4<f32> {
     let focus = axis * min(0.056 + 0.020 * flex, 6.0 * dpi / max(1.0, length(axis)));
     let button = button_surface(pixel, dpi);
     let sample_pos = pixel + focus + ray.xy * (thickness / max(0.1, -ray.z)) + button.displacement;
-    let spread = dpi * (1.95 + 1.25 * opening - 0.74 * incline);
+    // Increase the diffusion under reading areas, keep the rim transparent.
+    // Sample gradients from existing taps so the transition costs no extra pass.
+    let interior = smoothstep(0.0, 0.84, 1.0 - incline);
+    let spread = dpi * mix(1.05, 2.55 + 1.72 * opening, interior);
     // The disc of a small aperture suppresses desktop subpixel fringing under text.
     // Scatter along the bevel tangent and across its normal. The footprint rotates
     // continuously around the end caps and narrows at the centre of the plate.
     let tangent_axis = vec2<f32>(-outward.y, outward.x);
     let aperture_a = mix(vec2<f32>(0.91,0.41),tangent_axis,incline) * spread * (1.0 + incline * 0.67);
     let aperture_b = mix(vec2<f32>(-0.41,0.91),outward,incline) * spread * (1.0 + incline * 0.30);
-    var rgb = 0.32 * sample_backdrop(sample_pos) + 0.17 * (
-        sample_backdrop(sample_pos + aperture_a) + sample_backdrop(sample_pos - aperture_a)
+    let center_sample = sample_backdrop(sample_pos);
+    let scatter = 0.25 * (sample_backdrop(sample_pos + aperture_a) + sample_backdrop(sample_pos - aperture_a)
         + sample_backdrop(sample_pos + aperture_b) + sample_backdrop(sample_pos - aperture_b));
+    let detail = smoothstep(0.015, 0.24, abs(capsule_luma(center_sample - scatter)));
+    var rgb = mix(center_sample, scatter, 0.42 + interior * (0.20 + 0.17 * detail));
     if (incline > 0.02) {
         let wide = 0.5 * (sample_backdrop(sample_pos + aperture_a*1.85 + aperture_b) +
             sample_backdrop(sample_pos - aperture_a*1.85 - aperture_b));
@@ -133,7 +139,8 @@ fn material(input: MaterialIn) -> vec4<f32> {
     let rim = 1.0 - smoothstep(0.16*dpi,1.32*dpi,depth);
     let shoulder = exp(-depth/max(1.25*dpi,bevel*0.39));
     let pool = 1.0 - smoothstep(0.0,0.32,abs(bevel_position-0.53));
-    let glint = rim*(0.10 + 0.39*key*key + 0.23*bounce*bounce)
+    let sweep = smoothstep(0.43, 1.0, facing) * (1.0 - smoothstep(0.8, 5.2, depth/dpi));
+    let glint = sweep * (0.045 + flex * 0.16) + rim*(0.10 + 0.39*key*key + 0.23*bounce*bounce)
               + shoulder*(0.026 + 0.085*key) + pool*(0.028+bounce*0.096);
     let shade = rim*(0.06+0.22*bounce+0.14*day) + shoulder*(0.025+0.075*bounce);
     rgb *= 1.0 - shade - button.shade;

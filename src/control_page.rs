@@ -10,6 +10,28 @@ use std::{
     sync::mpsc::{self, Receiver, TryRecvError},
     time::{Duration, Instant},
 };
+// Both orientations use one surface and one split for the ink. Keep these
+// colors together through palette mapping, including the light previews.
+fn level_surface(c:&Card, rect:[f32;4], fraction:f32, vertical:bool, muted:bool, draw:impl Fn(&Card,Color32)){
+    let [x,y,w,h]=rect;
+    let r=w.min(h)*0.5;
+    let pass=crate::skin_paint::shape_count(c.ui.ctx(),c.painter.layer_id());
+    let f=fraction.clamp(0.,1.);
+    c.fill(x,y,w,h,r,Color32::from_rgba_unmultiplied(43,44,48,213));
+    c.stroke(x,y,w,h,r,0.75,Color32::from_white_alpha(34));
+    let (lit,rest)=if vertical{
+        (c.clipped(x,y+h*(1.-f),w,h*f),c.clipped(x,y,w,h*(1.-f)))
+    }else{
+        (c.clipped(x,y,w*f,h),c.clipped(x+w*f,y,w*(1.-f),h))
+    };
+    if f>0. {
+        lit.fill(x,y,w,h,r,if muted{Color32::from_white_alpha(170)}else{Color32::WHITE});
+        draw(&lit,Color32::from_rgb(20,22,26));
+    }
+    if f<1. {draw(&rest,Color32::WHITE);}
+    crate::skin_paint::tone_since(c.ui.ctx(),c.painter.layer_id(),pass,|ink,_|ink);
+}
+
 mod brightness;
 use brightness::{Brightness, BrightnessDevice, Screen};
 mod proxy;
@@ -666,4 +688,32 @@ mod tests {
 
 impl State {
     pub(crate) fn dock_level(&self, target:Option<&str>)->Option<u8>{ self.brightness.levels(target).0 }
+}
+
+#[test]
+fn white_meter_has_split_ink_and_complete_ends(){
+    let ctx=egui::Context::default();
+    for vertical in [true,false]{
+        for fraction in [0.,0.05,0.38,0.5,0.67,0.85,1.] {
+            let mut samples=Vec::new();
+            let _=ctx.run(Default::default(),|ctx|{
+                egui::CentralPanel::default().show(ctx,|ui|{
+                    samples.clear();
+                    let c=Card::new(ui,egui::Pos2::ZERO,ui.clip_rect());
+                    let area=if vertical{[40.,40.,38.,112.]}else{[40.,40.,58.,14.]};
+                    let lines=std::cell::RefCell::new(Vec::new());
+                    level_surface(&c,area,fraction,vertical,false,|part,ink|{
+                        lines.borrow_mut().push((part.painter.clip_rect(),ink));
+                    });
+                    samples=lines.into_inner();
+                });
+            });
+            assert_eq!(samples.len(),if fraction>0. && fraction<1.{2}else{1});
+            if samples.len()==2{
+                let (a,b)=(samples[0].0,samples[1].0);
+                assert!((if vertical{a.top()-b.bottom()}else{a.right()-b.left()}).abs()<0.001);
+                assert!(samples[0].1.r()<30 && samples[1].1==Color32::WHITE);
+            }
+        }
+    }
 }

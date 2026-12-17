@@ -110,18 +110,28 @@ impl App {
 
     pub(crate) fn go(&mut self, page:usize, dir:f32) {
         if !self.module_on(page){return;}
+        // Only crossfade when two real pages share an already open surface.
+        // A newly revealed card must never display the last hidden page behind it.
+        let visible_page=self.open && self.desk.view==crate::capsule_desk::View::Original;
         self.desk.view=crate::capsule_desk::View::Original;
         self.clip_confirm_clear=None;
         self.desk.message_focus.take();
         self.desk.overflow=false;
+        if !visible_page {
+            self.page_from=page;
+            self.page_t0=self.t-f64::from(PAGE_TURN_DURATION);
+        }
         if page==self.page{return;}
         if self.drag_departing {self.drag_saved.take();self.drag_departing=false;}
         self.music_volume_open=false;
         self.subpage.take();
         let e=self.page_e();
         let offset=self.page_slide_offset(e);
-        self.page_from=std::mem::replace(&mut self.page,page);
-        (self.page_from_elapsed,self.page_from_offset,self.page_t0,self.page_dir)=(e,offset,self.t,dir);
+        let old=std::mem::replace(&mut self.page,page);
+        if visible_page {
+            self.page_from=old;
+            (self.page_from_elapsed,self.page_from_offset,self.page_t0,self.page_dir)=(e,offset,self.t,dir);
+        }
         self.cancel_edit();
         if page==CALENDAR_PAGE{self.request_calendar_month(false);}
         self.dots_target();

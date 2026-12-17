@@ -16,6 +16,7 @@ use std::{
 };
 pub(crate) mod art;
 mod motion;
+pub(crate) use motion::lift as light_spring;
 #[cfg(windows)]
 mod tray;
 #[cfg(windows)]
@@ -441,6 +442,7 @@ impl App {
         } else {
             clock_text(&env.clock, self.settings.clock_12h)
         };
+        let particles=self.settings.dabai.atmosphere.edge_particles && self.dabai.colors.contrast.is_none();
         let state = &mut self.dabai.taskbar;
         if state.status.date != env.today {
             state.status.date.clone_from(&env.today);
@@ -639,7 +641,10 @@ impl App {
                 (x+l..x+r).contains(&px) && (y+t..y+b).contains(&py)
             })
         });
-        let active = over_frame || pointer.is_some_and(|(dx, dist)| {
+        let over_lift=cursor.is_some_and(|(px,py)|live.placement.is_some_and(|(x,y,..)|{
+            live.spill[0].is_some_and(|[l,t,r,b]|(x+l..x+r).contains(&px) && (y+t..y+b).contains(&py))
+        }));
+        let active = over_frame || over_lift || pointer.is_some_and(|(dx, dist)| {
             dx < layout.width / 2. + 6. && (-3.0..=layout.height + 16.).contains(&dist)
         });
         let at_edge = pointer
@@ -648,7 +653,7 @@ impl App {
         if !pref.fold
             || engaged
             || (active
-                && (live.entered.elapsed().as_secs_f32() <= 0.68
+                && (over_frame || over_lift || live.entered.elapsed().as_secs_f32() <= 0.68
                     || pointer.is_some_and(|(dx, d)| dx < 50. && d < 27.)))
         {
             live.entered = now;
@@ -683,13 +688,11 @@ impl App {
         // Clip a stable native envelope instead of reallocating the swapchain
         // on every spring frame. Only the rounded visible region accepts input.
         let room = motion::Stretch::room(layout, available);
-        let focus = cursor.filter(|_| over_frame).map(|(px,_)| (px-mid) as f32 / scale + layout.width * 0.5);
-        layout.stretch = live.hover.advance(ctx, layout, room, focus, engaged, motion && expanded && t >= 0.999);
-        let size = if closed {
-            vec2(68., 12.)
-        } else {
-            vec2(layout.width, layout.height) + room
-        };
+        let focus = cursor.filter(|_| expanded && (over_frame || over_lift)).map(|(px,_)| (px-mid) as f32 / scale + layout.width * 0.5);
+        layout.stretch = live.hover.advance(ctx, layout, room, focus, engaged, motion);
+        // Keep the backing surface and the input coordinate system fixed even
+        // at rest. Only the clip shrinks to the 68 x 12 folded handle.
+        let size=vec2(layout.width,layout.height)+room;
         let (w, h) = (
             (size.x * scale).round() as i32,
             (size.y * scale).round() as i32,
@@ -766,14 +769,16 @@ impl App {
                         key.4,
                     );
                     let colors = view::paint_capsule(ui, handle, look);
-                    if t < 0.999 {
+                    crate::visual::transition_particles(ui.painter(),handle,handle.height()*0.5,expanded,particles && motion);
+                    if !expanded || t < 0.99 {
                         if folded && ui.rect_contains_pointer(handle) {
                             live.entered = Instant::now();
                             child.request_repaint();
+                            child.request_repaint_of(egui::ViewportId::ROOT);
                         }
                         // Scale all icons together with the capsule; keep hit targets
                         // dormant while their rendered positions are changing.
-                        let k = ((t - 0.18) / 0.68).clamp(0., 1.);
+                        let k = ((t - 0.22) / 0.63).clamp(0., 1.);
                         let alpha = k * k * (3. - 2. * k);
                         let center = handle.center();
                         if alpha < 1. {
@@ -781,7 +786,7 @@ impl App {
                             ui.painter().rect_filled(Rect::from_center_size(center,vec2(width,2.5)),1.25,crate::paint::alpha(colors.1,1.-alpha));
                         }
                         if alpha > 0. {
-                            let s = (handle.width() / b.width()).min(handle.height() / b.height());
+                            let s = (handle.width() / b.width()).min(handle.height() / b.height()).min(1.);
                             let transform = egui::emath::TSTransform::new(
                                 center.to_vec2() - b.center().to_vec2() * s,
                                 s,
@@ -812,7 +817,7 @@ impl App {
         if action.is_some() && action != Some(Action::Tray) {
             live.panel.close();
         }
-        if action.is_some() || live.panel.open || state.stack_open || state.drag.is_some() || t < 0.999 {
+        if action.is_some() || live.panel.open || state.stack_open || state.drag.is_some() || !expanded || t < 0.99 {
             live.windows.close();
         } else {
             let target = state.hover_app.map(|(idx, rect)| (idx, x + (rect.center().x * scale).round() as i32));

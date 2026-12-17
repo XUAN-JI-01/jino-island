@@ -1857,9 +1857,17 @@ impl App {
         }
         self.seams(&painter, body, flare, flare_h, radius);
         let center_guide=self.paint_center_rim(&painter, body, panel, flare, flare_h, radius, env.screen);
-        if !env.screen_locked && !env.fullscreen_hidden && self.dabai.colors.contrast.is_none() {
-            crate::visual::pointer_light(&painter,body,radius,env.cursor.or_else(||ctx.pointer_hover_pos()));
+        let optical=!quiet && self.dabai.colors.contrast.is_none();
+        let motion=bar::animations_enabled() && ctx.style().animation_time>0.;
+        if optical && crate::visual::strip_can_glow(self.open,p,self.dabai.peek.is_some(),body) {
+            let cursor=env.cursor.or_else(||ctx.pointer_hover_pos()).filter(|p|body.contains(*p));
+            let dark=if self.effective_skin()==model::Skin::Liquid && self.glassy(){!self.liquid_light}
+                else{self.settings.settings_theme.dark(self.dabai.colors.dark)};
+            let accent=if self.new_year(){Color32::from_rgb(255,217,129)}else if dark{crate::visual::SIGNAL}else{Color32::from_rgb(0,92,170)};
+            crate::visual::bar_light(ui,&painter,body,cursor,accent,motion);
         }
+        crate::visual::transition_particles(&painter,body,radius,self.open,
+            optical && motion && self.settings.dabai.atmosphere.edge_particles && !strip_settled);
         let content_from=crate::skin_paint::shape_count(&ctx,layer);
 
         // 内容只随形体「揭开」：不缩放，按面板裁剪，到 55% 才开始淡入

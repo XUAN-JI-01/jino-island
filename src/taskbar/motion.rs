@@ -48,31 +48,43 @@ pub(super) struct Spring {
     x: f32,
     v: f32,
     time: Option<f64>,
+    goal: f32,
 }
 impl Spring {
     fn update(&mut self, target: f32, now: f64, enabled: bool) -> bool {
+        self.integrate(target,now,enabled,17.,19.)
+    }
+    fn fold(&mut self, target: f32, now: f64, enabled: bool) -> bool {
+        self.integrate(target, now, enabled, 11.8, 12.5)
+    }
+    fn integrate(&mut self,target:f32,now:f64,enabled:bool,decay:f32,frequency:f32)->bool {
+        let changed=self.goal!=target;
+        self.goal=target;
         let Some(last) = self.time.replace(now) else {
             self.x = target;
             return false;
         };
-        let dt = (now - last).clamp(0., 0.04) as f32;
-        if !enabled || ((self.x - target).abs() < 0.001 && self.v.abs() < 0.02) {
+        // An edge wake can follow hundreds of milliseconds asleep. That time
+        // belongs to the stationary frame, never debit it to a brand new goal.
+        let elapsed=(now-last).max(0.);
+        let dt=if changed && elapsed>0.024 {1./90.}else{elapsed.min(1./30.) as f32};
+        if !enabled || ((self.x - target).abs() < 0.0002 && self.v.abs() < 0.005) {
             self.x = target;
             self.v = 0.;
             return false;
         }
         // Closed form of a damped oscillator. Preserve velocity on direction changes.
-        let (s, c) = (19. * dt).sin_cos();
-        let envelope = (-17. * dt).exp();
+        let (s, c) = (frequency * dt).sin_cos();
+        let envelope = (-decay * dt).exp();
         let delta = self.x - target;
-        let b = (self.v + 17. * delta) / 19.;
+        let b = (self.v + decay * delta) / frequency;
         let d = delta * c + b * s;
         self.x = target + envelope * d;
-        self.v = envelope * (19. * (b * c - delta * s) - 17. * d);
+        self.v = envelope * (frequency * (b * c - delta * s) - decay * d);
         true
     }
     pub(super) fn advance(&mut self, ctx: &egui::Context, expanded: bool, motion: bool) -> f32 {
-        if self.update(
+        if self.fold(
             if expanded { 1. } else { 0. },
             ctx.input(|i| i.time),
             motion,
@@ -82,7 +94,7 @@ impl Spring {
         self.x.clamp(-0.08, 1.09)
     }
 }
-pub(super) fn lift(ui: &Ui, id: egui::Id, target: f32, animate: bool) -> f32 {
+pub(crate) fn lift(ui: &Ui, id: egui::Id, target: f32, animate: bool) -> f32 {
     if !animate {
         return target;
     }
@@ -99,16 +111,39 @@ pub(super) fn lift(ui: &Ui, id: egui::Id, target: f32, animate: bool) -> f32 {
     x
 }
 pub(super) fn bounds(b: Rect, t: f32, bottom: bool) -> Rect {
-    let k = t.clamp(0., 1.);
-    let size=vec2(68.,12.)*(1.-k)+b.size()*k+
-        vec2(100.,24.)*t.min(0.)+vec2(170.,60.)*(t-1.).max(0.);
+    // Match both tangents at the two spring crossings. Linear clamping
+    // made wide docks appear to collide with an invisible wall at t=1.
+    let axis=|small:f32,large:f32,lo:f32,hi:f32|{
+        let span=(large-small).max(0.);
+        let a=lo.min(span);
+        let b=hi.min(span);
+        if t<=0.{return small+t*a;}
+        if t>=1.{return large+(t-1.)*b;}
+        // The spring already eases the motion. Match its rebound tangents
+        // near each end without multiplying velocity through the middle.
+        let edge=0.13;
+        let slope=(span-edge*(a+b)*0.5)/(1.-edge);
+        if t<edge{return small+a*t+(slope-a)*t*t/(2.*edge);}
+        let u=1.-t;
+        if u<edge{return large-b*u-(slope-b)*u*u/(2.*edge);}
+        small+slope*t+(a-slope)*edge*0.5
+    };
+    let size=vec2(axis(68_f32.min(b.width()),b.width(),100.,170.),axis(12.,b.height(),24.,60.));
     let top = if bottom { b.bottom() - size.y } else { b.top() };
     Rect::from_min_size(pos2(b.center().x - size.x * 0.5, top), size)
 }
 pub(super) fn pixels(r: Rect, b: Rect, w: i32, h: i32) -> [i32; 4] {
-    let x = |x: f32| ((x - b.left()) * w as f32 / b.width()).round() as i32;
+    // Round the span once. Rounding two half-pixel edges separately on
+    // an odd-sized viewport can alternate the handle between 67 and 69 px.
+    let scale = w as f32 / b.width();
+    let width = ((r.width() * scale).round() as i32).clamp(0, w);
+    let left = if (r.center().x - b.center().x).abs() < 0.001 {
+        (w - width) / 2
+    } else {
+        (((r.center().x - b.left()) * scale - 0.5 * width as f32).round() as i32).clamp(0, w - width)
+    };
     let y = |y: f32| ((y - b.top()) * h as f32 / b.height()).round() as i32;
-    [x(r.left()), y(r.top()), x(r.right()), y(r.bottom())]
+    [left, y(r.top()), left + width, y(r.bottom())]
 }
 
 #[test]
@@ -269,13 +304,13 @@ fn opening_and_closing_have_two_sided_settling(){
     let b=Rect::from_min_size(pos2(0.,0.),vec2(502.,60.));
     for hz in [60.,120.,144.] {
         let mut spring=Spring::default();
-        spring.update(0.,0.,true);
+        spring.fold(0.,0.,true);
         for (i,target) in [1.,0.].into_iter().enumerate(){
             let mut crossed=false;
             let mut returned=false;
             let nominal=bounds(b,target,true);
             for n in 1..=hz as usize {
-                spring.update(target,i as f64+n as f64/hz,true);
+                spring.fold(target,i as f64+n as f64/hz,true);
                 let r=bounds(b,spring.x,true);
                 assert!((r.bottom()-b.bottom()).abs()<0.001 && r.height()>=10.);
                 let diff=(r.width()-nominal.width())*(target*2.-1.);
@@ -285,5 +320,54 @@ fn opening_and_closing_have_two_sided_settling(){
             assert!(crossed && returned);
             assert!((spring.x-target).abs()<0.001);
         }
+    }
+}
+
+
+#[test]
+fn idle_wake_does_not_spend_sleep_time_on_motion(){
+    for start in [0.,1.] {
+        let mut s=Spring::default();
+        s.fold(start,0.,true);
+        s.fold(1.-start,3.,true);
+        assert!((s.x-start).abs()<0.03);
+        let previous=s.x;
+        let speed=s.v;
+        s.fold(start,3.,true);
+        assert!((previous-s.x).abs()<0.0001 && (speed-s.v).abs()<0.0001);
+    }
+}
+
+#[test]
+fn folding_crossings_have_continuous_speed(){
+    let b=Rect::from_min_size(pos2(0.,10.),vec2(1216.,64.));
+    for bottom in [true,false]{
+        for t in [0.0f32,1.]{
+            let size=|dt:f32|bounds(b,t+dt,bottom).size();
+            let diff=(size(0.001)-size(0.))-(size(0.)-size(-0.001));
+            assert!(diff.length()<0.008,"{diff:?}");
+        }
+    }
+}
+
+#[test]
+fn folding_is_even_and_quiet_on_odd_windows() {
+    let canvas = Rect::from_min_size(egui::Pos2::ZERO, vec2(841., 156.));
+    let body = Rect::from_center_size(canvas.center(), vec2(721., 56.));
+    for width in [67.8, 68., 68.2] {
+        let r = Rect::from_center_size(canvas.center(), vec2(width, 12.));
+        assert_eq!(pixels(r, canvas, 841, 156), [386, 72, 454, 84]);
+    }
+    for target in [0., 1.] {
+        let mut spring = Spring::default();
+        spring.fold(1. - target, 0., true);
+        let mut previous = bounds(body, spring.x, true).width();
+        for n in 1..=60 {
+            spring.fold(target, n as f64 / 60., true);
+            let width = bounds(body, spring.x, true).width();
+            assert!((width - previous).abs() < 105.);
+            previous = width;
+        }
+        assert_eq!(previous, bounds(body, target, true).width());
     }
 }

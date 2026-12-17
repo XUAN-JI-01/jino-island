@@ -887,6 +887,5 @@ impl Card<'_> {
         let ink=if selected||hover{accent}else{theme::WHITE};
         self.fill(x,y,w,h,r,alpha(ink,if selected {0.17}else if hover{0.11}else{0.055}));
         self.stroke(x,y,w,h,r,0.8,alpha(ink,if hover{0.28}else if selected{0.33}else{0.105}));
-        crate::visual::control_light(self,self.rect(x,y,w,h),r);
     }
 }

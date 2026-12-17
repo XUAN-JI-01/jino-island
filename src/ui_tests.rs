@@ -1826,6 +1826,10 @@ fn bottom_dock_hover_opens_upward_with_stable_edge_and_visible_header() {
     for shape in crate::model::IslandShape::ALL {
         let mut h=H::new();
         h.app.settings.dock=crate::model::Dock::Bottom;
+        h.app.settings.dabai.home_enabled=false;
+        h.app.settings.visible_pages.fill(false);
+        h.app.settings.visible_pages[0]=true;
+        h.app.dabai.last_tab=Some(crate::dabai::Tab::Page(0));
         h.app.settings.island_shape=shape;
         for _ in 0..60 {h.frame(vec![]);}
         let body=|h:&H|h.app.island_rect(win,h.app.w.pos,h.app.h.pos);
@@ -1843,8 +1847,12 @@ fn bottom_dock_hover_opens_upward_with_stable_edge_and_visible_header() {
         let panel=body(&h);
         assert!(animated && h.app.open && panel.top()<start.top()-60.0);
         assert!(h.region.contains(panel.center()) && h.hit.contains(panel.center()));
+        // Test a real card title. Dates belong to the calendar, never the header.
         assert!(h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)
-            if t.galley.text()=="10月28日 周三" && s.clip_rect.contains(t.visual_bounding_rect().center()))));
+            if t.galley.text()=="音乐播放" && s.clip_rect.contains_rect(t.visual_bounding_rect())
+               && (t.visual_bounding_rect().center().x-panel.center().x).abs()<=1.)));
+        assert!(!h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t)
+            if t.galley.text()=="10月28日 周三")));
         h.cursor=None;
         for _ in 0..120 {h.frame(vec![]);}
         assert!(!h.app.open && (body(&h).top()-start.top()).abs()<1.0);
@@ -12673,3 +12681,63 @@ fn jino_liquid_navigation_uses_visible_icon_textures() {
 
 #[path = "home_layout_ui_tests.rs"]
 mod home_layout_ui_tests;
+
+#[test]
+fn resident_reflection_never_enters_the_open_card() {
+    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.settings.skin=crate::model::Skin::Classic;
+    h.app.settings.island_shape=crate::model::IslandShape::Pill;
+    let cursor=Pos2::new(WIN_W/2.,14.);
+    let reflections=|h:&H|h.shapes.iter().filter(|s|matches!(&s.shape,
+        egui::Shape::Mesh(m) if m.vertices.len()==49*5 && m.indices.len()==48*4*6)).count();
+    for _ in 0..60{h.frame(vec![]);}
+    assert_eq!(reflections(&h),0);
+    h.hover(cursor,0.22);
+    assert_eq!(reflections(&h),1);
+    h.hover(cursor,1.);
+    assert!(h.app.open);
+    assert_eq!(reflections(&h),0);
+    for x in [-72.,0.,144.]{
+        h.hover(Pos2::new(WIN_W/2.+x,95.),0.05);
+        assert_eq!(reflections(&h),0);
+    }
+}
+
+#[test]
+#[ignore="Use a private display fixture for transition frames"]
+fn island_optics_review(){
+    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let dest=std::path::PathBuf::from(std::env::var_os("CAPSULE_DESK_SHOTS").unwrap());
+    let mut h=H::new();
+    h.app.settings.skin=crate::model::Skin::Classic;
+    h.app.settings.dabai.atmosphere.edge_particles=true;
+    h.app.settings.visible_pages.fill(true);
+    h.system_volume=Some((38,false));
+    let mut raster=feature_raster();
+    let p=Some(Pos2::new(WIN_W*0.5,14.));
+    for (name,n,cursor) in [("base",55,None),("reflection",12,p),("emission",16,p),("open",45,p),("shrink",16,None),("settle",42,None)]{
+        shoot_feature(&mut h,&mut raster,&dest,&format!("optics-{name}"),n,cursor,"2026-12-08");
+    }
+}
+
+#[test]
+fn opening_performance_does_not_reveal_music_underneath(){
+    let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut h=H::new();
+    h.app.settings.visible_pages.fill(true);
+    for _ in 0..45{h.frame(vec![]);}
+    assert!(!h.app.open);
+    h.app.show_page(crate::app::PERFORMANCE_PAGE);
+    let mut visible=false;
+    for _ in 0..32{
+        h.frame(vec![]);
+        for shape in &h.shapes{
+            if let egui::Shape::Text(text)=&shape.shape{
+                visible|=text.galley.text()=="系统性能";
+                assert!(!matches!(text.galley.text(),"暂无音乐"|"音乐播放"));
+            }
+        }
+    }
+    assert!(visible);
+}

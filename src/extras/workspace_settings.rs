@@ -249,6 +249,8 @@ impl App {
             ui.separator();
             setting_row(ui,crate::tr!("灵动条流光","Strip glow"),crate::tr!("默认沿用小岛材质。开启后，收起时显示彩色流光。","Use a colourful glow instead of the island finish when collapsed."),&mut self.settings.dabai.atmosphere.strip_light);
             ui.separator();
+            setting_row(ui,crate::tr!("边缘粒子","Edge particles"),crate::tr!("灵动岛和任务栏展开、收回时，边缘短暂亮起微粒。","Brief sparks at the edges during island and dock transitions."),&mut self.settings.dabai.atmosphere.edge_particles);
+            ui.separator();
             let mut pet = self.settings.pet;
             if setting_row(
                 ui,
