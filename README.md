@@ -1,131 +1,99 @@
-# Jino的小岛
+<p align="center">
+  <a href="https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-Liquid-Glass-1080p60.mp4"><img src="docs/images/liquid/cover.webp" width="100%" alt="Jino 的小岛 · Windows 10 / 11 · 液态玻璃主题首页 · 点击下载 59 秒实机演示"></a>
+</p>
 
-**Windows 10 / 11 x64 · V1.2.17 光感分区与设置整理 · XUAN-JI**
+<p align="center">
+  <strong><a href="https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-Island-v1.2.17-windows-x64-Setup.exe">下载 Windows x64 安装包</a></strong>　·　<a href="https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-Island-v1.2.17-windows-x64.zip">便携版 ZIP</a>　·　<a href="https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-Liquid-Glass-1080p60.mp4">演示视频 MP4 · 1080p60</a>　·　<a href="docs/AI-INSTALL.md">让 AI 帮我安装</a>
+</p>
 
-Jino 住在屏幕边缘。听歌时，它戴上耳机，陪你看一行歌词。专注时，把它收成一条进度条。想调音量、看日历或打开常用应用，把鼠标移到那双点阵眼睛上就好。
+# Jino 的小岛
 
-[下载安装包](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-Island-v1.2.17-windows-x64-Setup.exe)　[便携版 ZIP](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-Island-v1.2.17-windows-x64.zip)　[让 AI 帮我安装](docs/AI-INSTALL.md)　[设计规范](DESIGN.md)　[本版更新](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.2.17)
+写东西时，你可以留在当前窗口，抬眼看一句歌词、读完 AI 的回复，或确认离下次会议还有多久。鼠标移到 Jino 的点阵眼睛上，小岛就会展开，露出你自己排好的首页。
 
-## 单击切换，长按展开
+> **试试画面里的液态玻璃**　首次启动是黑色经典胶囊。在「设置 → 外观」选择「液态玻璃」，就能看到桌面颜色沿岛的边缘折射。在「光感与动效」里可以分别开关「沉浸光感」和「交互粒子」。
 
-<p align="center"><img src="docs/images/v1.2.14/controls.png" width="48%" alt="系统控制卡的音乐、连接、亮度和音量"> <img src="docs/images/v1.2.8/wifi.png" width="48%" alt="长按无线开关打开网络选项"></p>
+## 指针移到哪里，光就跟到哪里
 
-听歌时可以在同一张卡里切歌、调音量和亮度。单击 Wi-Fi 或蓝牙切换状态，长按约半秒或右键查看选项。连接多台显示器时，长按亮度滑杆选择要调整的屏幕。
+<p align="center"><img src="docs/images/liquid/light.webp" width="49%" alt="沉浸光感，指针移到月亮按钮时，旁边滑杆靠近指针的一侧也亮起来"> <img src="docs/images/liquid/levels.webp" width="49%" alt="交互粒子，调节音量和亮度时，细小光点沿白色填充边缘流动"></p>
 
-## 展开首页，常用信息一眼可见
+**沉浸光感**　把指针慢慢移向月亮按钮，留意旁边的音量条。两者相邻的边缘会一起亮起来，按下时更亮，松手后回到悬停亮度。首页组件、系统性能卡片和其他灵动卡里的按钮也会响应。选中的开关和页签跟随 Windows 强调色。
 
-<p align="center"><img src="docs/images/v1.2.14/home.png" width="680" alt="经典主题首页，时间、日历、快捷控制与设备"></p>
+**交互粒子**　音量和亮度条平时是半透明的白色，透出桌面的色彩。拖动时，细小的光点贴着填充边缘移动。
 
-左侧是时间、Jino 和 CPU 走势，日历显示在中间。调节亮度或音量，直接拖动右侧滑块。底部保留常用应用。已保存的自定义布局会继续使用。
+单击 Wi-Fi 或蓝牙可以切换状态，长按或右键查看更多选项。接了多台显示器，长按亮度条就能选屏幕。
 
-## 自己安排悬浮任务栏
+### 清空消息，光点从字里散开
 
-<p align="center"><img src="docs/images/v1.2.15/dock.png" alt="左侧为开始和搜索，中间为固定应用，右侧为系统入口和时钟"></p>
+<img src="docs/images/liquid/clear.webp" width="100%" alt="消息卡中的通知从原位置散成粒子，清空后露出玻璃下的桌面">
 
-在 **设置 → 任务栏** 打开「显示悬浮任务栏」。鼠标经过时，整条胶囊随指针伸展，相邻图标向两侧让开。在运行中的应用上稍停，移入预览后点击想切换的窗口。点击缩略图右上角可关闭该窗口。多个窗口可翻页，移开鼠标或按 Esc 收起预览。
+点右上角的清空按钮，每条通知都会在原地化成光点。清空 AI 提醒也有相同的反馈。想看慢放，可以把[演示视频](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-Liquid-Glass-1080p60.mp4)拖到 **00:21**。
 
-任务栏可以跟随主屏、指定屏幕、所有屏幕，或随指针在屏幕边缘停留切换。按需开启 Win + 1 到 9，可按任务栏上的顺序切换应用。右键图标可固定、取消固定、打开属性，或调用 Windows 提供的跳转列表。
+## 听歌时，Jino 会戴上耳机
 
-单击开始图标打开常用应用，点放大镜搜索。启用 Alt + 空格后，按快捷键可在鼠标所在屏幕的指针附近打开搜索。文件堆栈支持弧形和列表两种排列。点状态圆环打开系统控制，滚轮调音量。右键空白位置进入设置。
+<img src="docs/images/liquid/lyrics.webp" width="100%" alt="收起时点阵 Jino 戴上耳机，歌词逐句切换，展开后显示播放控制">
 
-点上箭头打开小岛托盘，移开鼠标或按 Esc 就能收起。Windows 没有提供可用图标时，面板会列出运行中的应用。
+收起时只留一行同步歌词和律动条。长句会在岛内滚动。点歌词或律动条，展开封面、上下句和播放控制。网易云音乐没给出完整时间时，小岛会尝试从播放控件和歌词的时长标签补全。看到「估算」时，点当前歌词可以校准进度。
 
-收起的小岛与任务栏共用随鼠标移动的边缘反光。展开后，将鼠标移入首页卡片、系统性能卡片或灵动卡按钮，当前区域和相邻控件靠近指针的一侧就会亮起。按下时更亮，松开后保持悬停亮度，移开后淡出。已开启的无线开关和当前页签跟随 Windows 强调色。首页和控制中心的滑杆平时透出背景，调节音量和亮度时，光点沿半透明白色填充的边缘流动。清空消息和 AI 提醒时，光点从原来的内容位置散开。可在「设置 → 外观 → 交互粒子」中关闭。
+## AI 回了什么，还剩多少额度
 
-任务栏跟随小岛主题，大小和固定的应用可单独设置。支持导入可读取的 Windows 固定快捷方式。暗点表示运行中的应用，亮点表示当前应用。选「智能避让」后，窗口挡住它时自动隐藏。在对应的工作区边缘中央稍停就能唤出。默认关闭，开启后保留 Windows 自带任务栏。[查看任务栏设置](docs/images/v1.2.17/settings.png) · [使用方法](使用说明.md)
+<p align="center"><img src="docs/images/liquid/agent.webp" width="49%" alt="AI Agent 卡片显示 Codex 的示例会话回复和返回原对话的入口"> <img src="docs/images/liquid/quota.webp" width="49%" alt="AI 额度卡片并排展示 5 小时和本周的剩余额度"></p>
 
-点放大镜搜索应用与设置，留空查看本次运行最近打开的十项。在「通用 → 小岛搜索」可分别开启 Alt + 空格和 Everything 文件搜索。已有 Everything 实例时沿用其索引，否则默认只索引桌面、文档和下载目录。
+开启会话提醒后，在小岛里读完回复，点「原对话」就能接着聊。额度卡用两个圆环对照短周期和本周的剩余比例。首页可以单独放置 Codex、WorkBuddy 或即梦，也可以把它们放在一起。
 
-## 看日程，也看时间花在哪里
+<details>
+<summary>让信任的 AI 客户端查看日程、添加待办或启动专注</summary>
 
-<p align="center"><img src="docs/images/v1.2.9/calendar.png" width="48%" alt="左边的当日安排与右边的月历"> <img src="docs/images/v1.2.8/health.png" width="48%" alt="屏幕使用时间与应用分布"></p>
+在「设置 → AI Agent → 本机工具」允许本机调用，只打开你信任的客户端。保持小岛运行，在客户端刷新 MCP 或重启客户端。连接后可以试着问「我今天下午有什么安排？」工具可读取日程标题和时间、写入待办和提醒、控制专注。会话提醒可单独开启。
 
-在月历上点一天，左侧列出当天安排。日程多时可以滚动查看，底部的「添加日程」始终可见。「健康」中的屏幕使用时间可按应用查看今天和近七天的前台使用时长，默认关闭。启用后只在本机统计。
+</details>
 
-## 用圆环对比额度和电量
+## 一条跟着鼠标走的悬浮任务栏
 
-<p align="center"><img src="docs/images/v1.2.8/quota.png" width="48%" alt="两个周期的剩余额度"> <img src="docs/images/v1.2.7/devices.png" width="48%" alt="无线设备名称、电量与连接状态"></p>
+<img src="docs/images/liquid/dock.webp" width="100%" alt="液态玻璃悬浮任务栏随指针展开，相邻图标让开，移开后收拢">
 
-在首页可以把额度放在一起，也可以单独放置 Codex、WorkBuddy 或即梦。AI 额度卡用圆环显示剩余比例，周期写在下方。无线设备按名称、图标、状态分行显示。电量以设备实际报告为准。
+在「设置 → 任务栏」打开「显示悬浮任务栏」。鼠标滑过，图标依次让开，玻璃底框跟着伸展。停在运行中的应用上可以预览和切换窗口，右键打开 Windows 跳转列表。任务栏默认关闭，启用后保留系统任务栏。
 
-## 一眼看清新消息
+- **多屏**　放在主屏、指定屏幕或所有屏幕，也可以让它跟随指针停留的屏幕边缘。
+- **搜索**　在「设置 → 通用 → 小岛搜索」启用 **Alt + 空格**，搜索框会出现在鼠标附近。可选接入 Everything 搜索文件。
+- **切换**　启用 **Win + 1 至 9** 后，按任务栏顺序切换应用。打开智能避让，窗口挡住任务栏时它会自动收起。
 
-<p align="center"><img src="docs/images/v1.2.7/message.png" alt="微信新消息及查看、已读、关闭按钮"></p>
+## 让首页配合你的工作习惯
 
-在「设置 → 外观 → 光感与动效」中，可分别关闭卡片的沉浸光感和交互粒子。标题、歌词、进度条和图表等内容区保持原有外观。[查看消息操作](docs/images/v1.2.17/messages.png)。
+在「设置 → 主页」点「添加组件」，拖动排列、调整大小，保存后回到首页。按住 **Alt** 拖动可以调整收起时的组件顺序。
 
-在「设置 → 外观」开启提醒光影。微信、钉钉等应用使用品牌色渐变，未识别来源使用默认色。颜色约 1.05 秒铺满胶囊，单条提醒仍停留约 7.75 秒。
+### 出门前，看看日程和天气
 
-## 文件放进中转站，文字留在剪贴板
+<p align="center"><img src="docs/images/liquid/agenda.webp" width="49%" alt="点选月历中的一天，左侧显示当日安排"> <img src="docs/images/liquid/weather.webp" width="49%" alt="天气卡显示当前气温和未来五天的预报"></p>
 
-<p align="center"><img src="docs/images/v1.2.8/shelf.png" width="48%" alt="中转站的文件拖放区"> <img src="docs/images/v1.2.8/clipboard.png" width="48%" alt="剪贴板的清空与固定按钮"></p>
+点月历上的日期，左侧就会列出当天安排。点五日预报，展开分时天气和七日趋势。配置和风天气后还可以收到预警。天气图标来自 [Meteocons](https://github.com/basmilius/weather-icons)。
 
-在**中转站**里拖入文件或点「＋」选择，点一下打开原件。小岛只记位置，清空列表会保留原文件。在**剪贴板**里点一行再次复制，点图钉保留常用内容。两个入口可以分别开关。
+### 开始专注，留意电脑负载
 
-## 把小岛放在顺手的位置
+<p align="center"><img src="docs/images/liquid/focus.webp" width="49%" alt="专注计时卡片和播放控制"> <img src="docs/images/liquid/perf.webp" width="49%" alt="系统性能卡片里的处理器、显卡、内存、磁盘和网络数据"></p>
 
-- **移动**　拖到喜欢的屏幕边缘，松手吸附。按住 Alt 拖动可调整胶囊里的组件顺序。
-- **展开**　悬停在项目上打开对应卡片。悬停在 Jino 或空白处回到首页。自定义画布支持拖放、缩放和邻边对齐。
-- **收起**　托盘右键开启「简洁模式」，只留活跃内容。在「通用」里还能为小岛设置唤起快捷键、按键穿透和全屏游戏防误触。
+专注开始后，收起的小岛仍会显示进度。渲染或编译时，展开系统性能就能同时查看 CPU、显卡、内存和读写速率。还可以开启喝水和久坐提醒。「健康」里的屏幕使用时间默认关闭，启用后只在本机统计。
 
-## 把首页排成自己喜欢的样子
+### 换个窗口，文件和音乐都在手边
 
-在「设置 → 主页」点「添加组件」，从分类组件库里预览尺寸，挑选天气、音乐、日历等内容，拖动排列，选中后调整大小。点「保存」应用布局，或点「取消」保留原样。旧版自定义布局会保留到首次保存新版布局。
+<p align="center"><img src="docs/images/liquid/shelf.webp" width="49%" alt="中转站暂存演示用的照片、文档、设计稿和音频"> <img src="docs/images/liquid/song.webp" width="49%" alt="音乐播放卡的封面、歌词、进度和切歌按钮"></p>
 
-## 开始一段专注
-
-<p align="center"><img src="docs/images/v1.2.7/focus.png" width="452" alt="专注计时与胶囊进度圈"></p>
-
-点播放键开始，点暂停键暂歇。收起后仍能从小岛查看进度，启用任务栏时钟后还能在任务栏看到倒计时。
-
-## 本地工具与积分
-
-在「设置 → AI Agent → 本机工具」查看[连接教程](docs/images/v1.2.3/tools.png)，允许本机调用后再打开要接入的客户端开关。保持小岛运行，在客户端刷新 MCP 或重启客户端。看到「连接成功」后，可尝试查询专注状态。会话提醒可独立开启。只接入信任的客户端，工具可写入待办、提醒、查询日程标题和时间，并控制专注。
-
-在「设置 → AI 额度 → 添加账号」选择即梦，填写备注，逐个在官方页面确认账号。账号可单独改名、常驻和清除。清除只移除小岛中的记录，官方工具的登录状态会保留。
-
-## 瑞羊迎春
-
-<p align="center"><img src="docs/images/v1.2.1/lantern.png" width="570" alt="红金胶囊上的抱灯小羊、听歌的 Jino 和祥云"></p>
-
-在「设置 → 皮肤市场」[预览新年皮肤](docs/images/v1.2.1/market.png)，可以先试用 30 秒。桌面飘雪和迎新互动留在桌面层，应用窗口可以遮住雪花。岛顶积雪单独开启。磨砂玻璃随主题自动切换明暗。经典、磨砂玻璃和液态玻璃仍在外观设置中。
-
-## 听一首歌，看看窗外
-
-<p align="center"><img src="docs/images/v1.2.7/capsule.png" alt="胶囊里的点阵 Jino、歌词与律动条"></p>
-
-<p align="center"><img src="docs/images/v1.2.12/music.png" width="48%" alt="音乐封面、同步歌词和播放控制"> <img src="docs/images/v1.2.9/weather.png" width="48%" alt="七日预报和返回概览按钮"></p>
-
-**音乐**　歌词长句在固定宽度内滚动，点歌词或律动条进入音乐卡片。网易云音乐的时间信息不完整时，小岛会尝试读取播放控件。开启歌词后，小岛会读取歌词中的有效总时长标签，缺失时尝试按曲目补全。只有总时长时会单独显示在右侧。[标有「估算」的进度条](docs/images/v1.2.13/estimated.png)仅供参考，点当前歌词可校准。内置字体补充彝、藏、泰、日、韩等文字的缺字。
-
-**天气**　展开先看实况和未来五天，点击五日预报区域查看[分时和七日预报](docs/images/v1.2.9/weather.png)。点「返回概览」或按 Esc 退出详情。天气图标来自 [Meteocons](https://github.com/basmilius/weather-icons)。和风天气支持预警提醒。可在天气设置里点「配置教程」查看十步图解。测试连接并选好城市后即可开启。组合模式用 Open-Meteo 获取常规天气，和风提供城市查询和预警。用量以和风控制台为准。
-
-<p align="center"><img src="docs/images/v1.2.0/alert.png" width="360" alt="高温橙色预警示例"></p>
-
-## 从下载到完成
-
-<p align="center"><img src="docs/images/v1.2.3/downloading.png" width="48%" alt="Edge 下载过程中显示百分比"> <img src="docs/images/v1.2.3/complete.png" width="48%" alt="点击绿色的下载完成提示可定位文件"></p>
-
-在「设置 → 消息提醒」开启「下载进度」，小岛可识别 Edge 和 Chrome 的自定义下载目录。浏览器没有提供总大小时显示已接收量。下载完成后，点「查看」定位文件。
-
-## 一天里的常用工具
-
-| 想做什么 | 小岛能帮你 |
-| --- | --- |
-| 安排工作 | 日历、待办、番茄专注、喝水与久坐提醒，按排班估算收入和下班时间。 |
-| 少切几次窗口 | 查看消息，暂存文件，找回剪贴板记录。开启下载进度后，完成时点绿色提示定位文件。 |
-| 查看电脑状态 | 监测性能，控制音量和亮度，给设备改名。电量和充电状态以硬件能上报的数据为准。 |
-| 和 AI 一起工作 | 查看接入的会话和额度。可选本机 MCP 让受信任的助手安排待办、设置提醒、查日程、控制专注。 |
-| 换个心情 | 经典、磨砂玻璃、液态玻璃三种主题，皮肤市场可先试用。还可打开环境流光和新年飘雪。 |
+把文件拖进中转站，切到目标窗口后再拖出去。中转站只记位置，清空时原文件会保留。剪贴板里可以用图钉保留常用文字。打开下载进度提醒后，Edge 或 Chrome 下载完文件，点「查看」就能定位。想换首歌，打开音乐卡就能切换。
 
 ## 安装与更新
 
-首次使用默认黑色经典胶囊。运行安装包，或完整解压便携版后双击「Jino的小岛.exe」。已经安装的用户可从 **设置 → 关于 → 检查更新 → 下载并安装** 升级，保留个人配置。数据通常位于 `%LOCALAPPDATA%\Jino.Island`。
+**Windows 10 / 11 x64 · [V1.2.17](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.2.17)**
 
-这是个人非盈利项目。图中为 Windows 客户端使用示例数据运行的界面。不同硬件、播放器和第三方接口的能力有差异。WorkBuddy 部分个人账户仍可能遇到 HTTP 403，真实余额自动同步有待验证。
+运行安装包，或完整解压便携版后双击「Jino的小岛.exe」。已有用户在「设置 → 关于 → 检查更新 → 下载并安装」中升级，个人配置会保留。数据通常位于 `%LOCALAPPDATA%\Jino.Island`。
 
-[使用说明](使用说明.md) · [隐私说明](PRIVACY.md) · [更新日志](CHANGELOG.md) · [校验文件](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/SHA256SUMS.txt)
+[使用说明](使用说明.md) · [设计规范](DESIGN.md) · [隐私说明](PRIVACY.md) · [更新日志](CHANGELOG.md) · [校验文件](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/SHA256SUMS.txt)
 
-## 源码
+<details>
+<summary>演示环境、兼容性与源码</summary>
 
-基于 XUAN-JI 的[大白的岛](https://github.com/XUAN-JI-01/dabai-island-capsule/tree/09259c00053135fefe279f08a11d905e247794d7) 开发。安装 Rust 与 Windows SDK 后，在 PowerShell 中运行 `scripts/build-capsule.ps1`。参见 [LICENSE](LICENSE) 和 [第三方许可](THIRD_PARTY_NOTICES.txt)。
+首页所有截图、动图和视频中的界面均由 Jino Windows 客户端在液态玻璃主题下通过 Direct3D 12 逐帧采集，使用演示壁纸、示例数据和脚本操作。视频含局部放大与慢放。
+
+设备电量、显示器亮度、播放时间和账号额度取决于硬件、播放器与第三方接口。部分 WorkBuddy 个人账户仍可能遇到 HTTP 403，真实余额自动同步有待验证。
+
+Jino 是个人非盈利项目，基于 XUAN-JI 的[大白的岛](https://github.com/XUAN-JI-01/dabai-island-capsule/tree/09259c00053135fefe279f08a11d905e247794d7)开发。安装 Rust 与 Windows SDK 后，在 PowerShell 运行 `scripts/build-capsule.ps1`。参见 [LICENSE](LICENSE) 和 [第三方许可](THIRD_PARTY_NOTICES.txt)。
+
+</details>
