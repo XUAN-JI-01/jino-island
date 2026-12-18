@@ -1,9 +1,13 @@
 <p align="center">
-  <a href="https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-Liquid-Glass-1080p60.mp4"><img src="docs/images/liquid/cover.webp" width="100%" alt="Jino 的小岛 · Windows 10 / 11 · 液态玻璃主题首页 · 点击下载 59 秒实机演示"></a>
+  <a href="https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-D2-29s-1080p60.mp4"><img src="docs/images/liquid/cover.webp" width="100%" alt="Jino 的小岛 · Windows 10 / 11 · 液态玻璃主题首页 · 点击下载 29 秒精华版"></a>
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-Island-v1.2.17-windows-x64-Setup.exe">下载 Windows x64 安装包</a></strong>　·　<a href="https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-Island-v1.2.17-windows-x64.zip">便携版 ZIP</a>　·　<a href="https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-Liquid-Glass-1080p60.mp4">演示视频 MP4 · 1080p60</a>　·　<a href="docs/AI-INSTALL.md">让 AI 帮我安装</a>
+  <strong><a href="https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-D2-29s-1080p60.mp4">下载 29 秒精华版</a>　·　<a href="https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-D2-120s-1080p60.mp4">下载 2 分钟完整版</a></strong>　MP4 · 1080p60
+</p>
+
+<p align="center">
+  <strong><a href="https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-Island-v1.2.17-windows-x64-Setup.exe">下载 Windows x64 安装包</a></strong>　·　<a href="https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-Island-v1.2.17-windows-x64.zip">便携版 ZIP</a>　·　<a href="docs/AI-INSTALL.md">让 AI 帮我安装</a>
 </p>
 
 # Jino 的小岛
@@ -18,7 +22,7 @@
 
 **沉浸光感**　把指针慢慢移向月亮按钮，留意旁边的音量条。两者相邻的边缘会一起亮起来，按下时更亮，松手后回到悬停亮度。首页组件、系统性能卡片和其他灵动卡里的按钮也会响应。选中的开关和页签跟随 Windows 强调色。
 
-**交互粒子**　音量和亮度条平时是半透明的白色，透出桌面的色彩。拖动时，细小的光点贴着填充边缘移动。
+**交互粒子**　音量和亮度条平时是半透明的白色，透出桌面的色彩。拖动时，细小的光点贴着填充边缘移动。在[完整版](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-D2-120s-1080p60.mp4)的 **01:01**，可以看到指针移向按钮，再拖动音量条的过程。
 
 单击 Wi-Fi 或蓝牙可以切换状态，长按或右键查看更多选项。接了多台显示器，长按亮度条就能选屏幕。
 
@@ -26,7 +30,7 @@
 
 <img src="docs/images/liquid/clear.webp" width="100%" alt="消息卡中的通知从原位置散成粒子，清空后露出玻璃下的桌面">
 
-点右上角的清空按钮，每条通知都会在原地化成光点。清空 AI 提醒也有相同的反馈。想看慢放，可以把[演示视频](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-Liquid-Glass-1080p60.mp4)拖到 **00:21**。
+点右上角的清空按钮，每条通知都会在原地化成光点。清空 AI 提醒也有相同的反馈。
 
 ## 听歌时，Jino 会戴上耳机
 
@@ -90,7 +94,7 @@
 <details>
 <summary>演示环境、兼容性与源码</summary>
 
-首页所有截图、动图和视频中的界面均由 Jino Windows 客户端在液态玻璃主题下通过 Direct3D 12 逐帧采集，使用演示壁纸、示例数据和脚本操作。视频含局部放大与慢放。
+截图和视频中的界面来自 Jino Windows 客户端，使用 Direct3D 12、演示壁纸、示例数据和脚本操作采集。视频以液态玻璃为主，也展示经典与磨砂玻璃的切换。片尾将 16 张灵动卡片和 64 个灵动岛、灵动条状态合成矩阵。
 
 设备电量、显示器亮度、播放时间和账号额度取决于硬件、播放器与第三方接口。部分 WorkBuddy 个人账户仍可能遇到 HTTP 403，真实余额自动同步有待验证。
 
