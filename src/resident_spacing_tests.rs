@@ -157,8 +157,11 @@ fn capsule_desk_resident_visible_edges_at_three_windows_scales() {
         .into_iter()
         .map(Into::into)
         .collect();
+        // One whole-number digit from midnight through shift end. Larger
+        // salaries intentionally reserve space to the left for digit carries,
+        // covered separately by capsule_desk_rotating_payroll_keeps_every_slot_fixed.
         h.app.settings.dabai.payroll=serde_json::from_value(serde_json::json!({
-            "enabled":true,"pin":true,"monthly":7200,"start":"00:00","end":"23:59","days":[true,true,true,true,true,true,true],"breaks":[],"remind":false
+            "enabled":true,"pin":true,"monthly":180,"start":"00:00","end":"23:59","days":[true,true,true,true,true,true,true],"breaks":[],"remind":false
         })).unwrap();
         for provider in [Provider::Codex, Provider::WorkBuddy] {
             let id = provider.display_name().to_owned();

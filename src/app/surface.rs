@@ -1,5 +1,7 @@
 use super::*;
 use model::Dock;
+mod capsule;
+pub(crate) use capsule::Capsule;
 
 pub(super) fn round_rect_points(rect:Rect,requested:f32)->Vec<Pos2> {
     // Nine evenly spaced samples per quadrant. Opposite straight sections share angles.
@@ -43,15 +45,8 @@ impl App {
         let skin=self.effective_skin();
         let dock=self.dock();
         if skin==model::Skin::Fluid {
-            let (map,frame)=shape::EdgeMap::of(area,if pill{Dock::Top}else{dock});
-            let rows=if pill{rounded_rows(frame,flare,height,radius)}else{shape::sections(frame,flare,height,radius)};
-            let k=self.progress().clamp(0.,1.);
-            let mut mesh=shape::shade_mesh(frame,rows,feather,&|x,y|{
-                let pt=map.apply(egui::pos2(x,y))-area.min;
-                self.fluid.compose(pt.x,pt.y,area.width(),area.height(),k)
-            });
-            if !pill&&dock!=Dock::Top {for vertex in &mut mesh.vertices{vertex.pos=map.apply(vertex.pos);}}
-            p.add(egui::Shape::mesh(mesh));return;
+            capsule::paint_fluid(p,area,flare,height,radius,feather,pill,dock,&self.fluid,self.progress().clamp(0.,1.));
+            return;
         }
         let glass=skin==model::Skin::Liquid||skin.is_glass();
         if pill {
@@ -78,21 +73,9 @@ impl App {
                     if i>0{for j in 0..3{let a=i*4+j;mesh.add_triangle(a-4,a-3,a);mesh.add_triangle(a-3,a+1,a);}}
                 }
                 p.add(egui::Shape::mesh(mesh));
-            }else{p.rect_filled(area,cap,self.glass_fill());}
-            if !glass||area.height()<10.{return;}
-            if skin==model::Skin::GlassDark {
-                let rows=rounded_rows(area,0.,0.,cap);
-                let mut mesh=egui::Mesh::default();
-                mesh.vertices.reserve(rows.len()*2);
-                mesh.indices.reserve(rows.len().saturating_sub(1)*6);
-                for (i,(y,x0,x1)) in rows.into_iter().enumerate(){
-                    let alpha=(13.*(1.-(y-area.top())/area.height())).round() as u8;
-                    for (x,a) in [(x0,alpha),(x1,alpha/2)] {mesh.colored_vertex(egui::pos2(x,y),Color32::from_white_alpha(a));}
-                    if i!=0{let v=i as u32*2;mesh.indices.extend_from_slice(&[v-2,v-1,v,v,v-1,v+1]);}
-                }
-                p.add(egui::Shape::mesh(mesh));
+            } else {
+                self.capsule_material().paint(p, area, cap);
             }
-            p.rect_stroke(area,cap,egui::Stroke::new(1.,self.glass_rim()),egui::StrokeKind::Inside);
             return;
         }
         shape::fill_docked(p,area,dock,flare,height,radius,self.glass_fill(),feather);

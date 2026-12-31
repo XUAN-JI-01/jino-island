@@ -11,8 +11,18 @@ use std::{
     time::{Duration, Instant},
 };
 mod engine;
+mod panel;
+mod start;
+#[cfg(test)]
+mod tests;
+use panel::{Action, Page};
 #[derive(Clone, PartialEq, Debug)]
 enum Item {
+    Guide,
+    Clipboard,
+    Files,
+    SystemStart,
+    SystemSearch,
     App(Shortcut),
     Controls,
     Settings(usize),
@@ -21,7 +31,12 @@ enum Item {
 impl Item {
     fn title(&self) -> &str {
         match self {
-            Self::Controls=>crate::tr!("系统控制","Controls"),
+            Self::Guide => crate::tr!("全局搜使用指南", "Search guide"),
+            Self::Clipboard => crate::tr!("剪贴板历史", "Clipboard history"),
+            Self::Files => crate::tr!("文件快速搜索", "Quick file search"),
+            Self::SystemStart => crate::tr!("系统开始菜单", "Windows Start"),
+            Self::SystemSearch => crate::tr!("系统搜索", "Windows Search"),
+            Self::Controls => crate::tr!("系统控制", "Controls"),
             Self::App(a) => &a.label,
             Self::Settings(t) => settings_navigation::result_title(*t),
             Self::File(p) => p.file_name().and_then(|s| s.to_str()).unwrap_or("…"),
@@ -29,8 +44,13 @@ impl Item {
     }
     fn kind(&self) -> &str {
         match self {
-            Self::Controls=>crate::tr!("控制","Controls"),
-            Self::App(_) => crate::tr!("应用", "App"),
+            Self::Guide => crate::tr!("快速上手", "Get started"),
+            Self::Clipboard => crate::tr!("剪贴板管理", "Clipboard"),
+            Self::Files => crate::tr!("文件搜索", "File search"),
+            Self::SystemStart | Self::SystemSearch | Self::Controls => {
+                crate::tr!("系统指令", "Command")
+            }
+            Self::App(_) => crate::tr!("本地应用", "Local app"),
             Self::Settings(_) => crate::tr!("设置", "Settings"),
             Self::File(_) => crate::tr!("文件", "File"),
         }
@@ -66,13 +86,18 @@ impl Worker {
 #[derive(Default)]
 pub(crate) struct Search {
     pub conflict: bool,
-    launcher:bool,
-    start:bool,
-    pointer:Option<(i32,i32)>,
-    place_passes:u8,
-    anchor:Option<(crate::display_layout::Bounds,f32,bool)>,
-    grid_page:usize,
-    was_focused:bool,
+    start: bool,
+    pointer: Option<(i32, i32)>,
+    place_passes: u8,
+    anchor: Option<(crate::display_layout::Bounds, f32, bool)>,
+    page: Page,
+    keep_open: bool,
+    focus_input: bool,
+    actions: Vec<Action>,
+    action_index: usize,
+    menu: start::Menu,
+    scroll_home: bool,
+    was_focused: bool,
     open: bool,
     first: bool,
     reveal: Option<PathBuf>,
@@ -82,33 +107,41 @@ pub(crate) struct Search {
     apps: Vec<Shortcut>,
     files: Vec<PathBuf>,
     icons: crate::taskbar::art::Icons,
-    start_menu: Option<mpsc::Receiver<Vec<Shortcut>>>,
+    start_menu: Option<mpsc::Receiver<start::Catalog>>,
     worker: Option<Worker>,
     changed: Option<Instant>,
     pending: bool,
     failed: bool,
 }
 impl Search {
-    pub fn dock_at(&mut self,work:crate::display_layout::Bounds,scale:f32,bottom:bool){self.anchor=Some((work,scale,bottom));}
-    pub fn start_panel(&mut self){self.launchpad();self.start=true;}
-    pub fn launchpad(&mut self) {
-        self.request();
-        self.launcher=true;
+    pub fn dock_at(&mut self, work: crate::display_layout::Bounds, scale: f32, bottom: bool) {
+        self.anchor = Some((work, scale, bottom));
     }
-    pub fn request_at(&mut self,point:Option<(i32,i32)>){
+    pub fn start_panel(&mut self) {
         self.request();
-        self.pointer=point.or_else(crate::system::task_windows::cursor);
-        self.place_passes=3;
+        self.start = true;
+    }
+    pub fn request_at(&mut self, point: Option<(i32, i32)>) {
+        self.request();
+        self.pointer = point.or_else(crate::system::task_windows::cursor);
+        self.place_passes = 3;
     }
     pub fn request(&mut self) {
-        self.pointer=None;
-        self.place_passes=0;
-        self.launcher=false;self.start=false;self.anchor=None;self.grid_page=0;self.was_focused=false;
+        self.pointer = None;
+        self.place_passes = 0;
+        self.start = false;
+        self.anchor = None;
+        self.was_focused = false;
         self.open = true;
+        self.keep_open = false;
         self.first = true;
         self.reset();
     }
     fn reset(&mut self) {
+        self.page = Page::Home;
+        self.actions.clear();
+        self.focus_input = true;
+        self.scroll_home = true;
         self.query.clear();
         self.files.clear();
         self.failed = false;
@@ -126,23 +159,34 @@ impl Search {
     }
     fn entries(&self, pins: &[Shortcut]) -> Vec<Item> {
         let q = self.query.trim().to_lowercase();
-        if q.is_empty() && !self.launcher {
+        if self.page == Page::Files {
+            return self.files.iter().cloned().map(Item::File).collect();
+        }
+        if q.is_empty() {
             return self.recent.clone();
         }
         let mut items = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         for a in pins.iter().chain(&self.apps) {
             let name = a.label.to_lowercase();
-            if q.split_whitespace().all(|t| name.contains(t))
-                && !items
-                    .iter()
-                    .any(|v| matches!(v,Item::App(s) if s.target==a.target))
-            {
+            if q.split_whitespace().all(|t| name.contains(t)) && seen.insert(&a.target) {
                 items.push(Item::App(a.clone()));
             }
         }
         items.sort_by_key(|it| !it.title().to_lowercase().starts_with(&q));
-        if self.launcher{return items;}
         items.truncate(12);
+        for (item, keywords) in [
+            (Item::Clipboard, "clipboard 剪贴板历史"),
+            (Item::Files, "files 文件快速搜索"),
+            (Item::Controls, "controls 系统控制"),
+            (Item::SystemStart, "windows start 系统开始菜单"),
+            (Item::SystemSearch, "windows search 系统搜索"),
+            (Item::Guide, "help 全局搜使用指南"),
+        ] {
+            if keywords.contains(&q) {
+                items.push(item);
+            }
+        }
         items.extend(
             settings_navigation::matches(&q, |_| true)
                 .into_iter()
@@ -154,9 +198,14 @@ impl Search {
     fn poll(&mut self, ctx: &egui::Context, index: bool) {
         if let Some(rx) = &self.start_menu {
             if let Ok(apps) = rx.try_recv() {
-                self.apps = apps;
+                self.menu.invalidate();
+                self.apps = apps.apps;
+                self.menu.added = apps.added;
                 self.start_menu = None;
             }
+        }
+        if self.start_menu.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(50));
         }
         if !index {
             return;
@@ -185,279 +234,43 @@ impl Search {
             ctx.request_repaint_after(Duration::from_millis(70));
         }
     }
-    fn app_grid(&mut self,ui:&mut Ui,pins:&[Shortcut],entered:bool)->Option<Item>{
-        use egui::{pos2,Rect,Vec2};
-        let items=self.entries(pins);
-        let cols=(ui.available_width()/96.).floor().clamp(2.,if self.start{6.}else{8.}) as usize;
-        let height=(ui.available_height()-78.).max(70.);
-        let rows=(height/88.).floor().clamp(1.,4.) as usize;
-        let pitch=(height/rows as f32).clamp(68.,100.);
-        let page=cols*rows;
-        let pages=items.len().div_ceil(page).max(1);
-        let width=ui.available_width();
-        let ink=ui.visuals().text_color();
-        let back=crate::paint::alpha(ink,0.055);
-        let wheel=ui.input(|i|i.raw_scroll_delta.y);
-        if wheel.abs()>1.{self.grid_page=self.grid_page.saturating_add_signed(if wheel<0.{1}else{-1});self.selection=self.grid_page.min(pages-1)*page;}
-        let mut choice=None;
-        ui.horizontal(|ui|{
-            ui.strong(if self.start{crate::tr!("开始","Start")}else{crate::tr!("启动台","Launchpad")});
-            ui.weak(format!("{} / {}",self.grid_page.min(pages-1)+1,pages));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-                if ui.button("›").clicked(){self.grid_page=(self.grid_page+1)%pages;self.selection=self.grid_page*page;}
-                if ui.button("‹").clicked(){self.grid_page=(self.grid_page+pages-1)%pages;self.selection=self.grid_page*page;}
-            });
-        });
-        let delta=ui.input(|i|if i.key_pressed(Key::ArrowDown){cols as isize}else if i.key_pressed(Key::ArrowUp){-(cols as isize)}
-            else if self.query.is_empty() && i.key_pressed(Key::ArrowRight){1}else if self.query.is_empty() && i.key_pressed(Key::ArrowLeft){-1}else{0});
-        self.selection=self.selection.saturating_add_signed(delta).min(items.len().saturating_sub(1));
-        if delta!=0{self.grid_page=self.selection/page;}
-        self.grid_page=self.grid_page.min(pages-1);
-        let (area,_)=ui.allocate_exact_size(vec2(width,rows as f32*pitch),egui::Sense::hover());
-        if items.is_empty(){
-            ui.painter().text(area.center(),egui::Align2::CENTER_CENTER,if self.start_menu.is_some(){crate::tr!("正在载入应用","Loading apps")}else{crate::tr!("没有找到应用","No applications")},egui::FontId::proportional(14.),ink);
-        }
-        for (i,it) in items.iter().enumerate().skip(page*self.grid_page).take(page) {
-            let Item::App(app)=it else{continue};
-            let k=i%page;
-            let w=width/cols as f32;
-            let mid=area.min+vec2((k%cols) as f32*w+w*0.5,(k/cols) as f32*pitch+pitch*0.5);
-            let r=Rect::from_center_size(mid,vec2(w-5.,pitch-5.));
-            let res=ui.interact(r,ui.id().with(("app-grid",i)),egui::Sense::click());
-            if res.hovered() || i==self.selection{
-                ui.painter().rect_filled(r,15.,if res.hovered(){back}else{crate::paint::alpha(crate::settings_theme::selection(ui.ctx()),0.22)});
-            }
-            let icon=Rect::from_center_size(mid-vec2(0.,10.),Vec2::splat((pitch-36.).min(if self.start{39.}else{48.})));
-            if !self.icons.paint(ui,&app.target,icon,if self.start{39.}else{48.},true){crate::visual::glyph(ui,"panels-top-left",icon.shrink(6.),ink);}
-            let mut job=crate::paint::island_text(&app.label,12.,ink,crate::theme::W::Regular);
-            job.wrap=egui::text::TextWrapping::truncate_at_width(w-14.);
-            let g=ui.painter().layout_job(job);
-            ui.painter().galley(pos2(mid.x,r.bottom()-13.)-g.mesh_bounds.center().to_vec2(),g,ink);
-            if res.on_hover_text(&app.label).clicked() || entered && i==self.selection {choice=Some(it.clone());}
-        }
-        ui.horizontal_wrapped(|ui|{
-            if ui.button(crate::tr!("系统开始菜单","Windows Start")).clicked(){
-                crate::system::task_windows::shortcut(crate::system::task_windows::ShellKey::Start);self.open=false;
-            }
-            if ui.button(crate::tr!("文件管理器","Explorer")).clicked(){choice=Some(Item::File("explorer.exe".into()));}
-            if ui.button(crate::tr!("设置","Settings")).clicked(){choice=Some(Item::Settings(0));}
-            if self.start && ui.button(crate::tr!("系统控制","Controls")).clicked(){choice=Some(Item::Controls);}
-        });
-        choice
-    }
-    fn content(&mut self, ui: &mut Ui, pins: &[Shortcut], index: bool) -> Option<Item> {
-        ui.style_mut().center_control_ink = true;
-        let index=index && !self.launcher;
-        let mut chosen = None;
-        let first = self.first;
-        let mut entered = false;
-        ui.horizontal(|ui| {
-            let width = (ui.available_width() - 58.).max(120.);
-            let edit = ui.add_sized(
-                [width, 36.],
-                egui::TextEdit::singleline(&mut self.query)
-                    .char_limit(120)
-                    .hint_text(if self.launcher{crate::tr!("搜索应用","Search apps")}else{crate::tr!("搜索应用、设置和文件","Search apps, settings and files")})
-                    .vertical_align(egui::Align::Center),
-            );
-            if first {
-                edit.request_focus();
-                self.first = false;
-            }
-            entered = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-            if edit.changed() {
-                self.grid_page=0;
-                self.selection = 0;
-                self.files.clear();
-                self.pending = false;
-                self.failed = false;
-                self.changed = (index && !self.query.trim().is_empty()).then(Instant::now);
-            }
-            if ui.add_sized([48., 36.], egui::Button::new("Esc")).clicked() {
-                self.open = false;
-            }
-        });
-        self.poll(ui.ctx(), index && !self.launcher);
-        if self.launcher{return self.app_grid(ui,pins,entered);}
-        ui.add_space(6.);
-        ui.horizontal(|ui| {
-            if self.query.trim().is_empty() {
-                ui.weak(crate::tr!(
-                    "最近打开 · 本次运行",
-                    "Recently opened · This session"
-                ));
-                if !self.recent.is_empty() && ui.small_button(crate::tr!("清空", "Clear")).clicked()
-                {
-                    self.recent.clear();
-                }
-            } else {
-                ui.weak(if self.failed {
-                    crate::tr!("文件索引暂不可用，请稍后重试", "File index unavailable")
-                } else if self.changed.is_some() || self.pending {
-                    crate::tr!("正在查询 Everything…", "Querying Everything…")
-                } else if index {
-                    "Everything"
-                } else {
-                    crate::tr!("应用与设置", "Apps and settings")
-                });
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.link(crate::tr!("搜索设置", "Options")).clicked() {
-                    chosen = Some(Item::Settings(0));
-                }
-                if ui.link(crate::tr!("系统搜索", "Windows Search")).clicked() {
-                    crate::system::task_windows::shortcut(
-                        crate::system::task_windows::ShellKey::Search,
-                    );
-                    self.open = false;
-                }
-            });
-        });
-        ui.add_space(5.);
-        let items = self.entries(pins);
-        let n = items.len();
-        if n == 0 {
-            ui.add_space(38.);
-            ui.vertical_centered(|ui| {
-                ui.label(if self.query.trim().is_empty() {
-                    crate::tr!("输入关键词开始搜索", "Type to search")
-                } else if self.pending || self.changed.is_some() {
-                    crate::tr!("正在查找…", "Searching…")
-                } else {
-                    crate::tr!("没有找到匹配项", "No results")
-                });
-                if !index {
-                    ui.weak(crate::tr!(
-                        "可在搜索设置中开启 Everything 文件搜索",
-                        "Enable Everything in search settings to find files."
-                    ));
-                }
-            });
-            return chosen;
-        }
-        self.selection = self.selection.min(n - 1);
-        let (up, down) = ui.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown)));
-        if down {
-            self.selection = (self.selection + 1) % n;
-        }
-        if up {
-            self.selection = (self.selection + n - 1) % n;
-        }
-        if entered {
-            chosen = Some(items[self.selection].clone());
-        }
-        let paths = items
-            .iter()
-            .filter_map(|it| match it {
-                Item::App(app) => Some(app.target.clone()),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        self.icons.retain(&paths);
-        let reveal = egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                for (i, item) in items.into_iter().enumerate() {
-                    let (r, row) = ui
-                        .allocate_exact_size(vec2(ui.available_width(), 34.), egui::Sense::click());
-                    if (up || down) && i == self.selection {
-                        row.scroll_to_me(None);
-                    }
-                    if !ui.is_rect_visible(r) {
-                        continue;
-                    }
-                    let ink = ui.visuals().text_color();
-                    if row.hovered() || i == self.selection {
-                        let alpha = if row.hovered() { 44 } else { 28 };
-                        ui.painter().rect_filled(
-                            r,
-                            10.,
-                            Color32::from_rgba_unmultiplied(60, 172, 244, alpha),
-                        );
-                    }
-                    let image = egui::Rect::from_center_size(
-                        r.left_center() + vec2(19., 0.),
-                        vec2(20., 20.),
-                    );
-                    let icon = match &item {
-                        Item::App(a) => {
-                            if self.icons.paint(ui, &a.target, image, 20., true) {
-                                None
-                            } else {
-                                Some("panels-top-left")
-                            }
-                        }
-                        Item::Settings(_) | Item::Controls => Some("settings"),
-                        Item::File(_) => Some("folder-input"),
-                    };
-                    if let Some(icon) = icon {
-                        crate::visual::glyph(ui, icon, image, ink);
-                    }
-                    let mut layout = egui::text::LayoutJob::simple_singleline(
-                        item.title().to_string(),
-                        crate::theme::font(14., crate::theme::W::Semibold),
-                        ink,
-                    );
-                    layout.wrap.max_width = r.width() - 120.;
-                    layout.wrap.max_rows = 1;
-                    layout.wrap.break_anywhere = true;
-                    let title = ui.painter().layout_job(layout);
-                    ui.painter().galley(
-                        r.left_center() + vec2(38., -title.mesh_bounds.center().y),
-                        title,
-                        ink,
-                    );
-                    let sub = ui.painter().layout_no_wrap(
-                        item.kind().into(),
-                        crate::theme::font(12., crate::theme::W::Regular),
-                        ui.visuals().weak_text_color(),
-                    );
-                    ui.painter().galley(
-                        r.right_center() - vec2(sub.size().x + 12., sub.mesh_bounds.center().y),
-                        sub,
-                        ink,
-                    );
-                    if row.clicked() {
-                        chosen = Some(item.clone());
-                    }
-                    if let Item::File(path) = &item {
-                        if row.secondary_clicked() {
-                            return Some(path.clone());
-                        }
-                        row.on_hover_text(format!("{} · 右键定位", path.display()));
-                    }
-                }
-                None
-            })
-            .inner;
-        if let Some(p) = reveal {
-            self.open = false;
-            self.reveal = Some(p);
-        }
-        chosen
-    }
 }
+
 // The cursor and Windows work areas are both physical desktop pixels.
 // Resolve by the whole screen first (the cursor may be over a taskbar).
-fn at_pointer(displays:&[crate::display_layout::Display],p:(i32,i32),zoom:f32)->Option<([i32;4],f32)> {
-    let d=displays.iter().filter(|d|d.work.right>d.work.left && d.work.bottom>d.work.top && d.bounds.right>d.bounds.left && d.bounds.bottom>d.bounds.top)
-        .min_by_key(|d|{
-            let b=d.bounds;
-            let dx=i64::from(p.0)-i64::from(p.0.clamp(b.left,b.right-1));
-            let dy=i64::from(p.1)-i64::from(p.1.clamp(b.top,b.bottom-1));
-            dx*dx+dy*dy
+fn at_pointer(
+    displays: &[crate::display_layout::Display],
+    p: (i32, i32),
+    zoom: f32,
+) -> Option<([i32; 4], f32)> {
+    let d = displays
+        .iter()
+        .filter(|d| {
+            d.work.right > d.work.left
+                && d.work.bottom > d.work.top
+                && d.bounds.right > d.bounds.left
+                && d.bounds.bottom > d.bounds.top
+        })
+        .min_by_key(|d| {
+            let b = d.bounds;
+            let dx = i64::from(p.0) - i64::from(p.0.clamp(b.left, b.right - 1));
+            let dy = i64::from(p.1) - i64::from(p.1.clamp(b.top, b.bottom - 1));
+            dx * dx + dy * dy
         })?;
-    let s=d.scale(zoom).max(0.5);
-    let b=d.work;
-    let axis=|v:i32,lo:i32,hi:i32,extent:f32,anchor:f32|{
-        let gap=((10.*s).round() as i32).min((hi-lo)/12);
-        let span=((extent*s).round() as i32).min(hi-lo-2*gap).max(1);
-        ((v-(anchor*s).round() as i32).clamp(lo+gap,hi-gap-span),span)
+    let s = d.scale(zoom).max(0.5);
+    let b = d.work;
+    let axis = |v: i32, lo: i32, hi: i32, extent: f32, anchor: f32| {
+        let gap = ((10. * s).round() as i32).min((hi - lo) / 12);
+        let span = ((extent * s).round() as i32).min(hi - lo - 2 * gap).max(1);
+        (
+            (v - (anchor * s).round() as i32).clamp(lo + gap, hi - gap - span),
+            span,
+        )
     };
     // Put the middle of the search field at the hotkey position.
-    let (x,w)=axis(p.0,b.left,b.right,596.,298.);
-    let (y,h)=axis(p.1,b.top,b.bottom,444.,38.);
-    Some(([x,y,w,h],s))
+    let (x, w) = axis(p.0, b.left, b.right, 800., 400.);
+    let (y, h) = axis(p.1, b.top, b.bottom, 600., 34.);
+    Some(([x, y, w, h], s))
 }
 
 impl App {
@@ -480,11 +293,12 @@ impl App {
             return None;
         }
         if state.first {
+            state.menu.load();
             let (tx, rx) = mpsc::channel();
             state.start_menu = Some(rx);
             let root = ctx.clone();
             std::thread::spawn(move || {
-                let _ = tx.send(engine::applications());
+                let _ = tx.send(start::Catalog::scan());
                 root.request_repaint();
             });
         }
@@ -496,63 +310,82 @@ impl App {
             .settings
             .settings_theme
             .dark(crate::settings_theme::system_dark(ctx));
-        let id=egui::ViewportId::from_hash_of(("jino-local-search",state.start,state.launcher));
-        let mut size=if state.start{vec2(622.,474.)}else if state.launcher{vec2(836.,584.)}else{vec2(596.,444.)};
-        let mut builder=egui::ViewportBuilder::default()
-            .with_title(if state.start{"Jino · 开始"}else if state.launcher{"Jino · 启动台"}else{"Jino · 搜索"})
-            .with_icon(crate::theme::app_icon()).with_taskbar(false).with_decorations(false)
-            .with_transparent(true).with_resizable(false).with_active(true).with_always_on_top();
-        let pointer=state.pointer.and_then(|p|at_pointer(&self.displays,p,ctx.zoom_factor()));
-        if let Some(([x,y,w,h],s))=pointer {
-            size=vec2(w as f32,h as f32)/s;
-            builder=builder.with_position(egui::pos2(x as f32/s,y as f32/s));
-        }else if let Some((b,s,bottom))=state.anchor {
-            let available=vec2((b.right-b.left) as f32,(b.bottom-b.top) as f32)/s;
-            size=size.min((available-vec2(28.,116.)).max(vec2(312.,268.)));
-            let mut pos=(available-size)*0.5;
-            if state.start{pos.y=if bottom{available.y-size.y-94.}else{94.};}
-            builder=builder.with_position(egui::pos2(b.left as f32/s+pos.x,b.top as f32/s+pos.y));
+        let id = egui::ViewportId::from_hash_of(("jino-local-search", state.start));
+        let mut size = if state.start {
+            vec2(820., 866.)
+        } else {
+            vec2(800., 600.)
+        };
+        let mut builder = egui::ViewportBuilder::default()
+            .with_title(if state.start {
+                "Jino · 开始"
+            } else {
+                "Jino · 搜索"
+            })
+            .with_icon(crate::theme::app_icon())
+            .with_taskbar(false)
+            .with_decorations(false)
+            .with_transparent(true)
+            .with_resizable(false)
+            .with_active(true)
+            .with_always_on_top();
+        let pointer = state
+            .pointer
+            .and_then(|p| at_pointer(&self.displays, p, ctx.zoom_factor()));
+        if let Some(([x, y, w, h], s)) = pointer {
+            size = vec2(w as f32, h as f32) / s;
+            builder = builder.with_position(egui::pos2(x as f32 / s, y as f32 / s));
+        } else if let Some((b, s, bottom)) = state.anchor {
+            let available = vec2((b.right - b.left) as f32, (b.bottom - b.top) as f32) / s;
+            let clearance = if state.start {
+                94_f32.min(available.y * 0.17)
+            } else {
+                14.
+            };
+            size = size.min((available - vec2(28., clearance + 14.)).max(vec2(1., 1.)));
+            let mut pos = (available - size) * 0.5;
+            if state.start {
+                pos.y = if bottom {
+                    available.y - size.y - clearance
+                } else {
+                    clearance
+                };
+            }
+            builder = builder.with_position(egui::pos2(
+                b.left as f32 / s + pos.x,
+                b.top as f32 / s + pos.y,
+            ));
         }
-        let builder=builder.with_inner_size(size);
+        let builder = builder.with_inner_size(size);
         let mut selection = None;
         ctx.show_viewport_immediate(id, builder, |ctx, _| {
-            if ctx.input(|i| i.viewport().close_requested() || i.key_pressed(Key::Escape)) {
+            if ctx.input(|i| i.viewport().close_requested())
+                || (ctx.input(|i| i.key_pressed(Key::Escape)) && !state.back())
+            {
                 state.open = false;
                 return;
             }
             // Winit can create a new viewport at the previous display DPI.
             // Reconcile on the first frames only, never chase a moving pointer.
-            if state.place_passes>0 {
-                if let Some((rect,_))=pointer {
+            if state.place_passes > 0 {
+                if let Some((rect, _)) = pointer {
                     crate::system::task_windows::place_search(rect);
-                    state.place_passes-=1;
-                    if state.place_passes>0 {ctx.request_repaint_of(egui::ViewportId::ROOT);}
+                    state.place_passes -= 1;
+                    if state.place_passes > 0 {
+                        ctx.request_repaint_of(egui::ViewportId::ROOT);
+                    }
                 }
             }
-            let focused=ctx.input(|i|i.viewport().focused);
-            if focused==Some(false) && state.was_focused{state.open=false;return;}
-            state.was_focused|=focused==Some(true);
+            let focused = ctx.input(|i| i.viewport().focused);
+            if focused == Some(false) && state.was_focused && !state.keep_open {
+                state.open = false;
+                return;
+            }
+            state.was_focused |= focused == Some(true);
             if state.first {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             }
-            let fill = if dark {
-                Color32::from_rgb(16, 19, 24)
-            } else {
-                Color32::from_rgb(247, 249, 252)
-            };
-            egui::CentralPanel::default()
-                .frame(egui::Frame::new().fill(fill).corner_radius(24.).stroke((1.,Color32::from_white_alpha(36))).inner_margin(18))
-                .show(ctx, |ui| {
-                    *ui.visuals_mut() = if dark {
-                        egui::Visuals::dark()
-                    } else {
-                        egui::Visuals::light()
-                    };
-                    ui.style_mut().spacing.interact_size.y = 30.;
-                    ui.style_mut().visuals.widgets.inactive.corner_radius =
-                        egui::CornerRadius::same(10);
-                    selection = state.content(ui, &pins, index);
-                });
+            selection = state.draw_panel(ctx, &pins, index, dark);
         });
         if !state.open {
             state.reset();
@@ -561,12 +394,37 @@ impl App {
             return Some(Cmd::Reveal(path));
         }
         let choice = selection?;
-        state.remember(choice.clone());
-        state.open = false;
+        if matches!(choice, Item::App(_) | Item::File(_) | Item::Settings(_)) {
+            state.remember(choice.clone());
+        }
+        state.open = state.keep_open;
+
         state.reset();
         ctx.request_repaint();
         match choice {
-            Item::Controls=>{self.open_dock_controls();None}
+            Item::Guide | Item::Files => None, // Handled within the panel.
+            Item::Clipboard => {
+                if self.settings.clipboard_history {
+                    self.show_clipboard();
+                } else {
+                    self.settings_tab = crate::extras::SETTINGS_TAB_CLIPBOARD;
+                    self.open_settings();
+                }
+                None
+            }
+            Item::SystemStart | Item::SystemSearch => {
+                use crate::system::task_windows::{shortcut, ShellKey};
+                shortcut(if choice == Item::SystemStart {
+                    ShellKey::Start
+                } else {
+                    ShellKey::Search
+                });
+                None
+            }
+            Item::Controls => {
+                self.open_dock_controls();
+                None
+            }
             Item::App(a) => Some(Cmd::Open(a.target)),
             Item::File(p) => Some(Cmd::Open(p)),
             Item::Settings(tab) => {
@@ -665,35 +523,60 @@ fn search_results_render_in_one_view() {
 }
 
 #[test]
-fn dock_launchpad_card_grid_is_bounded_at_every_scale(){
-    let pins:Vec<_>=(0..48).map(|i|Shortcut{label:format!("示例应用 {i}"),target:format!("example-{i}.exe").into()}).collect();
-    for (width,height) in [(534.,446.),(824.,590.)]{
-        for dpi in [1.,1.25,1.5,2.]{
-            let ctx=egui::Context::default();
+fn start_grid_is_bounded_at_every_scale() {
+    let pins: Vec<_> = (0..48)
+        .map(|i| Shortcut {
+            label: format!("示例应用 {i}"),
+            target: format!("example-{i}.exe").into(),
+        })
+        .collect();
+    for (width, height) in [(534., 446.), (824., 590.)] {
+        for dpi in [1., 1.25, 1.5, 2.] {
+            let ctx = egui::Context::default();
             crate::theme::load_fonts(&ctx);
             egui_extras::install_image_loaders(&ctx);
 
-            let mut search=Search::default();
-            if width<600.{search.start_panel();}else{search.launchpad();}
-            let screen=egui::Rect::from_min_size(egui::Pos2::ZERO,vec2(width,height));
+            let mut search = Search::default();
+            search.start_panel();
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(width, height));
             for i in 0..3 {
-                if i==2 {search.grid_page=1;}
-                let mut raw=egui::RawInput{screen_rect:Some(screen),..Default::default()};
-                raw.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().native_pixels_per_point=Some(dpi);
-                let output=ctx.run(raw,|ctx|{
-                    egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(16)).show(ctx,|ui|{
-                        ui.spacing_mut().interact_size.y=30.;
-                        assert!(search.content(ui,&pins,false).is_none());
-                    });
+                if i == 2 {
+                    search.visit(Page::Group(5));
+                }
+                let mut raw = egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                };
+                raw.viewports
+                    .get_mut(&egui::ViewportId::ROOT)
+                    .unwrap()
+                    .native_pixels_per_point = Some(dpi);
+                let output = ctx.run(raw, |ctx| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::new().inner_margin(16))
+                        .show(ctx, |ui| {
+                            ui.spacing_mut().interact_size.y = 30.;
+                            assert!(search.content(ui, &pins, false).is_none());
+                        });
                 });
-                let labels:Vec<_>=output.shapes.iter().filter_map(|s|match &s.shape{
-                    egui::Shape::Text(t) if t.galley.text().starts_with("示例应用")=>Some(t),_=>None
-                }).collect();
-                assert!(!labels.is_empty() && labels.len()<=32);
+                let labels: Vec<_> = output
+                    .shapes
+                    .iter()
+                    .filter_map(|s| match &s.shape {
+                        egui::Shape::Text(t) if t.galley.text().starts_with("示例应用") => {
+                            Some(t)
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert!(!labels.is_empty() && labels.len() <= 48);
                 for t in labels {
-                    let bounds=t.galley.mesh_bounds.translate(t.pos.to_vec2());
-                    assert!(screen.contains_rect(bounds),"{screen:?} {dpi} frame {i} {:?} {bounds:?}",t.galley.text());
-                    if i==2{assert_ne!(t.galley.text(),"示例应用 0");}
+                    let bounds = t.galley.mesh_bounds.translate(t.pos.to_vec2());
+                    assert!(
+                        screen.contains_rect(bounds),
+                        "{screen:?} {dpi} frame {i} {:?} {bounds:?}",
+                        t.galley.text()
+                    );
                 }
             }
         }
@@ -701,31 +584,59 @@ fn dock_launchpad_card_grid_is_bounded_at_every_scale(){
 }
 
 #[test]
-fn pointer_search_keeps_the_input_on_the_requested_monitor(){
-    use crate::display_layout::{Bounds,Display};
-    let screen=|left,top,width,height,dpi|{
-        let b=Bounds{left,top,right:left+width,bottom:top+height};
-        Display{id:String::new(),label:String::new(),bounds:b,work:Bounds{top:top+32,bottom:b.bottom-56,..b},
-            auto_bottom:0,primary:left==0 && top==0,dpi}
+fn pointer_search_keeps_the_input_on_the_requested_monitor() {
+    use crate::display_layout::{Bounds, Display};
+    let screen = |left, top, width, height, dpi| {
+        let b = Bounds {
+            left,
+            top,
+            right: left + width,
+            bottom: top + height,
+        };
+        Display {
+            id: String::new(),
+            label: String::new(),
+            bounds: b,
+            work: Bounds {
+                top: top + 32,
+                bottom: b.bottom - 56,
+                ..b
+            },
+            auto_bottom: 0,
+            primary: left == 0 && top == 0,
+            dpi,
+        }
     };
-    let screens=[screen(0,0,1920,1080,96),screen(-2560,-240,2560,1440,144),
-        screen(0,-1080,1920,1080,120),screen(1920,0,1024,768,192)];
-    for d in &screens{
-        let b=d.bounds;
-        let work=d.work;
-        for zoom in [1.,1.25,1.5,2.] {
-            for x in [b.left,b.right-1,(b.left+b.right)/2]{
-                for y in [b.top,b.bottom-1,b.top+180] {
-                    let ([px,py,w,h],s)=at_pointer(&screens,(x,y),zoom).unwrap();
-                    assert_eq!(s,d.scale(zoom));
-                    assert!(px>=work.left && py>=work.top && px+w<=work.right && py+h<=work.bottom);
-                    if w as f32==596.*s && x==(b.left+b.right)/2{
-                        assert!((px+w/2-x).abs()<=1);
+    let screens = [
+        screen(0, 0, 1920, 1080, 96),
+        screen(-2560, -240, 2560, 1440, 144),
+        screen(0, -1080, 1920, 1080, 120),
+        screen(1920, 0, 1024, 768, 192),
+    ];
+    for d in &screens {
+        let b = d.bounds;
+        let work = d.work;
+        for zoom in [1., 1.25, 1.5, 2.] {
+            for x in [b.left, b.right - 1, (b.left + b.right) / 2] {
+                for y in [b.top, b.bottom - 1, b.top + 180] {
+                    let ([px, py, w, h], s) = at_pointer(&screens, (x, y), zoom).unwrap();
+                    assert_eq!(s, d.scale(zoom));
+                    assert!(
+                        px >= work.left
+                            && py >= work.top
+                            && px + w <= work.right
+                            && py + h <= work.bottom
+                    );
+                    if w as f32 == 800. * s && x == (b.left + b.right) / 2 {
+                        assert!((px + w / 2 - x).abs() <= 1);
                     }
                 }
             }
         }
     }
-    assert_eq!(at_pointer(&screens,(860,270),1.).unwrap().0,[562,232,596,444]);
-    assert!(at_pointer(&[],(860,270),1.).is_none());
+    assert_eq!(
+        at_pointer(&screens, (860, 270), 1.).unwrap().0,
+        [460, 236, 800, 600]
+    );
+    assert!(at_pointer(&[], (860, 270), 1.).is_none());
 }

@@ -28,6 +28,7 @@ type Gpu<'a> = Option<&'a eframe::egui_wgpu::RenderState>;
 #[cfg(all(windows, not(feature = "sdk-material")))]
 type Gpu<'a> = Option<&'a ()>;
 mod view;
+pub(crate) use view::system_stub;
 pub(crate) use view::screen_options;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -175,6 +176,8 @@ pub(crate) struct Runtime {
     edge_since:Option<(String,Instant)>,
     icons: art::Icons,
     lifts: motion::Lifts,
+    wave: Option<motion::Wave>,
+    last_click: Option<(egui::Id, f64)>,
     editor: crate::island_home::ShortcutEditor,
     status: Status,
     reveal: f32,
@@ -429,17 +432,7 @@ impl App {
         let suffix=if pref.display=="all" && !d.primary {format!(" · {:?}",egui::Id::new(&d.id))}else{String::new()};
         let title=format!("Jino · Dock{suffix}");
         let pins = pref.pins.as_deref().unwrap_or_default();
-        let dark = self.settings.settings_theme.dark(self.dabai.colors.dark);
-        let festival = self.new_year();
-        let skin=self.effective_skin();
-        let classic=skin==crate::model::Skin::Classic;
-        let liquid=skin==crate::model::Skin::Liquid;
-        let look = Look {
-            dark,
-            festival,
-            classic,
-            liquid,
-        };
+        let mut look = self.auxiliary_capsule(false);
         let timer = self.module_on(FOCUS_PAGE) && self.pomo.running;
         let clock = if timer {
             let s = self.pomo.remaining.ceil().max(0.) as u32;
@@ -613,6 +606,7 @@ impl App {
         }
         let mut layout = Layout::with_power(pref, state.items.len(), available, env.battery.is_some());
         let bottom = self.settings.dock != crate::model::Dock::Bottom;
+        look.dock = if bottom { crate::model::Dock::Bottom } else { crate::model::Dock::Top };
         let baseline = if bottom {
             d.work.bottom.min(d.bottom_edge())
         } else {
@@ -791,7 +785,7 @@ impl App {
                         live.hwnd,
                         bounds,
                         (bounds[3] - bounds[1]) as f32 * 0.5,
-                        look,
+                        look.with_expansion(t),
                         key.4,
                     );
                     let colors = view::paint_capsule(ui, handle, look);
@@ -1024,13 +1018,7 @@ fn clock_text(time: &str, twelve: bool) -> String {
     value.into()
 }
 
-#[derive(Clone, Copy)]
-struct Look {
-    dark: bool,
-    festival: bool,
-    classic: bool,
-    liquid: bool,
-}
+use crate::app::Capsule as Look;
 #[derive(Clone, Copy)]
 struct Layout {
     stretch: motion::Stretch,
@@ -1109,8 +1097,8 @@ impl Runtime {
         if expanded && t>=0.99 {
             return self.draw(ui,b,layout,colors,foreground,clock,timer,true);
         }
-        // Scale all icons together with the capsule; keep hit targets
-        // dormant while their rendered positions are changing.
+        // The outer transform follows the capsule. Each icon enters in turn
+        // while hit targets stay dormant until the layout is stable.
         let k = ((t - 0.16) / 0.74).clamp(0., 1.);
         let alpha = k * k * (3. - 2. * k);
         let center = handle.center();
@@ -1136,14 +1124,14 @@ impl Runtime {
 }
 
 fn metrics(width:f32)->(f32,f32,f32) {
-    if width<1280.{(52.,8.,1.50)}else if width<1680.{(60.,12.,1.70)}
-    else if width<2400.{(64.,12.,1.70)}else{(68.,16.,1.60)}
+    if width<1280.{(52.,8.,1.46)}else if width<1680.{(60.,12.,1.65)}
+    else if width<2400.{(64.,12.,1.65)}else{(68.,16.,1.65)}
 }
 #[cfg(test)]
 mod scale_tests {
     #[test]
     fn dock_adaptive_dimensions() {
-        for (width,h,g,m) in [(1024.,52.,8.,1.5),(1440.,60.,12.,1.7),(1920.,64.,12.,1.7),(2560.,68.,16.,1.6)] {
+        for (width,h,g,m) in [(1024.,52.,8.,1.46),(1440.,60.,12.,1.65),(1920.,64.,12.,1.65),(2560.,68.,16.,1.65)] {
             assert_eq!(super::metrics(width),(h,g,m));
         }
 

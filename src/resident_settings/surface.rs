@@ -26,7 +26,7 @@ impl Surface {
         if festive {
             app.preview_festival(&painter, body.expand2(egui::vec2(room * scale * 0.5, 0.)));
         } else if pill {
-            painter.rect_filled(body, 15. * scale, app.preview_fill());
+            app.auxiliary_capsule(true).paint(&painter, body, 15. * scale);
         } else {
             crate::shape::fill(
                 &painter,
@@ -38,23 +38,15 @@ impl Surface {
                 1. / ui.ctx().pixels_per_point(),
             );
         }
-        if !festive && (glass == crate::model::Skin::Liquid || glass.is_glass()) {
-            let outline = egui::Stroke::new(1., Color32::from_white_alpha(60));
-            match pill {
-                true => {
-                    painter.rect_stroke(body, 15. * scale, outline, egui::StrokeKind::Inside);
-                }
-                false => {
-                    let edge = Rect::from_min_max(
-                        body.min + egui::vec2(0.5, 0.),
-                        body.max - egui::Vec2::splat(0.5),
-                    );
-                    painter.add(egui::Shape::line(
-                        crate::shape::outline(edge, 8. * scale, 10. * scale, 12. * scale - 0.5),
-                        outline,
-                    ));
-                }
-            }
+        if !festive && !pill && (glass == crate::model::Skin::Liquid || glass.is_glass()) {
+            let edge = Rect::from_min_max(
+                body.min + egui::vec2(0.5, 0.),
+                body.max - egui::Vec2::splat(0.5),
+            );
+            painter.add(egui::Shape::line(
+                crate::shape::outline(edge, 8. * scale, 10. * scale, 12. * scale - 0.5),
+                egui::Stroke::new(1., app.capsule_material().rim()),
+            ));
         }
         Self {
             stage,

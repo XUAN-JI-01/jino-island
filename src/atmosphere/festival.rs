@@ -32,7 +32,7 @@ fn art(p: &egui::Painter, lamb: bool, b: Rect) {
         );
     }
 }
-pub(super) fn silk(p: &egui::Painter, b: Rect, r: f32, glass: bool) {
+pub(crate) fn silk(p: &egui::Painter, b: Rect, r: f32, glass: bool) {
     let r = r.min(b.width().min(b.height()) / 2.).max(0.);
     let detail = ((b.width() / 6.).ceil() as u32).clamp(28, 90);
     let mut mesh = egui::Mesh::default();

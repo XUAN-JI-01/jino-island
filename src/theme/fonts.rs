@@ -188,7 +188,7 @@ impl Catalog {
                 .font_data
                 .insert(key.into(), Arc::new(FontData::from_static(data)));
         }
-        // Share the original files between weights and viewports. The common CN
+        // KR, JP, HK are ordered subsets (scripts/compact_fallbacks.py). The CN
         // face remains first. Glyph lookup only falls through on an actual miss.
         let scripts = [
             (

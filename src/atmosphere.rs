@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 mod studio;
 mod festival;
+pub(crate) use festival::silk;
 pub(crate) const NEW_YEAR:u8=4;
 mod transfers;
 mod winter;

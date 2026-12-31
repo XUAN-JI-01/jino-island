@@ -121,12 +121,7 @@ fn dock_hits_and_drag_reorder_dispatch_only_the_intended_action() {
                             view::paint_capsule(
                                 ui,
                                 b,
-                                Look {
-                                    dark: true,
-                                    classic: true,
-                                    liquid: false,
-                                    festival: false,
-                                },
+                                Look::new(crate::model::Skin::Classic, true),
                             ),
                             1,
                             "09:41",
@@ -157,6 +152,11 @@ fn dock_hits_and_drag_reorder_dispatch_only_the_intended_action() {
         frame(x,None);frame(x,Some((button,true)));
         assert_eq!(frame(x,Some((button,false))),Some(want));
     }
+    // A rapid second release on the same app cannot immediately undo restoration.
+    for (x, want) in [(b,Some(Action::Launch(1))), (b,None), (a,Some(Action::Launch(0)))] {
+        frame(x,None);frame(x,Some((Button::Primary,true)));
+        assert_eq!(frame(x,Some((Button::Primary,false))),want);
+    }
     frame(a,None);frame(a,Some((Button::Primary,true)));frame(b,None);
     assert_eq!(frame(b,Some((Button::Primary,false))),Some(Action::Move(0,1)));
 }
@@ -176,12 +176,7 @@ fn dock_capsule_keeps_full_semicircles_at_every_size() {
                     view::paint_capsule(
                         ui,
                         b,
-                        Look {
-                            dark: true,
-                            classic: true,
-                            liquid: false,
-                            festival: false,
-                        },
+                        Look::new(crate::model::Skin::Classic, true),
                     );
                 });
         });
@@ -306,12 +301,7 @@ fn hovering_apps_keeps_unread_badges_on_the_visible_surface() {
                         let colors = view::paint_capsule(
                             ui,
                             b,
-                            Look {
-                                dark: true,
-                                classic: true,
-                                liquid: false,
-                                festival: false,
-                            },
+                            Look::new(crate::model::Skin::Liquid, true),
                         );
                         let _ = state.draw(ui, b, l, colors, 3, "09:41", false, true);
                     });
@@ -356,18 +346,29 @@ fn hovering_apps_keeps_unread_badges_on_the_visible_surface() {
         let mut spring=motion::Spring::default();
         let mut hover=motion::Hover::default();
         state.badges.fill(0);
-        for f in 0..104 {
+        // Drive both egui and the native-coordinate path, including a
+        // reversal and a stationary frame before folding back to the handle.
+        state.tooltip=None;
+        for f in 0..222 {
             let now=(f+90) as f64/60.;
-            let open=(6..56).contains(&f);
+            let open=(6..176).contains(&f);
+            let sweep=|first:f32,len:f32|{
+                let t=((f as f32-first)/len).clamp(0.,1.);
+                t*t*(3.-2.*t)
+            };
+            let focus=l.left+l.pitch*(0.5+4.*sweep(43.,52.)-2.*sweep(102.,31.));
+            let point=pos2(room.x*0.5+focus,canvas.bottom()-l.height*0.5);
+            let hovering=(32..148).contains(&f);
+            let event=if hovering{egui::Event::PointerMoved(point)}else{egui::Event::PointerGone};
             spring.fold(if open{1.}else{0.},now,true);
             state.reveal=spring.value();
-            let out=ctx.run(egui::RawInput{screen_rect:Some(canvas),time:Some(now),..Default::default()},|ctx|{
-                l.stretch=hover.advance(ctx,l,room,open.then_some(l.width*0.5),false,true);
+            let out=ctx.run(egui::RawInput{screen_rect:Some(canvas),time:Some(now),events:vec![event],..Default::default()},|ctx|{
+                l.stretch=hover.advance(ctx,l,room,hovering.then_some(focus),false,true);
                 let b=l.stretch.rect(canvas,l,true);
                 let handle=motion::visible(canvas,b,state.reveal,true);
-                state.local_pointer=open.then_some(handle.center());
+                state.local_pointer=hovering.then_some(point);
                 egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx,|ui|{
-                    let colors=view::paint_capsule(ui,handle,Look{dark:true,classic:false,liquid:true,festival:false});
+                    let colors=view::paint_capsule(ui,handle,Look::new(crate::model::Skin::Liquid, true));
                     assert!(state.draw_transition(ui,b,handle,l,colors,3,"09:41",false,open).is_none());
                 });
             });
@@ -447,4 +448,53 @@ fn dock_particles_require_a_live_level_and_never_follow_expansion_or_battery(){
     let light=sample(44,true,Some((true,69)));
     assert!(light>volume);
     assert_eq!(sample(45,false,Some((true,71))),light);
+}
+
+#[test]
+fn dock_uses_island_plate_and_never_overpaints_a_gpu_frame() {
+    use crate::model::Skin;
+    let ctx=egui::Context::default();
+    for scale in [1., 1.25, 1.5, 2.] {
+        for width in [256., 780.] {
+            let b=Rect::from_min_size(pos2(6.,6.),vec2(width,59.25));
+            let draw=|plate:Look, dock:bool| {
+                let mut raw=egui::RawInput {
+                    screen_rect:Some(b.expand(6.)),
+                    ..Default::default()
+                };
+                raw.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().native_pixels_per_point=Some(scale);
+                ctx.run(raw,|ctx|{
+                    assert_eq!(ctx.pixels_per_point(), scale);
+                    egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx,|ui|{
+                        // Count only shapes emitted by the capsule. CentralPanel reserves
+                        // its own transparent background even with Frame::NONE.
+                        let count = || crate::skin_paint::shape_count(ctx, ui.layer_id());
+                        let before = count();
+                        if dock {view::paint_capsule(ui,b,plate);}
+                        else {plate.paint(ui.painter(),b,b.height()*0.5);}
+                        if plate.gpu_ready {
+                            assert_eq!(count(), before, "a second layer would dim refraction");
+                        } else {
+                            assert!(count() > before, "missing base or recovery plate");
+                        }
+                    });
+                }).shapes.into_iter().map(|s|s.shape)
+                    .filter(|s|!matches!(s,egui::Shape::Noop)).collect::<Vec<_>>()
+            };
+            for dark in [false,true] {
+                for skin in [Skin::Classic,Skin::Liquid,if dark {Skin::GlassDark}else{Skin::GlassLight}] {
+                    let mut plate=Look::new(skin,dark).preview();
+                    let island=draw(plate,false);
+                    assert!(!island.is_empty());
+                    assert_eq!(draw(plate,true),island);
+                    if skin==Skin::Liquid {
+                        plate.gpu_ready=true;
+                        assert_eq!(draw(plate,true), draw(plate,false));
+                        plate.gpu_ready=false;
+                        assert_eq!(draw(plate,true),island);
+                    }
+                }
+            }
+        }
+    }
 }

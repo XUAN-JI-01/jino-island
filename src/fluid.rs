@@ -90,6 +90,14 @@ impl Fluid {
     pub fn new() -> Self {
         Self::default()
     }
+    // A sibling viewport shares the artwork tint without inheriting the
+    // coordinates of a pointer or playback head on the island.
+    pub(crate) fn current_tint(&self) -> [f32; 3] { self.tint.color }
+    pub(crate) fn still(tint: [f32; 3]) -> Self {
+        let mut fluid = Self::default();
+        fluid.tint.color = tint;
+        fluid
+    }
     pub fn neutral() -> [f32; 3] {
         NEUTRAL
     }
@@ -112,9 +120,6 @@ impl Fluid {
     }
     pub fn set_tint(&mut self, color: [f32; 3]) {
         self.tint.target(self.t, color);
-    }
-    pub fn tint_now(&self) -> [f32; 3] {
-        self.tint.color
     }
     pub fn tint_color(&self, white: f32) -> Color32 {
         let mix = white.clamp(0., 1.);

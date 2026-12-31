@@ -57,12 +57,6 @@ pub(super) fn append(filename: &str, text: &str) {
     );
 }
 
-pub(crate) fn state(topic: &str, current: &str) {
-    if changed(topic, current) {
-        append("lyrics.log", &format!("{topic} → {current}"));
-    }
-}
-
 pub(crate) fn file_version(path: &str) -> String {
     use windows::{
         core::{w, HSTRING},

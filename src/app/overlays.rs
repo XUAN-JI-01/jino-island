@@ -177,7 +177,7 @@ impl App {
         let timer=self.pomo.running&&(self.open&&self.page==FOCUS_PAGE||pill&&bar::animations_enabled());
         let ambient=music||timer||self.wireless_animating()||self.notice.as_ref().is_some_and(|a|a.meeting.is_some())
             ||(!self.glassy()&&self.effective_skin()==model::Skin::Fluid&&self.fluid.animating());
-        let hz=if transition{60.}else if ambient{30.}else{1.};
-        (transition,ambient,std::time::Duration::from_secs_f64(1./hz))
+        let interval=if transition{self.animation_interval}else if ambient{std::time::Duration::from_secs_f64(1./30.)}else{std::time::Duration::from_secs(1)};
+        (transition,ambient,interval)
     }
 }

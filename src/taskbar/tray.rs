@@ -31,7 +31,7 @@ impl Surface {
         mut look: Look,
         exclude: bool,
     ) -> Look {
-        if look.classic
+        if matches!(look.skin, crate::model::Skin::Classic | crate::model::Skin::Cream)
             || look.festival
             || crate::settings_theme::windows_colors(ui.ctx())
                 .contrast
@@ -41,9 +41,8 @@ impl Surface {
             return look;
         }
         #[cfg(feature = "sdk-material")]
-        if let Some(gpu) = gpu.filter(|_| look.liquid) {
+        if let Some((gpu, spec)) = gpu.zip(Look::spec(look.skin)) {
             if self.lens.is_none() && self.lens_retry.is_none_or(|until| Instant::now() >= until) {
-                let spec = crate::material::Builtin::liquid();
                 self.lens = crate::material::Runtime::load(gpu, spec.source, spec.options)
                     .ok()
                     .map(Box::new);
@@ -57,10 +56,10 @@ impl Surface {
                     rect,
                     None,
                     &[],
-                    radius / ctx.pixels_per_point(),
-                    0.,
+                    (rect.size().min_elem() * 0.5).min(radius / ctx.pixels_per_point()),
+                    look.expansion,
                     None,
-                    crate::model::Dock::Bottom,
+                    look.dock,
                     None,
                     egui::Shape::Noop,
                 );
@@ -85,6 +84,7 @@ impl Surface {
                         if state.ready {
                             self.layer = None;
                             self.exclude = None;
+                            look.gpu_ready = true;
                             look.dark = !state.light;
                             return look;
                         }
@@ -99,8 +99,7 @@ impl Surface {
             self.lens = None;
             self.lens_retry = None;
         }
-        // Older GPUs and disabled Windows effects use the same frosted/solid fallback.
-        look.liquid = false;
+        // Keep the island recovery plate until a local capture succeeds.
         self.frost(handle, bounds, radius, exclude);
         look
     }
@@ -570,7 +569,7 @@ fn paged_tray_selects_visible_item_and_respects_classic_tone() {
     crate::theme::load_fonts(&ctx);
     let b = Rect::from_min_size(pos2(0., 0.), vec2(288., 193.));
     for dark in [true, false] {
-        let look = Look { dark, classic: true, liquid: false, festival: false };
+        let look = Look::new(crate::model::Skin::Classic, dark);
         let mut panel = Panel::default();
         panel.begin();
         panel.loaded((0..=PAGE).map(|i| Entry::Button(format!("App {i}"), None)).collect());

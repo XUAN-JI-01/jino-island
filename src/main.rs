@@ -1,11 +1,11 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 //! Windows 外壳：无边框透明窗口 + 托盘 + 系统数据，界面全部交给 `daozai::app::App`。
 
-use eframe::egui::{self, Color32, Pos2};
+use eframe::egui::{self, Color32};
 use daozai::app::{self, App, Cmd, Env, Options};
 use daozai::smtc;
 #[cfg(windows)]
-use daozai::messenger::{self,OpenError,TaskbarEvent};
+use daozai::messenger::{OpenError,TaskbarEvent};
 use daozai::poll_clock::PollClock;
 use std::time::{Duration, Instant};
 
@@ -447,7 +447,10 @@ impl eframe::App for Shell {
         // 设置里改了岛体大小：下一帧起主窗口按新倍率栅格化，定位逻辑随像素比变化同步调整画布。
         #[cfg(windows)] eframe::set_root_viewport_scale(self.app.settings.island_scale());
         #[cfg(windows)]
-        self.pace.advance(_frame.interactive_frame_start);
+        {
+            self.pace.advance(_frame.interactive_frame_start,self.native.as_ref(),self.app.displays.len()>1);
+            self.app.animation_interval=self.pace.interval;
+        }
         mark!("帧间隔等待");
         #[cfg(windows)]
         self.poll_tray();
@@ -576,7 +579,7 @@ impl eframe::App for Shell {
             native.begin_crop_frame(_frame.root_gl_front_ready);
             let finish_transition=interactive_transition||last_transition_frame&&!self.hidden;
             readback_trace=self.readback.deliver(ctx,native,&out,finish_transition,self.app.render_compat_running,
-                out.visible_region(env.screen_locked,self.hidden).is_some(),self.pace.started);
+                out.visible_region(env.screen_locked,self.hidden).is_some(),self.pace.started+self.pace.interval);
             let r = |r: egui::Rect| (r.left(), r.top(), r.width(), r.height());
             // 保留主窗口的事件循环，避免全屏隐藏后设置窗口无法关闭或重新打开。
             let quiet = self.hidden || env.screen_locked;
@@ -673,7 +676,7 @@ impl eframe::App for Shell {
         let mut repaint=out.repaint_after;
         #[cfg(windows)] {
             if self.hidden {repaint=Duration::from_secs(1);}
-            else if interactive_transition {repaint=repaint.saturating_sub(self.pace.started.elapsed());}
+            else if interactive_transition || repaint<=self.pace.interval {repaint=repaint.min(self.pace.interval).saturating_sub(self.pace.started.elapsed());}
         }
         schedule_repaint(ctx,repaint);
         let elapsed=frame_start.elapsed();

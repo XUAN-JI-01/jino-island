@@ -17,6 +17,7 @@ mod resident_header;
 mod resident_reorder;
 mod card_shell;
 mod surface;
+pub(crate) use surface::Capsule;
 use surface::{round_rect_points,pill_shadow};
 mod guides;
 mod overlays;
@@ -903,6 +904,7 @@ pub struct App {
     last_cursor: Option<Pos2>,
     pet_a: f32,
     last_t: Option<f64>,
+    pub animation_interval: std::time::Duration,
     pub(crate) t: f64,
     pub(crate) dt: f32,
     pub(crate) today: String,
@@ -1088,6 +1090,7 @@ impl App {
             pet_a: 0.0,
             last_t: None,
             t: 0.0,
+            animation_interval: std::time::Duration::from_secs_f64(1./60.),
             dt: 0.0,
             today: String::new(), current_hour: 0,
             cursor_local: None,
@@ -1122,7 +1125,7 @@ impl App {
 
     #[cfg(all(windows, feature = "sdk-material"))]
     pub fn material_spec(&self) -> Option<crate::material::Builtin> {
-        (self.settings.skin==model::Skin::Liquid).then(crate::material::Builtin::liquid)
+        Capsule::spec(self.settings.skin)
     }
 
     #[cfg(all(windows, feature = "sdk-material"))]
@@ -1561,7 +1564,6 @@ impl App {
         let p_prev = self.progress();
         let raw_panel=self.island_rect(win,self.w.pos,self.h.pos);
         let (offset,badge,notice)=self.bar_parts(win,raw_panel);
-        let cx=win.center().x+offset.x;
         let hit = self.resident_hit_region(win, offset);
         // Observe the existing resident surface, preserving short taps and the pet's press.
         // An overlay widget would steal the individual buttons' events.
@@ -1584,7 +1586,7 @@ impl App {
             self.resident_press = None;
         }
         if let Some((start, screen)) = self.resident_press {
-            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+            ctx.request_repaint_after(self.animation_interval);
             if env.cursor.is_some_and(|p|p.distance_sq(start) >= 36.0) {
                 self.start_position_drag(start,screen);
             }
@@ -1834,7 +1836,10 @@ impl App {
                 let (fill, rim) = if self.effective_skin() == model::Skin::Liquid {
                     (self.glass_fill(), self.glass_rim())
                 } else {
-                    (Color32::from_black_alpha(33), Color32::from_white_alpha(80))
+                    let light = self.glass_surface_is_light();
+                    let skin = if light { model::Skin::GlassLight } else { model::Skin::GlassDark };
+                    let frost = Capsule::new(skin, !light).preview();
+                    (frost.fill(), frost.rim())
                 };
                 let plate = |rect, radius: f32| egui::Shape::Rect(egui::epaint::RectShape::new(
                     rect, radius, fill, egui::Stroke::new(1., rim), egui::StrokeKind::Inside,
@@ -2200,44 +2205,21 @@ impl App {
 
     /// 设置页预览用的岛体底色：没有真实模糊，毛玻璃按较实的玻璃表现。
     pub(crate) fn preview_fill(&self)->Color32 {
-        match self.effective_skin() {
-            model::Skin::GlassDark=>{let (r,g,b)=glass::GROUND_DARK;Color32::from_rgba_unmultiplied(r,g,b,215)}
-            model::Skin::GlassLight=>{let [r,g,b]=glass::LIGHT_GROUND.map(|v|(v*255.0).round() as u8);Color32::from_rgba_unmultiplied(r,g,b,225)}
-            _=>self.glass_fill(),
+        if self.effective_skin().is_glass() {
+            self.capsule_material().preview().fill()
+        } else {
+            self.glass_fill()
         }
     }
 
-    /// 岛体底色：经典为纯黑；奶油为暖白；毛玻璃按当前着色量叠加深色或浅色玻璃。
-    fn glass_fill(&self)->Color32 {
-        let alpha=(self.glass_tint.clamp(0.0,1.0)*255.0).round() as u8;
-        match self.effective_skin() {
-            model::Skin::GlassDark|model::Skin::GlassLight=>{
-                let (r,g,b)=glass::GROUND_DARK;
-                let [r,g,b]=std::array::from_fn(|i|lerp([r,g,b][i] as f32,glass::LIGHT_GROUND[i]*255.,self.frost_light).round() as u8);
-                Color32::from_rgba_unmultiplied(r,g,b,alpha)
-            }
-            model::Skin::Cream=>{let [r,g,b]=crate::skin_paint::CREAM.paper;Color32::from_rgb(r,g,b)}
-            model::Skin::Classic if !self.settings.settings_theme.dark(self.dabai.colors.dark)=>Color32::from_rgb(246,246,248),
-            model::Skin::Liquid => {
-                let [r, g, b, a] = glass::recovery_plate(self.glass_surface_is_light());
-                Color32::from_rgba_unmultiplied(r, g, b, a)
-            }
-            model::Skin::Classic=>Color32::BLACK,
-            model::Skin::Fluid=>self.fluid.compose(0.5,0.5,1.0,1.0,0.0),
-        }
+    fn glass_fill(&self) -> Color32 {
+        if self.effective_skin() == model::Skin::Fluid { return self.fluid.compose(0.5,0.5,1.,1.,0.); }
+        self.capsule_material().fill()
     }
 
-    /// 毛玻璃边缘高光：浅色玻璃更亮，像苹果的玻璃边缘。
-    fn glass_rim(&self)->Color32 {
-        if self.effective_skin() == model::Skin::Liquid {
-            return if self.glass_surface_is_light() { Color32::from_black_alpha(70) } else { Color32::from_white_alpha(108) };
-        }
-        if self.effective_skin()==model::Skin::GlassDark{return Color32::from_rgba_unmultiplied(232,238,244,61);}
-        let strength=if self.effective_skin()==model::Skin::GlassLight {0.55} else {glass::rim_alpha()*0.7};
-        Color32::from_white_alpha((255.0*strength).round() as u8)
+    fn glass_rim(&self) -> Color32 {
+        self.capsule_material().rim()
     }
-
-
 
     fn update_position_drag(&mut self,ctx:&egui::Context,env:&Env,dt:f32) {
         let limit=model::ISLAND_OFFSET_MAX as f32;

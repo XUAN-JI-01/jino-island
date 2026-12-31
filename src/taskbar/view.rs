@@ -11,9 +11,13 @@ pub(super) fn ink_text(ui: &Ui, at: egui::Pos2, s: &str, size: f32, color: Color
     ui.painter()
         .galley(at - g.mesh_bounds.center().to_vec2(), g, color);
 }
-fn divider(ui: &Ui, x: f32, y: f32, ink: Color32) {
-    ui.painter()
-        .vline(x, y - 12. ..=y + 12., (1., crate::paint::alpha(ink, 0.19)));
+fn divider(ui:&Ui,x:f32,y:f32,ink:Color32,z:f32){
+    let p=ui.painter();
+    let h=15.5*z;
+    let px=1./p.pixels_per_point();
+    let axis=(x/px).floor()*px+px*0.5;
+    p.vline(axis-px, y-h..=y+h,(px,Color32::from_black_alpha(52)));
+    p.vline(axis,y-h..=y+h,(px,crate::paint::alpha(ink,0.38)));
 }
 fn badge(ui:&Ui,center:egui::Pos2,n:usize,z:f32,color:Color32) -> Rect {
     let label=if n>99{"99+".to_owned()}else{n.to_string()};
@@ -44,6 +48,15 @@ fn hint(ui:&Ui,b:Rect,anchor:Rect,top:bool,name:&str,ink:Color32,z:f32)->Rect{
     p.add(egui::Shape::convex_polygon(vec![tip,tip+vec2(6.,sign*7.)*z,tip+vec2(-6.,sign*7.)*z],fill,egui::Stroke::NONE));
     p.galley(center-g.mesh_bounds.center().to_vec2(),g,ink);
     r.expand(6.*z)
+}
+// Windows sometimes returns the blank-document icon for these launch stubs.
+pub(crate) fn system_stub(ui:&Ui,icon:Rect,path:&Path)->bool{
+    if path.parent().and_then(Path::file_name).is_some_and(|s|s.eq_ignore_ascii_case("System32"))
+        && path.file_name().is_some_and(|s|s.eq_ignore_ascii_case("calc.exe")||s.eq_ignore_ascii_case("notepad.exe")){
+        placeholder(ui,icon,path);
+        return true;
+    }
+    false
 }
 fn placeholder(ui:&Ui,icon:Rect,path:&Path){
     let name=path.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
@@ -78,79 +91,10 @@ pub(super) fn paint_surface(ui: &Ui, b: Rect, look: Look, radius: f32) -> (Color
         },
         |c| c.highlight,
     );
-    let fill = contrast.map_or_else(
-        || {
-            if look.festival {
-                Color32::from_rgba_unmultiplied(87, 10, 22, 236)
-            } else if look.classic {
-                if dark { Color32::BLACK } else { Color32::from_rgb(246, 246, 248) }
-            } else if dark {
-                let (r, g, b) = crate::glass::GROUND_DARK;
-                Color32::from_rgba_unmultiplied(r, g, b, if look.liquid { 87 } else { 145 })
-            } else {
-                Color32::from_rgba_unmultiplied(248, 248, 250, if look.liquid { 109 } else { 179 })
-            }
-        },
-        |c| c.surface,
-    );
-    if b.is_positive() && b.width()>=b.height() && radius>=b.height()*0.5 {
-        // Follow the actual fractional radius, including during spring motion.
-        // A one-device-pixel feather shares both tangent endpoints with the fill.
-        let r=b.height()*0.5;
-        let aa=(0.55/p.pixels_per_point()).min(r);
-        let steps=(r*p.pixels_per_point()*1.8).ceil().clamp(30.,180.) as u32;
-        let mut mesh=egui::Mesh::default();
-        mesh.colored_vertex(b.center(),fill);
-        for (cx,sign) in [(b.right()-r,1.),(b.left()+r,-1.)] {
-            let center=pos2(cx,b.center().y);
-            for i in 0..=steps {
-                let a=std::f32::consts::PI*(i as f32/steps as f32-0.5);
-                let n=vec2(a.cos(),a.sin())*sign;
-                mesh.colored_vertex(center+n*(r-aa),fill);
-                mesh.colored_vertex(center+n*(r+aa),Color32::TRANSPARENT);
-            }
-        }
-        let edges=4*(steps+1);
-        for i in (1..edges).step_by(2) {
-            let j=1+(i+1)%edges;
-            mesh.add_triangle(0,i,j);
-            mesh.add_triangle(i,i+1,j);
-            mesh.add_triangle(j,i+1,j+1);
-        }
-        p.add(mesh);
-    } else {p.rect_filled(b,radius,fill);}
-    if look.classic && !look.festival && contrast.is_none() {
-        return (ink, accent);
-    }
-    if contrast.is_some(){
-        p.rect_stroke(b,radius,(1.,ink),egui::StrokeKind::Inside);
-    }else{
-        // One continuous, sub-pixel feathered rim. All four corner arcs
-        // meet the straight segments at their tangents, even at fractional DPI.
-        let px=1./p.pixels_per_point();
-        let mut mesh=egui::Mesh::default();
-        let r=radius.min(b.height()*0.5).min(b.width()*0.5);
-        let tint=if dark{Color32::WHITE}else{Color32::from_rgb(102,137,180)};
-        let steps=(r*2.0/px).ceil().clamp(24.,120.) as usize;
-        for (corner,(x,y)) in [(b.right()-r,b.top()+r),(b.right()-r,b.bottom()-r),(b.left()+r,b.bottom()-r),(b.left()+r,b.top()+r)].into_iter().enumerate(){
-            for i in 0..=steps {
-                let a=(corner as f32-1.+i as f32/steps as f32)*std::f32::consts::FRAC_PI_2;
-                let n=vec2(a.cos(),a.sin());
-                let amount=(0.68-0.22*n.y)*if look.liquid {0.82}else{0.48};
-                for (inset,opacity) in [(0.,0.),(1.3*px,0.74),(2.*px,0.45),(3.*px,0.11),(4.*px,0.)] {
-                    mesh.colored_vertex(pos2(x,y)+n*(r-inset).max(0.),crate::paint::alpha(tint,opacity*amount));
-                }
-            }
-        }
-        let count=mesh.vertices.len() as u32;
-        for i in (0..count).step_by(5){
-            let j=(i+5)%count;
-            for k in 0..4{
-                mesh.add_triangle(i+k,j+k,j+k+1);
-                mesh.add_triangle(i+k,j+k+1,i+k+1);
-            }
-        }
-        p.add(mesh);
+    if let Some(c) = contrast {
+        p.rect(b, radius, c.surface, (1., ink), egui::StrokeKind::Inside);
+    } else {
+        look.paint(p, b, radius);
     }
     (ink, accent)
 }
@@ -274,6 +218,16 @@ impl Runtime {
             }
             start += 21.*z;
         }
+        let app_id = |item: &Item| ui.id().with(("dock-app", &item.app.target));
+        self.wave = self.wave.filter(|wave| {
+            motion && self.drag.is_none() && wave.running(now)
+                && (self.offset..self.offset+l.slots).contains(&wave.slot)
+                && self.items.get(wave.slot).is_some_and(|item| app_id(item)==wave.id)
+        });
+        if self.wave.is_some() {
+            ui.ctx().request_repaint();
+            ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+        }
         let mut app_over=false;
         let mut target = None;
         for (k, row) in self
@@ -285,9 +239,10 @@ impl Runtime {
         {
             let x = start + (k - self.offset) as f32 * l.pitch + l.pitch / 2.;
             let mut hit = box_at(x, l.pitch);
-            let extra=(b.height()*0.16).min(10.*z);
+            let magnification=l.stretch.lens(k-self.offset);
+            let extra=(10.+magnification*12.)*z;
             if self.top_edge{hit.max.y+=extra;}else{hit.min.y-=extra;}
-            let id = ui.id().with(("dock-app", &row.app.target));
+            let id = app_id(row);
             let resp = ui.interact(
                 hit,
                 id,
@@ -304,23 +259,19 @@ impl Runtime {
                 if !files.is_empty(){action=Some(Action::Drop(k,files));}
             }
             let selected = row.windows.iter().any(|w| w.handle == active);
-            let delta = pointer
-                .map(|pos| (hit.center().x - pos.x) / l.pitch)
-                .unwrap_or(9.);
-            let strength = if delta.abs() < 1.95 {
-                (1. + (delta * std::f32::consts::PI / 1.95).cos()) * 0.5
-            } else {
-                0.
-            };
-            let pressed = resp.is_pointer_button_down_on();
-            let t = self.lifts.sample(
-                id, if pressed { -0.14 } else if !motion {0.} else { strength }, now, motion,
-            )
-            .clamp(-0.48, 1.10);
+            // The same animated lens supplies both size and displacement.
+            // A separate spring is only needed for pressing and releasing.
+            let pressed=resp.is_pointer_button_down_on();
+            let press=self.lifts.sample(id,if pressed{-0.17}else{0.},now,motion);
+            let t=(magnification + if motion {press} else {0.}).clamp(-0.2,1.08);
             let pitch = hit.width();
             let bounce = (self.reveal - 1.).max(0.) * 1.35;
-            let size=(30.*z*(1.+t*(l.magnify-1.)+bounce)).min(pitch-4.*z);
-            let lift=(size-30.*z)*0.5;
+            let entry = if !live && self.reveal > 0. {
+                motion::arrival(self.reveal, k-self.offset, l.slots)
+            } else { 1. };
+            let wave = self.wave.map_or(0., |wave| wave.lift(k, now));
+            let size=(34.*z*(1.+t*(l.magnify-1.)+bounce)).min(pitch-4.*z)*entry;
+            let lift=(size-34.*z)*0.5+wave*z;
             let center=pos2(hit.center().x,y-sign*lift);
             let icon=Rect::from_center_size(center,Vec2::splat(size));
             let tile=icon.expand(2.*z);
@@ -333,8 +284,8 @@ impl Runtime {
                 }else{0.};
                 p.rect_filled(tile.expand(2.*z),size*0.28,crate::paint::alpha(ink,0.34+pulse));
             }else{ui.ctx().data_mut(|d|d.remove::<f64>(id.with("attention")));}
-            if !self.icons.paint_dock(ui,&row.app.target,icon,30.*z,
-                t.abs()<0.001 && (pitch-l.pitch).abs()<0.001 && bounce==0.) {
+            if !system_stub(ui,icon,&row.app.target) && !self.icons.paint_dock(ui,&row.app.target,icon,34.*z,
+                t.abs()<0.001 && (pitch-l.pitch).abs()<0.001 && bounce==0. && entry==1. && wave==0.) {
                 placeholder(ui,icon,&row.app.target);
             }
             if !b.contains_rect(tile.expand(2.*z)) {spill=spill.union(tile.expand(3.*z));}
@@ -345,7 +296,11 @@ impl Runtime {
             }
             if !row.windows.is_empty() {
                 let marker=pos2(center.x,y+sign*22.5*z);
-                p.circle_filled(marker,if selected{2.3*z}else{1.9*z},if selected{accent}else{crate::paint::alpha(ink,0.42)});
+                if selected {
+                    p.rect_filled(Rect::from_center_size(marker,vec2(9.,3.)*z),2.*z,accent);
+                }else{
+                    p.circle_filled(marker,1.75*z,crate::paint::alpha(ink,0.54));
+                }
             }
             if live {
                 if over {
@@ -354,8 +309,20 @@ impl Runtime {
                         self.hover_app = Some((k, hit));
                     }
                 }
-                if resp.clicked() {
-                    action = Some(Action::Launch(k));
+                if resp.clicked() && self.drag.is_none() {
+                    // A second click in a double-click must not minimize the window
+                    // that the first click just restored. Adjacent apps stay independent.
+                    let repeated = self.last_click.is_some_and(|(last, at)|
+                        last == id && (0.0..0.24).contains(&(now - at)));
+                    if !repeated {
+                        self.last_click = Some((id, now));
+                        action = Some(Action::Launch(k));
+                        if motion {
+                            self.wave = Some(motion::Wave { slot:k, id, start:now });
+                            ui.ctx().request_repaint();
+                            ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+                        }
+                    }
                 }
                 if resp.secondary_clicked() {
                     action = Some(Action::Menu(k));
@@ -415,7 +382,7 @@ impl Runtime {
                 action = Some(if timer && pointer.is_some_and(|pos|pos.y>center.y){Action::Calendar}else{Action::Time});
             }
         }
-        if n>0 && l.right>11.*z {divider(ui,at(l.width-l.right).x,y,ink);}
+        if n>0 && l.right>11.*z {divider(ui,at(l.width-l.right).x,y,ink,z);}
         self.lifts.finish(ui.ctx());
         self.lift_rect=(live && spill.is_positive()).then_some(spill);
         self.name_rect=None;
@@ -432,18 +399,13 @@ impl Runtime {
 
 impl App {
     pub(crate) fn taskbar_settings(&mut self, ui: &mut Ui) {
-        let look = Look {
-            dark: ui.visuals().dark_mode,
-            festival: self.new_year(),
-            classic: self.effective_skin() == crate::model::Skin::Classic,
-            liquid: self.effective_skin() == crate::model::Skin::Liquid,
-        };
+        let look = self.auxiliary_capsule(true);
         let pref = &mut self.settings.dabai.taskbar;
         let state = &mut self.dabai.taskbar;
         settings_card(ui, |ui| {
             setting_row(ui,crate::tr!("显示悬浮任务栏","Show floating dock"),crate::tr!("可独立选择显示屏。全屏时自动隐藏。","Choose displays independently. Hidden in full screen."),&mut pref.enabled);
             let (b, _) = ui.allocate_exact_size(vec2(ui.available_width(), 100.), Sense::hover());
-            crate::visual::preview_stage(ui,b,look.festival,look.liquid);
+            crate::visual::preview_stage(ui,b,look.festival,look.skin == crate::model::Skin::Liquid);
             let pins = pref.pins.as_deref().unwrap_or_default();
             let mut preview = Runtime {
                 icons: std::mem::take(&mut state.icons),

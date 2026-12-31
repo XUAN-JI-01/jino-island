@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-Island-v1.2.17-windows-x64-Setup.exe">下载 Windows x64 安装包</a></strong>　·　<a href="https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-Island-v1.2.17-windows-x64.zip">便携版 ZIP</a>　·　<a href="docs/AI-INSTALL.md">让 AI 帮我安装</a>
+  <strong><a href="https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.18/Jino-Island-v1.2.18-windows-x64-Setup.exe">下载 Windows x64 安装包</a></strong>　·　<a href="https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.18/Jino-Island-v1.2.18-windows-x64.zip">便携版 ZIP</a>　·　<a href="docs/AI-INSTALL.md">让 AI 帮我安装</a>
 </p>
 
 # Jino 的小岛
@@ -58,7 +58,9 @@
 在「设置 → 任务栏」打开「显示悬浮任务栏」。鼠标滑过，图标依次让开，玻璃底框跟着伸展。停在运行中的应用上可以预览和切换窗口，右键打开 Windows 跳转列表。任务栏默认关闭，启用后保留系统任务栏。
 
 - **多屏**　放在主屏、指定屏幕或所有屏幕，也可以让它跟随指针停留的屏幕边缘。
-- **搜索**　在「设置 → 通用 → 小岛搜索」启用 **Alt + 空格**，搜索框会出现在鼠标附近。可选接入 Everything 搜索文件。
+- **[开始菜单](docs/images/v1.2.18/start.png)**　右键固定常用应用，按类别或名称浏览全部应用。这里的固定项与任务栏分别管理。
+- **[小岛搜索](docs/images/v1.2.18/search.png)**　在「设置 → 通用 → 小岛搜索」启用 **Alt + 空格**，在鼠标附近搜索应用和设置。按 **Ctrl + K** 查看操作。开启 Everything 后也能查文件。
+- **[任务栏动效](docs/images/v1.2.18/dock.png)**　指针下的应用放大，相邻图标同步让位。交互动画跟随屏幕刷新率，静止时降低刷新频率。
 - **切换**　启用 **Win + 1 至 9** 后，按任务栏顺序切换应用。打开智能避让，窗口挡住任务栏时它会自动收起。
 
 ## 让首页配合你的工作习惯
@@ -85,11 +87,11 @@
 
 ## 安装与更新
 
-**Windows 10 / 11 x64 · [V1.2.17](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.2.17)**
+**Windows 10 / 11 x64 · [V1.2.18](https://github.com/XUAN-JI-01/jino-island/releases/tag/v1.2.18)**
 
 运行安装包，或完整解压便携版后双击「Jino的小岛.exe」。已有用户在「设置 → 关于 → 检查更新 → 下载并安装」中升级，个人配置会保留。数据通常位于 `%LOCALAPPDATA%\Jino.Island`。
 
-[使用说明](使用说明.md) · [设计规范](DESIGN.md) · [隐私说明](PRIVACY.md) · [更新日志](CHANGELOG.md) · [校验文件](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/SHA256SUMS.txt)
+[使用说明](使用说明.md) · [设计规范](DESIGN.md) · [隐私说明](PRIVACY.md) · [更新日志](CHANGELOG.md) · [校验文件](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.18/SHA256SUMS.txt)
 
 <details>
 <summary>演示环境、兼容性与源码</summary>
