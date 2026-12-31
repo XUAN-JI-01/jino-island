@@ -99,6 +99,14 @@ pub(super) fn paint_surface(ui: &Ui, b: Rect, look: Look, radius: f32) -> (Color
     (ink, accent)
 }
 impl Runtime {
+    pub(super) fn profile(&mut self,ui:&Ui,l:Layout)->crate::app::Contour {
+        let now=ui.input(|i|i.time);
+        self.wave=self.wave.filter(|w|self.drag.is_none() && w.running(now)
+            && (self.offset..self.offset+l.slots).contains(&w.slot)
+            && self.items.get(w.slot).is_some_and(|item|ui.id().with(("dock-app",&item.app.target))==w.id));
+        let wave=self.wave.map(|w|(w.slot-self.offset,w.amplitude(now)));
+        l.stretch.contour(!self.top_edge,l.liquid,wave)
+    }
     pub(super) fn draw(
         &mut self,
         ui: &Ui,
@@ -116,8 +124,10 @@ impl Runtime {
         let pointer = self.local_pointer.or_else(||ui.input(|i| i.pointer.hover_pos()))
             .filter(|v| live && b.expand2(vec2(0.,10.*l.zoom)).contains(*v));
         let z=l.zoom;
+        if !motion {self.wave=None;}
+        let profile=self.profile(ui,l);
         if live && crate::settings_theme::windows_colors(ui.ctx()).contrast.is_none() {
-            visual::bar_light(ui,p,b,pointer,accent,motion);
+            visual::bar_light_on(ui,p,b,pointer,accent,motion,profile);
         }
         let sign=if self.top_edge{-1.}else{1.};
         let y=b.center().y;
@@ -179,7 +189,7 @@ impl Runtime {
         let mut start = l.left;
         if l.overflow {
             let wheel = ui.input(|i| i.raw_scroll_delta.y + i.raw_scroll_delta.x);
-            if live && !on_meter && ui.rect_contains_pointer(b) && wheel.abs() > 0.1 {
+            if live && self.drag.is_none() && !on_meter && ui.rect_contains_pointer(b) && wheel.abs() > 0.1 {
                 self.offset = self
                     .offset
                     .saturating_add_signed(if wheel < 0. { 1 } else { -1 })
@@ -219,30 +229,48 @@ impl Runtime {
             start += 21.*z;
         }
         let app_id = |item: &Item| ui.id().with(("dock-app", &item.app.target));
-        self.wave = self.wave.filter(|wave| {
-            motion && self.drag.is_none() && wave.running(now)
-                && (self.offset..self.offset+l.slots).contains(&wave.slot)
-                && self.items.get(wave.slot).is_some_and(|item| app_id(item)==wave.id)
-        });
         if self.wave.is_some() {
             ui.ctx().request_repaint();
             ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
         }
         let mut app_over=false;
-        let mut target = None;
-        for (k, row) in self
-            .items
-            .iter()
-            .enumerate()
-            .skip(self.offset)
-            .take(l.slots)
-        {
+        let end=(self.offset+l.slots).min(self.items.len());
+        let pins=self.items[self.offset..end].iter().take_while(|row|row.pin.is_some()).count();
+        let (point,held,released,cancel,origin)=ui.input(|i|(
+            i.pointer.latest_pos(),i.pointer.primary_down(),i.pointer.primary_released(),
+            i.key_pressed(egui::Key::Escape)||i.raw.events.iter().any(|e|matches!(e,egui::Event::WindowFocused(false))),
+            i.pointer.press_origin()
+        ));
+        let first=self.offset;
+        let past=first+pins;
+        let aborted=cancel || !live || self.drag.is_some_and(|d|!(first..past).contains(&d.from)
+            || !(first..past).contains(&d.to) || (!held && !released));
+        if aborted {self.drag=None;}
+        if let (Some(drag),Some(pt))=(&mut self.drag,point){
+            drag.track(pt.x-b.left(),first,past-1,l);
+        }
+        let dragged=self.drag.map(|d|d.from);
+        self.sorting.begin();
+        for k in (self.offset..end).filter(|k|Some(*k)!=dragged).chain(dragged) {
+            let row=&self.items[k];
             let x = start + (k - self.offset) as f32 * l.pitch + l.pitch / 2.;
             let mut hit = box_at(x, l.pitch);
             let magnification=l.stretch.lens(k-self.offset);
             let extra=(10.+magnification*12.)*z;
             if self.top_edge{hit.max.y+=extra;}else{hit.min.y-=extra;}
             let id = app_id(row);
+            let rest=hit.center().x-b.left();
+            let grabbed=dragged==Some(k);
+            let goal=match self.drag {
+                Some(d) if grabbed=>d.x,
+                Some(d)=> {
+                    let dest=start+(d.destination(k)-first) as f32*l.pitch;
+                    0.5*(l.stretch.local(dest)+l.stretch.local(dest+l.pitch))
+                }
+                None=>rest,
+            };
+            let visual=self.sorting.position(id,rest,goal,grabbed,now,motion);
+            hit=hit.translate(vec2(visual-rest,0.));
             let resp = ui.interact(
                 hit,
                 id,
@@ -252,7 +280,7 @@ impl Runtime {
                     Sense::hover()
                 },
             );
-            let over = live && resp.hovered();
+            let over = live && self.drag.is_none() && resp.hovered();
             app_over|=over;
             if over{
                 let files=ui.input(|i| i.raw.dropped_files.iter().filter_map(|f|f.path.clone()).collect::<Vec<_>>());
@@ -261,17 +289,17 @@ impl Runtime {
             let selected = row.windows.iter().any(|w| w.handle == active);
             // The same animated lens supplies both size and displacement.
             // A separate spring is only needed for pressing and releasing.
-            let pressed=resp.is_pointer_button_down_on();
+            let pressed=resp.is_pointer_button_down_on() && !grabbed;
             let press=self.lifts.sample(id,if pressed{-0.17}else{0.},now,motion);
-            let t=(magnification + if motion {press} else {0.}).clamp(-0.2,1.08);
+            let t=(magnification + if motion {press*l.gain()} else {0.}).clamp(-0.22,0.68);
             let pitch = hit.width();
             let bounce = (self.reveal - 1.).max(0.) * 1.35;
             let entry = if !live && self.reveal > 0. {
                 motion::arrival(self.reveal, k-self.offset, l.slots)
             } else { 1. };
-            let wave = self.wave.map_or(0., |wave| wave.lift(k, now));
-            let size=(34.*z*(1.+t*(l.magnify-1.)+bounce)).min(pitch-4.*z)*entry;
-            let lift=(size-34.*z)*0.5+wave*z;
+            let wave = 0.45*profile.wave(hit.center().x-b.left());
+            let size=(34.*z*(1.+t+bounce)).min(pitch-4.*z)*entry;
+            let lift=(size-34.*z)*0.5+wave+if grabbed && motion {7.*z}else{0.};
             let center=pos2(hit.center().x,y-sign*lift);
             let icon=Rect::from_center_size(center,Vec2::splat(size));
             let tile=icon.expand(2.*z);
@@ -309,7 +337,7 @@ impl Runtime {
                         self.hover_app = Some((k, hit));
                     }
                 }
-                if resp.clicked() && self.drag.is_none() {
+                if resp.clicked() && self.drag.is_none() && !aborted {
                     // A second click in a double-click must not minimize the window
                     // that the first click just restored. Adjacent apps stay independent.
                     let repeated = self.last_click.is_some_and(|(last, at)|
@@ -327,27 +355,36 @@ impl Runtime {
                 if resp.secondary_clicked() {
                     action = Some(Action::Menu(k));
                 }
-                if resp.drag_started() {
-                    self.drag = row.pin;
+                if !aborted && resp.drag_started_by(egui::PointerButton::Primary) && row.pin.is_some() {
+                    let mut d=motion::Drag::new(k,rest,origin.map_or(rest,|p|p.x-b.left()));
+                    if let Some(pt)=point {d.track(pt.x-b.left(),first,past-1,l);}
+                    self.drag=Some(d);
+                    self.wave=None;
+                    self.hover_app=None;
                 }
-                if let (Some(_), Some(pin)) = (self.drag, row.pin) {
-                    if ui.input(|i| i.pointer.latest_pos().is_some_and(|p| hit.contains(p))) {
-                        target = Some(pin);
-                        p.rect_stroke(tile, pitch * 0.28, (1.5, accent), egui::StrokeKind::Inside);
-                    }
+                if grabbed {
+                    let x=start+(self.drag.unwrap().to-first) as f32*l.pitch;
+                    let landing=0.5*(l.stretch.local(x)+l.stretch.local(x+l.pitch));
+                    p.rect_filled(Rect::from_center_size(pos2(b.left()+landing,y+sign*25.*z),
+                        vec2(18.,2.)*z),z,accent);
                 }
                 resp.on_hover_cursor(CursorIcon::PointingHand);
             }
         }
+        self.sorting.finish(ui.ctx(),self.drag.is_some());
         if live && self.drag.is_some() {
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-            if ui.input(|i| !i.pointer.primary_down()) {
-                if let (Some(a), Some(b)) = (self.drag.take(), target) {
-                    action = Some(Action::Move(a, b));
+            self.hover_app=None;
+            tip=None;
+            action=None;
+            if !held {
+                let d=self.drag.take().unwrap();
+                if released && d.from!=d.to && point.is_some_and(|p|b.expand(24.*z).contains(p)) {
+                    action=Some(Action::Move(d.from,d.to));
                 }
             }
         }
-        if live && !app_over && pointer.is_some() && ui.input(|i|i.pointer.secondary_clicked()) {action=Some(Action::Settings);}
+        if live && self.drag.is_none() && !app_over && pointer.is_some() && ui.input(|i|i.pointer.secondary_clicked()) {action=Some(Action::Settings);}
         if l.clock {
             let clock_rect=box_at(l.clock_x,96.*z);
             let center=clock_rect.center();
@@ -389,7 +426,13 @@ impl Runtime {
         if let Some((name,rect))=tip.filter(|_|live && self.drag.is_none() && !self.preview_open){
             let since=self.tooltip.as_ref().filter(|v|v.0==name).map_or(now,|v|v.1);
             if now-since>=0.45 {
-                self.name_rect=Some(hint(ui,b,rect,self.top_edge,&name,ink,z));
+                // Keep the hint's tip outside the crest, including mid-click.
+                let mut edge=b;
+                if profile.active(){
+                    let rise=profile.height(rect.center().x-b.left(),b.width(),b.height()*0.5).max(0.);
+                    if self.top_edge {edge.max.y+=rise;}else{edge.min.y-=rise;}
+                }
+                self.name_rect=Some(hint(ui,edge,rect,self.top_edge,&name,ink,z));
             }else{ui.ctx().request_repaint_after(Duration::from_millis(30));}
             self.tooltip=Some((name,since));
         }else{self.tooltip=None;}
@@ -399,7 +442,7 @@ impl Runtime {
 
 impl App {
     pub(crate) fn taskbar_settings(&mut self, ui: &mut Ui) {
-        let look = self.auxiliary_capsule(true);
+        let mut look = self.auxiliary_capsule(true);
         let pref = &mut self.settings.dabai.taskbar;
         let state = &mut self.dabai.taskbar;
         settings_card(ui, |ui| {
@@ -417,10 +460,17 @@ impl App {
             }
             preview.status.wave=(self.settings.dabai.wave_rgb,self.settings.dabai.wave_flow);
             let logical_width=ui.input(|i|i.viewport().monitor_size.map_or(1440.,|m|m.x));
-            let layout=Layout::with_power(pref,pins.len(),(logical_width-24.).max(208.),preview.status.battery.is_some())
+            let mut layout=Layout::with_power(pref,pins.len(),(logical_width-24.).max(208.),preview.status.battery.is_some())
                 .fit(b.size()-vec2(24.,16.));
             preview.items = group(pins, vec![], &Links::new(), false, &[]);
             let bounds = Rect::from_center_size(b.center(), vec2(layout.width, layout.height));
+            layout.liquid=look.skin==crate::model::Skin::Liquid && !look.festival;
+            let motion=crate::bar_layout::animations_enabled() && ui.style().animation_time>0.
+                && crate::settings_theme::windows_colors(ui.ctx()).contrast.is_none();
+            let cursor=ui.input(|i|i.pointer.hover_pos()).filter(|p|bounds.contains(*p) && ui.clip_rect().contains(*p))
+                .map(|p|p.x-bounds.left());
+            layout.stretch=state.preview_hover.advance(ui.ctx(),layout,cursor,false,motion);
+            look.contour=layout.stretch.contour(true,layout.liquid,None);
             let colors = paint_capsule(ui, bounds, look);
             let time = chrono::Local::now().format("%H:%M").to_string();
             preview.draw(ui, bounds, layout, colors, 0, &time, false, false);

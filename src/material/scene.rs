@@ -6,6 +6,7 @@ use std::sync::Arc;
 pub(crate) struct Layer {
     target: (egui::Painter, egui::layers::ShapeIdx),
     pub(super) body: Rect,
+    pub(crate) contour: crate::app::Contour,
     pub(super) capture: Rect,
     badge: Option<Rect>,
     // The visible notification disks form a single, equally spaced row or column.
@@ -47,6 +48,7 @@ impl Layer {
         });
         Self {
             sources,
+            contour: Default::default(),
             target: (painter.clone(), slot),
             capture: canvas.intersect(bounds.expand2(reach)),
             badge,
@@ -94,7 +96,7 @@ impl Layer {
             ([geometry.body[0] + center.x, geometry.body[1] + center.y, step.x * scale, step.y * scale],
              [first.width() * scale * 0.5, (count - 1) as f32, 0., 0.])
         });
-        Frame {
+        let mut frame=Frame {
             source_rail,
             source_disks,
             capture: [region.x, region.y, region.width, region.height].map(|x| x as f32),
@@ -115,6 +117,8 @@ impl Layer {
             ctl_shape: controls.shapes,
             ctl_spring: controls.springs,
             ..Frame::default()
-        }
+        };
+        frame.set_contour(self.contour,scale);
+        frame
     }
 }

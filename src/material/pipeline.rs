@@ -33,6 +33,15 @@ pub(super) struct Frame {
     pub source_disks: Vector,
 }
 impl Frame {
+    // Auxiliary capsules do not register optical button lenses. Use the last
+    // three idle lanes only on those frames, preserving the public 1088-byte ABI.
+    pub(super) fn set_contour(&mut self, contour: crate::app::Contour, scale: f32) {
+        if self.count[0] != 0 || !contour.active() {return;}
+        for (dst, row) in self.ctl_rect[13..].iter_mut().zip(contour.0) {
+            *dst=row.map(|v|v*scale);
+        }
+        self.ctl_rect[15][3]=contour.0[2][3];
+    }
     fn uniform_bytes(&mut self) -> &[u8] {
         let [controls, edge, _, _] = self.count;
         self.count = [controls, edge, 0, 0];
@@ -431,3 +440,18 @@ fn liquid_program_125(){
 #[cfg(test)]
 #[path="optics_test.rs"]
 mod optics_test;
+
+#[test]
+fn contour_uses_only_idle_lanes_and_preserves_material_abi(){
+    let shape=crate::app::Contour([[48.,7.,34.,15.],[0.;4],[48.,2.,40.,-1.]]);
+    let mut f=Frame::default();
+    f.set_contour(shape,1.5);
+    assert_eq!(f.ctl_rect[13],[72.,10.5,51.,22.5]);
+    assert_eq!(f.ctl_rect[15],[72.,3.,60.,-1.]);
+    assert_eq!(f.uniform_bytes().len(),1088);
+    let mut buttons=Frame::default();
+    buttons.count[0]=16;
+    buttons.ctl_rect[15]=[1.,2.,3.,4.];
+    buttons.set_contour(shape,1.25);
+    assert_eq!(buttons.ctl_rect[15],[1.,2.,3.,4.]);
+}

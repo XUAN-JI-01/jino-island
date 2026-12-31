@@ -3,8 +3,79 @@
 use super::*;
 use egui::{pos2, vec2};
 
+// Local coordinates from the left end. Two independent shoulders and one
+// signed impulse. All zeroes leave the ordinary capsule exactly unchanged.
+#[derive(Default,Clone,Copy)]
+pub(crate) struct Contour(pub(crate) [[f32;4];3]);
+impl Contour {
+    pub(crate) fn active(self)->bool { self.0[2][3]!=0. }
+    pub(crate) fn falloff(d:f32,[_,_,width,shoulder]:[f32;4])->f32{
+        let q=d*(d*d+0.49*shoulder*shoulder).sqrt()/((d+shoulder+0.001)*width);
+        (-q*q).exp()
+    }
+    pub(crate) fn wave(self,x:f32)->f32 {
+        let [center,amp,radius,_]=self.0[2];
+        if amp==0. || radius<=0. {return 0.;}
+        let u=(x-center)/radius;
+        amp*(-u*u).exp()*(1.-0.55*u*u)
+    }
+    pub(crate) fn height(self,x:f32,width:f32,r:f32)->f32 {
+        let mut rise=0f32;
+        for ridge in &self.0[..2] {
+            if ridge[1]>0. {
+                rise=rise.max(ridge[1]*Self::falloff((x-ridge[0]).abs(),*ridge));
+            }
+        }
+        let u=((x.min(width-x)-r)/(r*0.55).max(1.)).clamp(0.,1.);
+        (rise+self.wave(x))*u*u*(3.-2.*u)
+    }
+
+    // A strip, rather than a convex fan, supports two crests without
+    // intersecting triangles. Used when the desktop sample is unavailable.
+    fn paint(self,p:&egui::Painter,b:Rect,fill:Color32,rim:Option<Color32>){
+        let r=b.height()*0.5;
+        let w=b.width();
+        let px=1./p.pixels_per_point();
+        let n=((w-2.*r)/2.).ceil().max(1.) as usize;
+        let steps=(r/px).ceil().clamp(16.,64.) as usize;
+        let mut mesh=egui::Mesh::default();
+        let mut upper=Vec::new();
+        let mut lower=Vec::new();
+        let bottom=self.0[2][3]>0.;
+        for i in 0..=n+2*steps {
+            let (x,h)=if i<steps || i>steps+n {
+                let a=i.min(n+2*steps-i) as f32 / steps as f32 * std::f32::consts::FRAC_PI_2;
+                let d=r*(1.-a.cos());
+                (if i<steps {d}else{w-d},r*a.sin())
+            }else{(r+(w-2.*r)*(i-steps) as f32/n as f32,r)};
+            let rise=self.height(x,w,r);
+            let a=pos2(b.left()+x,b.center().y-h-if bottom {rise}else{0.});
+            let z=pos2(b.left()+x,b.center().y+h+if bottom {0.}else{rise});
+            let aa=vec2(0.,(px*0.5).min(h));
+            for (v,c) in [(a-aa,Color32::TRANSPARENT),(a+aa,fill),(z-aa,fill),(z+aa,Color32::TRANSPARENT)] {
+                mesh.colored_vertex(v,c);
+            }
+            if i>0 {
+                for j in 0..3 {
+                    let k=(i as u32-1)*4+j;
+                    mesh.add_triangle(k,k+1,k+4);
+                    mesh.add_triangle(k+1,k+5,k+4);
+                }
+            }
+            if rim.is_some(){upper.push(a);lower.push(z);}
+        }
+        p.add(mesh);
+        if let Some(c)=rim {
+            upper.extend(lower.into_iter().rev().skip(1));
+            upper.pop();
+            p.add(egui::Shape::closed_line(upper,egui::Stroke::new(1_f32,c)));
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Capsule {
+    pub(crate) contour: Contour,
     pub(crate) skin: model::Skin,
     pub(crate) dark: bool,
     pub(crate) festival: bool,
@@ -18,6 +89,7 @@ pub(crate) struct Capsule {
 impl Capsule {
     pub(crate) fn new(skin: model::Skin, dark: bool) -> Self {
         Self {
+            contour: Contour::default(),
             skin,
             dark,
             festival: false,
@@ -133,6 +205,10 @@ impl Capsule {
         let glass = skin == model::Skin::Liquid || skin.is_glass();
         let fill = self.fill();
         let b = area;
+        if self.contour.active() && b.width()>b.height() {
+            self.contour.paint(p,b,fill,glass.then(||self.rim()));
+            return;
+        }
         if !glass && b.width() >= b.height() && radius >= b.height() * 0.5 {
             // Follow the actual fractional radius, including during spring motion.
             // A one-device-pixel feather shares both tangent endpoints with the fill.

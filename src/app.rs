@@ -17,7 +17,7 @@ mod resident_header;
 mod resident_reorder;
 mod card_shell;
 mod surface;
-pub(crate) use surface::Capsule;
+pub(crate) use surface::{Capsule, Contour};
 use surface::{round_rect_points,pill_shadow};
 mod guides;
 mod overlays;

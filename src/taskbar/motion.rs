@@ -49,6 +49,8 @@ pub(super) struct Spring {
     v: f32,
     time: Option<f64>,
     goal: f32,
+    hide: Option<(f64, f32)>,
+    waking: bool,
 }
 impl Spring {
     fn update(&mut self, target: f32, now: f64, enabled: bool) -> bool {
@@ -96,12 +98,37 @@ impl Spring {
         self.v = envelope * (frequency * (b * c - delta * s) - decay * d);
         true
     }
-    pub(super) fn advance(&mut self, ctx: &egui::Context, expanded: bool, motion: bool) -> f32 {
-        if self.fold(
-            if expanded { 1. } else { 0. },
-            ctx.input(|i| i.time),
-            motion,
-        ) {
+    // Edge hiding has a timed exit. A fold is a resize, with its own spring.
+    fn reveal(&mut self, now: f64, expanded: bool, hidden: bool, motion: bool) -> bool {
+        if hidden && motion && self.time.is_some() {
+            let (start, from) = *self.hide.get_or_insert((now, self.x));
+            let t = ((now - start) / 0.32).clamp(0., 1.) as f32;
+            self.time = Some(now);
+            self.goal = 0.;
+            self.x = from * (1. - t * t * t);
+            self.v = 0.;
+            self.waking = false;
+            return t < 1. && from > 0.;
+        }
+        if self.hide.take().is_some() {
+            self.waking = true;
+        }
+        if self.waking && expanded && motion {
+            let damp = 19.31963 * 0.5;
+            self.waking = self.integrate(1., now, true, damp, (180. - damp * damp).sqrt());
+            return self.waking;
+        }
+        self.waking = false;
+        self.fold(if expanded { 1. } else { 0. }, now, motion)
+    }
+    pub(super) fn advance(
+        &mut self,
+        ctx: &egui::Context,
+        expanded: bool,
+        hidden: bool,
+        motion: bool,
+    ) -> f32 {
+        if self.reveal(ctx.input(|i| i.time), expanded, hidden, motion) {
             ctx.request_repaint();
         }
         self.value()
@@ -336,7 +363,7 @@ fn targets(l: &Layout, focus: f32) -> Weights {
     if u <= 0. {
         return weights;
     }
-    let radius = (if l.overflow { 1.8 } else { 2.4 }) * 34. * l.zoom;
+    let radius = (if l.liquid { 1.8 } else { 2.4 }) * 34. * l.zoom;
     for (i, weight) in weights[..l.slots].iter_mut().enumerate() {
         let center = start + (i as f32 + 0.5) * l.pitch;
         *weight = u * u * (3. - 2. * u) * gaussian(focus - center, radius);
@@ -354,76 +381,288 @@ pub(super) struct Stretch {
     pitch: f32,
     slots: usize,
     unit: f32,
-    extra: f32,
-    pad: f32,
-    rise: f32,
 }
 impl Stretch {
     pub(super) fn room(l: Layout, available: f32) -> Vec2 {
-        vec2(
-            (available - l.width).clamp(0., 106. * l.zoom + 16.),
-            78. * l.zoom,
-        )
+        // Only the fold spring needs horizontal overshoot space.
+        vec2((available - l.width).clamp(0., 16.), 78. * l.zoom)
     }
     #[cfg(test)]
-    fn new(l: Layout, room: Vec2, focus: f32, strength: f32) -> Self {
+    fn new(l: Layout, focus: f32, strength: f32) -> Self {
         let strength = strength.clamp(0., 1.);
-        Self::map(l, room, targets(&l, focus).map(|v| v * strength), strength)
+        Self::map(l, targets(&l, focus).map(|v| v * strength))
     }
-    fn map(l: Layout, room: Vec2, mut weights: Weights, amount: f32) -> Self {
-        let free = room.x - (room.x * 0.40).min(16.);
-        let pad = (3. * l.zoom).min(free * 0.1) * amount;
-        let budget = (free - 2. * pad).max(0.);
-        let preferred = 40. * l.zoom;
-        let total = weights[..l.slots].iter().sum::<f32>();
-        // Share the excess across the group on a crowded monitor. Never
-        // shrink an existing button or let chrome escape past the last slot.
-        let excess = (total - budget / preferred).max(0.) / l.slots.max(1) as f32;
+    fn map(l: Layout, mut weights: Weights) -> Self {
+        let n = l.slots;
+        let unit = 34. * l.zoom;
         let mut before = [0.; MAX_SLOTS];
-        let mut sum = 0.;
-        for i in 0..l.slots {
-            before[i] = sum;
-            weights[i] = (weights[i] - excess).max(0.);
-            sum += weights[i];
+        // Redistribute area inside the app strip. Keep the gap constant even
+        // when there are only a few apps or the user has increased spacing.
+        let mean = weights[..n].iter().sum::<f32>() / n.max(1) as f32;
+        // With only one or two apps use free space inside each cell.
+        // Their centres and hit boundaries remain stationary.
+        if n <= 2 {
+            let spare = ((l.pitch - 4. * l.zoom) / unit - 1.).clamp(0., l.gain());
+            for v in &mut weights[..n] {
+                *v *= spare;
+            }
+            return Self {
+                weights,
+                before,
+                start: app_start(&l),
+                pitch: l.pitch,
+                slots: n,
+                unit,
+            };
         }
-        let unit = preferred.min(budget / sum.max(0.001));
+        let mut give = 0.;
+        let mut take = 0.;
+        for v in &mut weights[..n] {
+            *v = ((*v - mean) * l.gain()).max(-0.10);
+            give += (-*v).max(0.);
+            take += v.max(0.);
+        }
+        let ratio = if take > 0. { (give / take).min(1.) } else { 0. };
+        let mut sum = 0.;
+        for (i, v) in weights[..n].iter_mut().enumerate() {
+            if *v > 0. {
+                *v *= ratio;
+            }
+            before[i] = sum;
+            sum += *v;
+        }
         Self {
             weights,
             before,
             start: app_start(&l),
             pitch: l.pitch,
-            slots: l.slots,
+            slots: n,
             unit,
-            extra: sum * unit,
-            pad,
-            rise: 2. * l.zoom * amount,
         }
     }
     pub(super) fn lens(&self, slot: usize) -> f32 {
         self.weights[slot]
     }
     pub(super) fn local(&self, x: f32) -> f32 {
-        if self.extra == 0. || x <= self.start {
-            return x + self.pad;
+        if self.slots <= 2 || x <= self.start || x >= self.start + self.slots as f32 * self.pitch {
+            return x;
         }
         let pos = (x - self.start) / self.pitch;
-        let i = pos as usize;
-        let shift = if i >= self.slots {
-            self.extra
-        } else {
-            (self.before[i] + (pos - i as f32) * self.weights[i]) * self.unit
-        };
-        x + self.pad + shift
+        let i = (pos as usize).min(self.slots - 1);
+        x + (self.before[i] + (pos - i as f32) * self.weights[i]) * self.unit
     }
     pub(super) fn rect(&self, b: Rect, l: Layout, bottom: bool) -> Rect {
-        let half = 0.5 * (l.width + self.extra) + self.pad;
-        let h = l.height + self.rise;
-        let top = if bottom { b.bottom() - h } else { b.top() };
-        Rect::from_min_max(
-            pos2(b.center().x - half, top),
-            pos2(b.center().x + half, top + h),
+        let top = if bottom {
+            b.bottom() - l.height
+        } else {
+            b.top()
+        };
+        Rect::from_min_size(
+            pos2(b.center().x - 0.5 * l.width, top),
+            vec2(l.width, l.height),
         )
         .intersect(b)
+    }
+    fn center(&self, i: usize) -> f32 {
+        self.local(self.start + (i as f32 + 0.5) * self.pitch)
+    }
+
+    // Separate disconnected peaks. A fast jump must not lift empty slots
+    // between the old and new targets.
+    pub(super) fn contour(
+        &self,
+        bottom: bool,
+        liquid: bool,
+        wave: Option<(usize, f32)>,
+    ) -> crate::app::Contour {
+        let mut profile = crate::app::Contour::default();
+        if self.slots == 0 {
+            return profile;
+        }
+        if liquid {
+            let mut i = 0;
+            while i < self.slots {
+                if self.weights[i] < 0.004 {
+                    i += 1;
+                    continue;
+                }
+                let first = i;
+                let (mut mass, mut moment, mut peak) = (0., 0., 0f32);
+                while i < self.slots && self.weights[i] >= 0.004 {
+                    let w = self.weights[i];
+                    mass += w * w * w;
+                    moment += self.center(i) * w * w * w;
+                    peak = peak.max(w);
+                    i += 1;
+                }
+                let mid = moment / mass;
+                let mut ridge = [mid, 1., 1.25 * self.unit, 0.4 * self.unit * (1. + peak)];
+                let mut height = 0f32;
+                for k in first..i {
+                    let v = self.weights[k];
+                    let d = (self.center(k) - mid).abs() + 0.36 * self.unit * (1. + v);
+                    let need = self.unit * v / crate::app::Contour::falloff(d, ridge).max(0.01);
+                    height = height.max(need);
+                }
+                ridge[1] = height.min(1.2 * self.unit * peak);
+                if height > 0. && ridge[1] > profile.0[1][1] {
+                    profile.0[1] = ridge;
+                    if ridge[1] > profile.0[0][1] {
+                        profile.0.swap(0, 1);
+                    }
+                }
+            }
+        }
+        let (slot, amp) = wave.unwrap_or_default();
+        if profile.0[0][1] > 0. || amp.abs() > 0.001 {
+            profile.0[2] = [
+                self.center(slot.min(self.slots - 1)),
+                amp * self.unit,
+                self.pitch,
+                if bottom { 1. } else { -1. },
+            ];
+        }
+        profile
+    }
+}
+
+// Four nested bands per source keep transparent desktop gaps clickable.
+// Do not merge distant peaks into a single transparent input rectangle.
+pub(super) fn cover(profile: crate::app::Contour, b: Rect, out: &mut [Option<Rect>]) {
+    if !profile.active() {
+        return;
+    }
+    let bottom = profile.0[2][3] > 0.;
+    let total = profile.0[0][1] + profile.0[2][1].abs();
+    let r = b.height() * 0.5;
+    for (source, chunk) in profile.0.iter().zip(out.chunks_mut(4)) {
+        let [x, a, width, _] = *source;
+        if a == 0. || width <= 0. {
+            continue;
+        }
+        let lo = (x - width * 3.).max(r);
+        let hi = (x + width * 3.).min(b.width() - r);
+        if hi <= lo {
+            continue;
+        }
+        let mut u = lo;
+        while u < hi {
+            let end = (u + 4.).min(hi);
+            let height = profile.height((u + end) * 0.5, b.width(), r);
+            if height > 0.04 {
+                let band = ((height / total * 4.) as usize).min(3);
+                let h = total * (band + 1) as f32 * 0.25 + 1.;
+                let y = if bottom { b.top() - h } else { b.bottom() - 1. };
+                let rect =
+                    Rect::from_min_size(pos2(b.left() + u - 1., y), vec2(end - u + 2., h + 1.));
+                chunk[band] = Some(chunk[band].map_or(rect, |old| old.union(rect)));
+            }
+            u = end;
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Drag {
+    pub(super) from: usize,
+    pub(super) to: usize,
+    grab: f32,
+    pub(super) x: f32,
+}
+impl Drag {
+    pub(super) fn new(from: usize, x: f32, press: f32) -> Self {
+        Self {
+            from,
+            to: from,
+            grab: press - x,
+            x,
+        }
+    }
+    pub(super) fn track(&mut self, pointer: f32, first: usize, last: usize, l: Layout) {
+        let x = pointer - self.grab;
+        let center = |index: usize| app_start(&l) + l.pitch * (0.5 + (index - first) as f32);
+        let inset = 0.3 * 34. * l.zoom;
+        let bound = x.clamp(center(first), center(last));
+        self.x = bound + inset * ((x - bound) / inset).tanh();
+        while self.to < last && self.x > center(self.to + 1) - inset {
+            self.to += 1;
+        }
+        while self.to > first && self.x < center(self.to - 1) + inset {
+            self.to -= 1;
+        }
+    }
+    pub(super) fn destination(self, index: usize) -> usize {
+        if index == self.from {
+            self.to
+        } else if index > self.from && index <= self.to {
+            index - 1
+        } else if index < self.from && index >= self.to {
+            index + 1
+        } else {
+            index
+        }
+    }
+}
+
+// Keep visual positions keyed to the application while its slot changes.
+// When the order is committed, the animated position survives the new index.
+#[derive(Default)]
+pub(super) struct Sorting {
+    items: Vec<(egui::Id, Spring)>,
+    moving: bool,
+}
+impl Sorting {
+    pub(super) fn begin(&mut self) {
+        self.moving = false;
+    }
+    pub(super) fn position(
+        &mut self,
+        id: egui::Id,
+        rest: f32,
+        goal: f32,
+        held: bool,
+        now: f64,
+        enabled: bool,
+    ) -> f32 {
+        let i = self.items.iter().position(|v| v.0 == id);
+        if i.is_none() && rest == goal && !held {
+            return rest;
+        }
+        let i = i.unwrap_or_else(|| {
+            self.items.push((
+                id,
+                Spring {
+                    x: rest,
+                    goal: rest,
+                    time: Some(now),
+                    ..Default::default()
+                },
+            ));
+            self.items.len() - 1
+        });
+        let s = &mut self.items[i].1;
+        let damp = 21.06561 * 0.5;
+        self.moving |= s.integrate(
+            goal,
+            now,
+            enabled && !held,
+            damp,
+            (150. - damp * damp).sqrt(),
+        );
+        if (s.x - goal).abs() < 0.3 && s.v.abs() < 3. {
+            s.x = goal;
+            s.v = 0.;
+        }
+        s.x
+    }
+    pub(super) fn finish(&mut self, ctx: &egui::Context, dragging: bool) {
+        if !dragging && !self.moving {
+            self.items.clear();
+        }
+        if self.moving || dragging {
+            ctx.request_repaint();
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+        }
     }
 }
 
@@ -451,23 +690,21 @@ pub(super) struct Wave {
     pub(super) start: f64,
 }
 impl Wave {
-    pub(super) fn lift(self, slot: usize, now: f64) -> f32 {
-        let distance = self.slot.abs_diff(slot);
-        if distance > 3 {
+    // Normalised plate displacement. Every sample shares one clock.
+    pub(super) fn amplitude(self, now: f64) -> f32 {
+        if !self.running(now) {
             return 0.;
         }
-        let phase = ((now - self.start - 0.038 * distance as f64) / 0.28) as f32;
-        if !(0.0..1.0).contains(&phase) {
-            return 0.;
-        }
-        let t = phase * 0.28;
-        let envelope = (-6.75 * t).exp();
-        let recoil = ((430_f32 - 6.75 * 6.75).sqrt() * t).sin();
-        let tail = ((1. - phase) / 0.36).clamp(0., 1.);
-        [8.0, 4.3, 2.1, 0.85][distance] * envelope * recoil * tail * tail * (3. - 2. * tail)
+        let t = (now - self.start) as f32;
+        let tail = ((0.44 - t) / 0.13).clamp(0., 1.);
+        0.33 * (-6.75 * t).exp()
+            * ((430_f32 - 6.75 * 6.75).sqrt() * t).sin()
+            * tail
+            * tail
+            * (3. - 2. * tail)
     }
     pub(super) fn running(self, now: f64) -> bool {
-        (0.0..0.394).contains(&(now - self.start))
+        (0.0..0.44).contains(&(now - self.start))
     }
 }
 
@@ -492,41 +729,55 @@ fn icon_cascade_is_reversible_symmetric_and_settled_before_input() {
 }
 
 #[test]
-fn click_wave_is_local_delayed_and_stops_on_all_refresh_rates() {
+fn click_and_body_sample_the_same_wave_at_every_refresh_rate() {
     let wave = Wave {
         slot: 4,
         id: egui::Id::new("test"),
         start: 1.,
     };
+    let l = Layout::new(&Preferences::default(), 9, 1800.);
+    let map = Stretch::new(l, 0., 0.);
     for hz in [60., 120., 144., 165., 240., 360.] {
-        let mut peak = [0f32; 5];
-        let mut at = [0.; 5];
-        for n in 0..hz as usize {
-            let t = 1. + n as f64 / hz;
-            for d in 0..5 {
-                let lift = wave.lift(4 + d, t);
-                assert_eq!(lift, wave.lift(4 - d, t));
-                if !wave.running(t) {
-                    assert_eq!(lift, 0.);
-                }
-                if lift > peak[d] {
-                    peak[d] = lift;
-                    at[d] = t;
-                }
+        let mut peak = 0f32;
+        for i in 1..=hz as usize {
+            let t = 1. + i as f64 / hz;
+            let a = wave.amplitude(t);
+            let c = map.contour(true, true, Some((4, a)));
+            let p = c.wave(map.center(4));
+            if a.abs() > 0.001 {
+                assert!((p - a * map.unit).abs() < 0.001);
+                assert!((c.wave(map.center(3)) - p * 0.45 * (-1f32).exp()).abs() < 0.001);
+                assert!((c.wave(map.center(5)) - c.wave(map.center(3))).abs() < 0.001);
+                assert!(p * c.wave(map.center(6)) < 0.);
+            }
+            peak = peak.max(p);
+            if !wave.running(t) {
+                assert_eq!(p, 0.);
             }
         }
-        assert!(peak[0] > 4. && peak[0] < 7. && peak[4] == 0.);
-        for d in 1..4 {
-            assert!(peak[d] < peak[d - 1]);
-            assert!((at[d] - at[d - 1] - 0.038).abs() < 1. / hz);
-        }
+        assert!(peak > 6. && peak < 10.);
     }
+}
+#[test]
+fn edge_hide_and_wake_do_not_restart_at_reversal() {
+    let mut s = Spring::default();
+    s.reveal(0., true, false, true);
+    s.reveal(1., false, true, true);
+    s.reveal(1.16, false, true, true);
+    assert!((s.x - 0.875).abs() < 0.001);
+    s.reveal(1.16, true, false, true);
+    assert!((s.x - 0.875).abs() < 0.001);
+    for i in 1..200 {
+        s.reveal(1.16 + i as f64 / 144., true, false, true);
+    }
+    assert_eq!(s.x, 1.);
+    s.reveal(3., false, true, false);
+    assert_eq!(s.x, 0.);
 }
 
 #[derive(Default)]
 pub(super) struct Hover {
     last: Option<f64>,
-    amount: f32,
     weights: Weights,
     focus: Option<f32>,
 }
@@ -557,7 +808,6 @@ impl Hover {
                 moving = true;
             }
         };
-        follow(&mut self.amount, if focus.is_some() { 1. } else { 0. });
         for (w, t) in self.weights.iter_mut().zip(target) {
             follow(w, t);
         }
@@ -567,7 +817,6 @@ impl Hover {
         &mut self,
         ctx: &egui::Context,
         l: Layout,
-        room: Vec2,
         cursor: Option<f32>,
         keep: bool,
         enabled: bool,
@@ -580,7 +829,7 @@ impl Hover {
         if self.step(&l, ctx.input(|i| i.time), focus) {
             ctx.request_repaint();
         }
-        Stretch::map(l, room, self.weights, self.amount)
+        Stretch::map(l, self.weights)
     }
 }
 
@@ -600,7 +849,7 @@ fn hover_map_keeps_endpoints_clips_and_slots_together() {
             let b = Rect::from_min_size(egui::Pos2::ZERO, vec2(l.width, l.height) + room);
             for center in [0., l.left, l.width * 0.5, l.width - l.right, l.width] {
                 for step in [0., 0.3, 0.75, 1.] {
-                    let map = Stretch::new(l, room, center, step);
+                    let map = Stretch::new(l, center, step);
                     for bottom in [false, true] {
                         let frame = map.rect(b, l, bottom);
                         assert!(b.contains_rect(frame));
@@ -616,12 +865,12 @@ fn hover_map_keeps_endpoints_clips_and_slots_together() {
                             .abs()
                                 < 0.01
                         );
-                        if step > 0. && room.x > 1. {
-                            assert!(frame.width() > l.width);
-                        }
+                        assert!((frame.width() - l.width).abs() < 0.01);
+                        assert_eq!(map.local(l.width), l.width);
+                        assert_eq!(map.local(l.left), l.left);
                         assert!(map.local(l.width) <= frame.width() + 0.01);
                         for x in 0..l.width as usize {
-                            assert!(map.local(x as f32 + 1.) >= map.local(x as f32) + 0.99);
+                            assert!(map.local(x as f32 + 1.) >= map.local(x as f32) + 0.90);
                         }
                         for scale in [1., 1.25, 1.5, 2.] {
                             let clip = pixels(
@@ -738,7 +987,7 @@ fn dock_reveal_is_continuous_with_hover_and_quick_reversal() {
                 };
                 spring.fold(goal, time, true);
                 amount.update(goal, time, true);
-                let stretch = Stretch::new(layout, room, layout.width * 0.5, amount.x);
+                let stretch = Stretch::new(layout, layout.width * 0.5, amount.x);
                 for bottom in [true, false] {
                     let b = stretch.rect(canvas, layout, bottom);
                     let vis = visible(canvas, b, spring.x, bottom);
@@ -785,7 +1034,6 @@ fn lens_has_one_peak_and_preserves_slot_boundaries() {
     }
     for available in [520., 1024., 1440., 1920., 2560.] {
         let l = Layout::new(&Preferences::default(), 8, available);
-        let room = Stretch::room(l, available);
         let axis = app_start(&l) + l.pitch * 0.5;
         let w = targets(&l, axis);
         assert_eq!(w[0], 1.);
@@ -795,12 +1043,16 @@ fn lens_has_one_peak_and_preserves_slot_boundaries() {
         } else {
             assert!(w[1] > 0. && w[1] < 1.);
         }
-        let s = Stretch::new(l, room, axis, 1.);
+        let s = Stretch::new(l, axis, 1.);
         let start = app_start(&l);
         for i in 0..l.slots {
             let left = start + i as f32 * l.pitch;
             assert!(
-                (s.local(left + l.pitch) - s.local(left) - l.pitch - s.unit * s.lens(i)).abs()
+                (s.local(left + l.pitch)
+                    - s.local(left)
+                    - l.pitch
+                    - if l.slots > 2 { s.unit * s.lens(i) } else { 0. })
+                .abs()
                     < 0.001
             );
         }
@@ -830,6 +1082,97 @@ fn lens_sweep_skips_intermediate_apps_and_has_equal_response_over_time() {
             hover.step(&l, 1. + i as f64 / hz as f64, None);
         }
         assert_eq!(hover.weights, [0.; MAX_SLOTS]);
-        assert_eq!(hover.amount, 0.);
     }
+}
+
+#[test]
+fn fixed_ends_and_split_crests_survive_motion() {
+    for liquid in [true, false] {
+        for count in [1, 2, 5, 9, 14, 60] {
+            for size in [80, 100, 140] {
+                let mut l = Layout::new(
+                    &Preferences {
+                        size,
+                        ..Default::default()
+                    },
+                    count,
+                    1700.,
+                );
+                l.liquid = liquid;
+                let origin = app_start(&l);
+                for tick in 0..=l.slots * 4 {
+                    let map = Stretch::new(l, origin + l.pitch * tick as f32 / 4., 1.);
+                    let sum = map.weights[..l.slots].iter().sum::<f32>();
+                    if l.slots > 2 {
+                        assert!(sum.abs() < 0.0001);
+                    } else {
+                        assert!(sum >= 0.);
+                    }
+                    assert_eq!(map.local(l.clock_x), l.clock_x);
+                    for x in l.keys {
+                        assert_eq!(map.local(x), x);
+                    }
+                    for i in 0..l.slots {
+                        assert!(map.lens(i) >= -0.1001 && map.lens(i) <= l.gain());
+                    }
+                }
+            }
+        }
+    }
+    let mut l = Layout::new(&Preferences::default(), 10, 1800.);
+    l.liquid = true;
+    let mut weights = [0.; MAX_SLOTS];
+    weights[1] = 0.5;
+    weights[8] = 0.5;
+    let map = Stretch::map(l, weights);
+    for bottom in [false, true] {
+        let c = map.contour(bottom, true, None);
+        let b = Rect::from_min_size(pos2(0., 50.), vec2(l.width, l.height));
+        let mut boxes = [None; 12];
+        cover(c, b, &mut boxes);
+        assert!(c.active());
+        let h = |x| c.height(x, l.width, l.height * 0.5);
+        assert!(h(map.center(1)) > 5. && h(map.center(8)) > 5.);
+        assert!(h((map.center(1) + map.center(8)) * 0.5) < 0.01);
+        for i in 0..l.width as i32 {
+            let x = i as f32;
+            let y = if bottom {
+                b.top() - h(x)
+            } else {
+                b.bottom() + h(x)
+            };
+            if h(x) > 0.75 {
+                assert!(boxes.iter().flatten().any(|r| r.contains(pos2(x, y))));
+            }
+        }
+    }
+}
+#[test]
+fn drag_hysteresis_reversal_and_release_preserve_the_anchor() {
+    let l = Layout::new(&Preferences::default(), 7, 1800.);
+    let center = |i: f32| app_start(&l) + (i + 0.5) * l.pitch;
+    let mut d = Drag::new(1, center(1.), center(1.) + 6.);
+    d.track(center(2.) + 5., 0, 6, l);
+    assert_eq!(d.to, 2);
+    d.track(center(2.) - 6., 0, 6, l);
+    assert_eq!(d.to, 2);
+    d.track(center(5.) + 6., 0, 6, l);
+    assert_eq!(d.to, 5);
+    assert_eq!(
+        (0..7).map(|i| d.destination(i)).collect::<Vec<_>>(),
+        [0, 5, 1, 2, 3, 4, 6]
+    );
+    d.track(center(3.) + 6., 0, 6, l);
+    assert_eq!(d.to, 3);
+    let id = egui::Id::new(4);
+    let mut s = Sorting::default();
+    assert_eq!(s.position(id, center(1.), d.x, true, 0., true), center(3.));
+    assert_eq!(
+        s.position(id, center(1.), center(1.), false, 0., true),
+        center(3.)
+    );
+    for i in 1..=180 {
+        s.position(id, center(1.), center(1.), false, i as f64 / 144., true);
+    }
+    assert_eq!(s.items[0].1.x, center(1.));
 }

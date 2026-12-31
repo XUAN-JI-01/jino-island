@@ -39,9 +39,31 @@ fn button_surface(pixel: vec2<f32>, dpi: f32) -> ButtonSurface {
     return surface;
 }
 
+// The analytic body and the optical response are shared with the island.
+// Only the free, straight edge moves. The two round caps stay tangent.
+fn shoulder_at(x: f32, ridge: vec4f) -> f32 {
+    if (ridge.y <= 0.0) { return 0.0; }
+    let d = abs(x - ridge.x);
+    let q = d * sqrt(d*d+0.49*ridge.w*ridge.w) / ((d+ridge.w+0.001)*ridge.z);
+    return ridge.y * exp(-q*q);
+}
+fn lifted_body_distance(pixel: vec2f) -> f32 {
+    let pulse = frame.ctl_rect[15];
+    if (frame.count.x != 0u || pulse.w == 0.0) { return body_sdf_exact(pixel); }
+    let x = pixel.x - frame.body.x;
+    let radius = frame.shape.x;
+    let room = min(x, frame.body.z - x) - radius;
+    if (room <= 0.0) { return body_sdf_exact(pixel); }
+    let h = max(shoulder_at(x,frame.ctl_rect[13]), shoulder_at(x,frame.ctl_rect[14]));
+    let u = (x - pulse.x) / max(1.0,pulse.z);
+    let wave = pulse.y * exp(-u*u) * (1.0-0.55*u*u);
+    let rise = (h+wave)*smoothstep(0.0,max(1.0,0.55*radius),room);
+    let y = (pixel.y-frame.body.y-frame.body.w*0.5)*pulse.w;
+    return max(-y-rise,y)-frame.body.w*0.5;
+}
 fn material(input: MaterialIn) -> vec4<f32> {
     let pixel = input.px;
-    let body_distance = body_sdf_exact(pixel);
+    let body_distance = lifted_body_distance(pixel);
     let badge_half = frame.badge.zw * 0.5;
     let badge_center = frame.badge.xy + badge_half;
     let badge_distance = rr_sdf(pixel-badge_center, badge_half, min(badge_half.x,badge_half.y));
@@ -78,7 +100,7 @@ fn material(input: MaterialIn) -> vec4<f32> {
     var outward = gradient / max(0.001, length(gradient));
     // Use the continuous rounded-rect normal on capsules to avoid visible
     // 2x2 derivative steps when a fine desktop line crosses a corner.
-    if (frame.notch.z < 0.5 && !on_badge && distance == body_distance) {
+    if ((frame.count.x != 0u || frame.ctl_rect[15].w == 0.0) && frame.notch.z < 0.5 && !on_badge && distance == body_distance) {
         let extent = frame.body.zw * 0.5;
         let core = max(vec2f(0.0),extent - min(frame.shape.x,min(extent.x,extent.y)));
         let local = pixel - centre;

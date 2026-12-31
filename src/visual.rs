@@ -108,6 +108,9 @@ pub(crate) fn preview_stage(ui: &egui::Ui, stage: Rect, festive: bool, glass: bo
 
 // A soft local reflection follows the pointer without changing button geometry.
 pub(crate) fn bar_light(ui:&egui::Ui,p:&Painter,area:Rect,pointer:Option<Pos2>,color:Color32,motion:bool){
+    bar_light_on(ui,p,area,pointer,color,motion,Default::default());
+}
+pub(crate) fn bar_light_on(ui:&egui::Ui,p:&Painter,area:Rect,pointer:Option<Pos2>,color:Color32,motion:bool,contour:crate::app::Contour){
     if area.size().min_elem()<=4. {return;}
     // The same strip, timing curve and mesh are used in both native windows.
     // Rotate the coordinate system for a side-docked island, not the texture.
@@ -130,9 +133,12 @@ pub(crate) fn bar_light(ui:&egui::Ui,p:&Painter,area:Rect,pointer:Option<Pos2>,c
         let px=(x+dx).clamp(b.left()+2.,b.right()-2.);
         let d=(px-b.center().x).abs()-(b.width()*0.5-radius);
         let h=((radius-1.).powi(2)-d.max(0.).powi(2)).max(0.).sqrt();
+        let rise=if contour.active(){contour.height(px-b.left(),b.width(),radius)}else{0.};
         let power=(u*std::f32::consts::PI).sin().powi(3)*amount*0.39;
         for (j,(dy,a)) in [(-h,0.54),(-h*0.88,0.15),(0.,0.085),(h*0.89,0.17),(h,0.46)].iter().enumerate(){
-            mesh.colored_vertex(local(pos2(px,b.center().y+dy)),crate::paint::alpha(color,power*a));
+            let t=if h>0. {0.5*(1.-contour.0[2][3]*dy/h)} else {0.};
+            let warp=rise*contour.0[2][3]*t;
+            mesh.colored_vertex(local(pos2(px,b.center().y+dy-warp)),crate::paint::alpha(color,power*a));
             if i>0 && j>0 {
                 let n=mesh.vertices.len() as u32-1;
                 mesh.add_triangle(n-6,n-1,n);

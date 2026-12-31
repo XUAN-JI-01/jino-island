@@ -1,7 +1,7 @@
 use super::*;
 use model::Dock;
 mod capsule;
-pub(crate) use capsule::Capsule;
+pub(crate) use capsule::{Capsule, Contour};
 
 pub(super) fn round_rect_points(rect:Rect,requested:f32)->Vec<Pos2> {
     // Nine evenly spaced samples per quadrant. Opposite straight sections share angles.

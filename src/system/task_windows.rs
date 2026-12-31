@@ -214,13 +214,13 @@ pub(crate) fn place(
 }
 
 /// Window regions are in physical pixels. SetWindowRgn takes ownership on success.
-pub(crate) fn clip(handle: isize, bounds: [i32; 4],spill:[Option<[i32;4]>;2]) -> bool {
+pub(crate) fn clip(handle: isize, bounds: [i32; 4],spill:[Option<[i32;4]>;14]) -> bool {
     clip_parts(handle,bounds,i32::MAX,spill)
 }
 fn clip_round(handle: isize, [l, t, r, b]: [i32; 4], max: i32) -> bool {
     clip_parts(handle,[l,t,r,b],max,[None;2])
 }
-fn clip_parts(handle:isize,[l,t,r,b]:[i32;4],max:i32,spill:[Option<[i32;4]>;2])->bool {
+fn clip_parts<const N:usize>(handle:isize,[l,t,r,b]:[i32;4],max:i32,spill:[Option<[i32;4]>;N])->bool {
     use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn,CombineRgn,RGN_OR};
     let diameter = (b - t).min(r - l).min(max);
     if diameter <= 0 {

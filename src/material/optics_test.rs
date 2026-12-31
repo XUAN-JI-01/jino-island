@@ -46,23 +46,26 @@ fn liquid_gpu_125() {
         bytes_per_row: Some(4 * w),
         rows_per_image: Some(h),
     };
-    for (n, day) in [0., 1., 0., 1., 0., 1.].into_iter().enumerate() {
+    for (n, day) in [0., 1., 0., 1., 0., 1., 0., 1.].into_iter().enumerate() {
         let mut frame = Frame {
             capture: [0., 0., w as f32, h as f32],
-            body: if n < 2 {
+            body: if n < 2 || n>=6 {
                 [65., 92., 382., 72.]
             } else {
                 [42., 24., 428., 208.]
             },
-            shape: if n < 2 {
+            shape: if n < 2 || n>=6 {
                 [36., 0., 0., 0.]
             } else {
                 [24., 1., 0., 0.]
             },
-            env: [0., 0., if n < 2 { 2. } else { 1. }, 0.],
+            env: [0., 0., if n < 2 || n>=6 { 2. } else { 1. }, 0.],
             motion: [0., day, 0., 0.],
             ..Default::default()
         };
+        if n>=6 {
+            frame.set_contour(crate::app::Contour([[191.,18.,60.,23.],[0.;4],[191.,4.,54.,if n==6 {1.} else {-1.}]]),1.);
+        }
         frame.set_view(size, size, Dock::Top);
         q.write_buffer(&io.frame, 0, frame.uniform_bytes());
         let mut pixels = Vec::new();
@@ -84,7 +87,7 @@ fn liquid_gpu_125() {
                 }
                 // Two extra frames simulate wallpaper-only fallback with desktop icons
                 // supplied by DWM beneath the final premultiplied surface.
-                pixels.push(if n >= 4 { 64 } else { 255 });
+                pixels.push(if (4..6).contains(&n) { 64 } else { 255 });
             }
         }
         q.write_texture(src.as_image_copy(), &pixels, layout, size);
@@ -124,8 +127,15 @@ fn liquid_gpu_125() {
         {
             let bytes = slice.get_mapped_range();
             assert_eq!(bytes[3], 0);
+            if n>=6 {
+                let alpha=|x:usize,y:usize|bytes[(y*w as usize+x)*4+3];
+                let (free,fixed)=if n==6 {(79,174)}else{(174,79)};
+                assert!(alpha(256,free)>200, "crest missing");
+                assert_eq!(alpha(256,fixed),0);
+                assert_eq!(alpha(120,free),0);
+            }
             let center_alpha = bytes[((h / 2 * w + w / 2) * 4 + 3) as usize];
-            if n >= 4 {
+            if (4..6).contains(&n) {
                 assert!((70..=145).contains(&center_alpha), "desktop was obscured: {center_alpha}");
             } else {
                 assert_eq!(center_alpha, 255);

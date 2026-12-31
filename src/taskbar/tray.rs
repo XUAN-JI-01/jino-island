@@ -50,7 +50,7 @@ impl Surface {
             }
             if let Some(lens) = &mut self.lens {
                 let ctx = ui.ctx();
-                let layer = crate::material::Layer::reserve(
+                let mut layer = crate::material::Layer::reserve(
                     ui.painter(),
                     ui.max_rect(),
                     rect,
@@ -63,6 +63,7 @@ impl Surface {
                     None,
                     egui::Shape::Noop,
                 );
+                layer.contour = look.contour;
                 let omitted = [self.layer.as_ref().map(|l| l.hwnd()), None, None, None];
                 let time = ctx.input(|i| i.time);
                 match lens.finish_surface(

@@ -196,9 +196,11 @@ pub(crate) struct Runtime {
     badges: Vec<u16>,
     badge_refresh:Option<Instant>,
     preview_loaded: bool,
+    preview_hover: motion::Hover,
     items: Vec<Item>,
     offset: usize,
-    drag: Option<usize>,
+    drag: Option<motion::Drag>,
+    sorting: motion::Sorting,
     #[cfg(windows)]
     live: Option<Live>,
 }
@@ -240,7 +242,7 @@ struct Live {
     tx: std::sync::mpsc::SyncSender<Job>,
     rx: std::sync::mpsc::Receiver<Reply>,
     region: Option<[i32; 4]>,
-    spill:[Option<[i32;4]>;2],
+    spill:[Option<[i32;4]>;14],
     hwnd: isize,
     fly:flyout::Flyout,
     panel: tray::Panel,
@@ -314,7 +316,7 @@ impl Live {
             panel: Default::default(),
             windows: Default::default(),
             surface: Default::default(),
-            fly:Default::default(),spill:[None;2],region: None,
+            fly:Default::default(),spill:[None;14],region: None,
             checked: None,
             dodge: Default::default(),
             spring: Default::default(),
@@ -605,6 +607,7 @@ impl App {
             return None;
         }
         let mut layout = Layout::with_power(pref, state.items.len(), available, env.battery.is_some());
+        layout.liquid = look.skin == crate::model::Skin::Liquid && !look.festival;
         let bottom = self.settings.dock != crate::model::Dock::Bottom;
         look.dock = if bottom { crate::model::Dock::Bottom } else { crate::model::Dock::Top };
         let baseline = if bottom {
@@ -658,7 +661,8 @@ impl App {
             })
         });
         let over_lift=cursor.is_some_and(|(px,py)|live.placement.is_some_and(|(x,y,..)|{
-            live.spill[0].is_some_and(|[l,t,r,b]|(x+l..x+r).contains(&px) && (y+t..y+b).contains(&py))
+            live.spill.iter().enumerate().any(|(index,area)| index!=1 && area.is_some_and(|[l,t,r,b]|
+                (x+l..x+r).contains(&px) && (y+t..y+b).contains(&py)))
         }));
         let active = over_frame || over_lift || pointer.is_some_and(|(dx, dist)| {
             dx < layout.width / 2. + 6. && (-3.0..=layout.height + 16.).contains(&dist)
@@ -688,7 +692,7 @@ impl App {
         ));
         let expanded = !(folded || hidden);
         let motion = crate::bar_layout::animations_enabled() && ctx.style().animation_time > 0.;
-        let t = live.spring.advance(ctx, expanded, motion);
+        let t = live.spring.advance(ctx, expanded, hidden, motion);
         let closed = !expanded && t == 0.;
         if closed && hidden {
             // Omitting the child viewport removes its HWND and input surface.
@@ -704,8 +708,8 @@ impl App {
         // Clip a stable native envelope instead of reallocating the swapchain
         // on every spring frame. Only the rounded visible region accepts input.
         let room = motion::Stretch::room(layout, available);
-        let focus = cursor.filter(|_| expanded && (over_frame || over_lift)).map(|(px,_)| (px-mid) as f32 / scale + layout.width * 0.5);
-        layout.stretch = live.hover.advance(ctx, layout, room, focus, engaged, motion);
+        let focus = cursor.filter(|_| expanded && state.drag.is_none() && (over_frame || over_lift)).map(|(px,_)| (px-mid) as f32 / scale + layout.width * 0.5);
+        layout.stretch = live.hover.advance(ctx, layout, focus, engaged && state.drag.is_none(), motion);
         // Keep the backing surface and the input coordinate system fixed even
         // at rest. Only the clip shrinks to the 68 x 12 folded handle.
         let size=vec2(layout.width,layout.height)+room;
@@ -777,6 +781,11 @@ impl App {
                     }
                     let bounds = motion::pixels(handle, canvas, w, h);
                     dock = [x + bounds[0], y + bounds[1], bounds[2]-bounds[0], bounds[3]-bounds[1]];
+                    let mut surface=look.with_expansion(t);
+                    if motion && expanded && t>=0.99 && !look.festival
+                        && crate::settings_theme::windows_colors(ui.ctx()).contrast.is_none() {
+                        surface.contour=state.profile(ui,layout);
+                    } else {state.wave=None;}
                     let live = state.live.as_mut().unwrap();
                     let look = live.surface.sync(
                         ui,
@@ -785,7 +794,7 @@ impl App {
                         live.hwnd,
                         bounds,
                         (bounds[3] - bounds[1]) as f32 * 0.5,
-                        look.with_expansion(t),
+                        surface,
                         key.4,
                     );
                     let colors = view::paint_capsule(ui, handle, look);
@@ -797,7 +806,11 @@ impl App {
                     }
                     action=state.draw_transition(ui,b,handle,layout,colors,foreground,&clock,timer,expanded);
                     let live=state.live.as_mut().unwrap();
-                    let spill=[state.lift_rect,state.name_rect].map(|rect|rect.map(|r|motion::pixels(r.intersect(canvas),canvas,w,h)));
+                    let mut ext=[None;14];
+                    ext[0]=state.lift_rect;
+                    ext[1]=state.name_rect;
+                    motion::cover(look.contour,handle,&mut ext[2..]);
+                    let spill=ext.map(|rect|rect.map(|r|motion::pixels(r.intersect(canvas),canvas,w,h)));
                     if (live.region!=Some(bounds) || live.spill!=spill) && native::clip(live.hwnd,bounds,spill) {
                         live.region=Some(bounds);
                         live.spill=spill;
@@ -998,6 +1011,21 @@ impl App {
                 if a != b && a < apps.len() && b < apps.len() {
                     let app = apps.remove(a);
                     apps.insert(b, app);
+                    // Preserve running windows, badges and page while committing once.
+                    let state=&mut self.dabai.taskbar;
+                    if state.items.len()>=apps.len() {
+                        let item=state.items.remove(a);
+                        state.items.insert(b,item);
+                        for (idx,item) in state.items[..apps.len()].iter_mut().enumerate(){item.pin=Some(idx);}
+                        if state.badges.len()>=apps.len(){
+                            let badge=state.badges.remove(a);
+                            state.badges.insert(b,badge);
+                        }
+                        if let Some(live)=&mut state.live {
+                            live.pins.clone_from(apps);
+                            live.window_key=None;
+                        }
+                    }
                     self.settings.save();
                 }
             }
@@ -1034,7 +1062,7 @@ struct Layout {
     system: bool,
     keys:[f32;15],
     clock_x:f32,
-    magnify:f32,
+    liquid:bool,
     gap:f32,
 }
 impl Layout {
@@ -1042,8 +1070,9 @@ impl Layout {
     fn new(pref: &Preferences, count: usize, available: f32) -> Self {
         Self::with_power(pref, count, available, false)
     }
+    fn gain(self) -> f32 { if self.liquid {0.46} else {0.65} }
     fn with_power(pref: &Preferences, count: usize, available: f32, power: bool) -> Self {
-        let (height,gap,magnify)=metrics(available+24.);
+        let (height,gap)=metrics(available+24.);
         let zoom=(height/60.*pref.size.clamp(80,140) as f32/100.).min(available/208.);
         let budget=available/zoom;
         let mut enabled=[false;15];
@@ -1078,7 +1107,7 @@ impl Layout {
         }
         Self {stretch: Default::default(),width:(end+right)*zoom,height:60.*zoom,pitch:pitch*zoom,
             zoom,slots,clock,overflow,left:left*zoom,right:right*zoom,system:enabled[4],
-            keys:keys.map(|x|x*zoom),clock_x:clock_x*zoom,magnify,gap:gap*pref.size.clamp(80,140) as f32/100.}
+            keys:keys.map(|x|x*zoom),clock_x:clock_x*zoom,liquid:false,gap:gap*pref.size.clamp(80,140) as f32/100.}
     }
     fn fit(mut self,area:egui::Vec2)->Self{
         let ratio=(area.x/self.width).min(area.y/self.height).clamp(0.01,1.);
@@ -1123,16 +1152,16 @@ impl Runtime {
     }
 }
 
-fn metrics(width:f32)->(f32,f32,f32) {
-    if width<1280.{(52.,8.,1.46)}else if width<1680.{(60.,12.,1.65)}
-    else if width<2400.{(64.,12.,1.65)}else{(68.,16.,1.65)}
+fn metrics(width:f32)->(f32,f32) {
+    if width<1280.{(52.,8.)}else if width<1680.{(60.,12.)}
+    else if width<2400.{(64.,12.)}else{(68.,16.)}
 }
 #[cfg(test)]
 mod scale_tests {
     #[test]
     fn dock_adaptive_dimensions() {
-        for (width,h,g,m) in [(1024.,52.,8.,1.46),(1440.,60.,12.,1.65),(1920.,64.,12.,1.65),(2560.,68.,16.,1.65)] {
-            assert_eq!(super::metrics(width),(h,g,m));
+        for (width,h,g) in [(1024.,52.,8.),(1440.,60.,12.),(1920.,64.,12.),(2560.,68.,16.)] {
+            assert_eq!(super::metrics(width),(h,g));
         }
 
     }

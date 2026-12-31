@@ -270,6 +270,7 @@ fn hovering_apps_keeps_unread_badges_on_the_visible_surface() {
     };
     let dir = std::env::var_os("CAPSULE_DESK_SHOTS").map(PathBuf::from);
     let mut l = Layout::with_power(&Preferences::default(), 5, 1800., true);
+    l.liquid=true;
     let room = motion::Stretch::room(l, 1920.);
     let canvas = Rect::from_min_size(pos2(0., 0.), vec2(l.width, l.height) + room);
     let mut hover = motion::Hover::default();
@@ -293,16 +294,14 @@ fn hovering_apps_keeps_unread_badges_on_the_visible_surface() {
                 ..Default::default()
             },
             |ctx| {
-                l.stretch = hover.advance(ctx, l, room, (x >= 0.).then_some(x), false, true);
+                l.stretch = hover.advance(ctx, l, (x >= 0.).then_some(x), false, true);
                 b = l.stretch.rect(canvas, l, true);
                 egui::CentralPanel::default()
                     .frame(egui::Frame::NONE)
                     .show(ctx, |ui| {
-                        let colors = view::paint_capsule(
-                            ui,
-                            b,
-                            Look::new(crate::model::Skin::Liquid, true),
-                        );
+                        let mut surface=Look::new(crate::model::Skin::Liquid,true);
+                        surface.contour=state.profile(ui,l);
+                        let colors=view::paint_capsule(ui,b,surface);
                         let _ = state.draw(ui, b, l, colors, 3, "09:41", false, true);
                     });
             },
@@ -318,7 +317,7 @@ fn hovering_apps_keeps_unread_badges_on_the_visible_surface() {
             })
             .expect("missing unread count");
         assert!(canvas.contains_rect(badge) && (b.contains_rect(badge) || state.lift_rect.is_some_and(|r|r.contains_rect(badge))));
-        if f == 32 || f == 54 { assert!(b.width() > l.width + 25. && b.height()<=l.height+3.*l.zoom); }
+        if f == 32 || f == 54 { assert!((b.width()-l.width).abs()<0.01 && l.stretch.lens(2)>0.2); }
         if let Some(dir) = &dir {
             raster.update_textures(&out.textures_delta);
             if [9, 13, 19, 32, 40, 54, 62, 82].contains(&f) {
@@ -360,16 +359,26 @@ fn hovering_apps_keeps_unread_badges_on_the_visible_surface() {
             let point=pos2(room.x*0.5+focus,canvas.bottom()-l.height*0.5);
             let hovering=(32..148).contains(&f);
             let event=if hovering{egui::Event::PointerMoved(point)}else{egui::Event::PointerGone};
+            let mut events=vec![event];
+            if f==133 || f==139 {
+                events.push(egui::Event::PointerButton{pos:point,button:egui::PointerButton::Primary,pressed:f==133,modifiers:Default::default()});
+            }
             spring.fold(if open{1.}else{0.},now,true);
             state.reveal=spring.value();
-            let out=ctx.run(egui::RawInput{screen_rect:Some(canvas),time:Some(now),events:vec![event],..Default::default()},|ctx|{
-                l.stretch=hover.advance(ctx,l,room,hovering.then_some(focus),false,true);
+            let out=ctx.run(egui::RawInput{screen_rect:Some(canvas),time:Some(now),events,..Default::default()},|ctx|{
+                l.stretch=hover.advance(ctx,l,hovering.then_some(focus),false,true);
                 let b=l.stretch.rect(canvas,l,true);
                 let handle=motion::visible(canvas,b,state.reveal,true);
                 state.local_pointer=hovering.then_some(point);
                 egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx,|ui|{
-                    let colors=view::paint_capsule(ui,handle,Look::new(crate::model::Skin::Liquid, true));
-                    assert!(state.draw_transition(ui,b,handle,l,colors,3,"09:41",false,open).is_none());
+                    let mut surface=Look::new(crate::model::Skin::Liquid,true);
+                    if open && state.reveal>=0.99 {surface.contour=state.profile(ui,l);}
+                    let colors=view::paint_capsule(ui,handle,surface);
+                    let action=state.draw_transition(ui,b,handle,l,colors,3,"09:41",false,open);
+                    if f==139 {assert_eq!(action,Some(Action::Launch(2)));}
+                    else {assert!(action.is_none());}
+                    if f==143 {assert!(surface.contour.0[2][1]>0.);}
+
                 });
             });
             raster.update_textures(&out.textures_delta);
