@@ -76,24 +76,24 @@ const OLD_DEFAULT:[Tile;10]=[
     [8,216,124,116,45],[9,340,124,62,45],
 ];
 pub(super) fn standard() -> Board {
-    const GAP:u16=6;
+    use crate::paint::island_frame::{PANEL_INSET as X, PANEL_END as END, PANEL_GAP as GAP};
     const ROW:u16=BOTTOM-44;
     const UPPER:u16=ROW-GAP-35;
     const CLOCK:u16=35;
-    const CAL:u16=17+106+GAP;
+    const CAL:u16=X+106+GAP;
     const CONTROLS:u16=CAL+175+GAP;
-    const DISK:u16=17+195+GAP;
+    const DISK:u16=X+195+GAP;
     const DEVICE:u16=DISK+113+GAP;
     let mut tiles=vec![
-        [4,17,35,106,CLOCK],[5,17,35+CLOCK+GAP,106,UPPER-CLOCK-GAP],
+        [4,X,35,106,CLOCK],[5,X,35+CLOCK+GAP,106,UPPER-CLOCK-GAP],
         [7,CAL,35,175,UPPER],
     ];
     for i in 0u16..4 {
         let height=if i<2 {19}else{17};
         let y=35+i.min(2)*23+i.saturating_sub(2)*21;
-        tiles.push([i,CONTROLS,y,402-CONTROLS,height]);
+        tiles.push([i,CONTROLS,y,END-CONTROLS,height]);
     }
-    tiles.extend([[6,17,ROW,195,44],[8,DISK,ROW,113,44],[9,DEVICE,ROW,402-DEVICE,44]]);
+    tiles.extend([[6,X,ROW,195,44],[8,DISK,ROW,113,44],[9,DEVICE,ROW,END-DEVICE,44]]);
     tiles
 }
 
@@ -397,8 +397,7 @@ impl App {
             let hot=c.live && c.ui.rect_contains_pointer(c.rect(b.left(),b.top(),b.width(),b.height()));
             if !edit {crate::visual::press_light::card_face(c,b);}
             if i<4 {
-                let on=i<2 && self.dabai.controls.radio_on(i);
-                crate::control_page::control_pill(c,b.left(),b.top(),b.width(),b.height(),on,hot);
+                crate::control_page::control_face(c, [b.left(), b.top(), b.width(), b.height()], edit && sel == Some(i), hot);
             } else {
                 c.instrument(b.left(),b.top(),b.width(),b.height(),ink,edit && sel==Some(i),hot);
             }
@@ -651,7 +650,7 @@ impl App {
         ui.painter().rect_filled(panel,radius,self.preview_fill());
         let first=crate::skin_paint::shape_count(ui.ctx(),ui.layer_id());
         let preview=Card::new(ui,panel.min,bounds.intersect(ui.clip_rect())).ghost();
-        if id<4 {crate::control_page::control_pill(&preview,0.,0.,panel.width(),panel.height(),id<2 && self.dabai.controls.radio_on(id),false);}
+        if id<4 {crate::control_page::control_face(&preview, [0., 0., panel.width(), panel.height()], false, false);}
         else {preview.instrument(0.,0.,panel.width(),panel.height(),theme::CYAN,false,false);}
         let scale=(panel.width()/base.width()).min(panel.height()/base.height());
         let origin=panel.center()-base.center().to_vec2()*scale;

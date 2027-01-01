@@ -1,7 +1,6 @@
 use super::*;
 
 impl State {
-    pub(crate) fn radio_on(&self,slot:usize)->bool { self.radios.value[slot]==RadioState::On }
     pub(crate) fn home_levels(
         &mut self,
         c: &Card,

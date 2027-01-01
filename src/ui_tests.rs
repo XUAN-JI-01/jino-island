@@ -4157,16 +4157,29 @@ fn battery_module_can_disable_only_the_power_warning() {
 fn page_visibility_skips_hidden_pages_in_every_navigation_control() {
     let _g=ENV_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let mut h=H::new();
-    for page in [1,3,4,6,7,8,9,10] {h.app.set_page_visible(page,false);}
-    h.hover(Pos2::new(WIN_W/2.0,12.0),1.0);
-    for expected in [2,5,0] {
-        h.click(H::local(398.0,68.0));
-        assert_eq!(h.app.page,expected);
-        h.hover(H::local(300.0,60.0),0.7);
+    use crate::app::{MUSIC_PAGE, WATER_PAGE, MAIL_PAGE, FOCUS_PAGE};
+    use crate::dabai::Tab;
+    let visible = [MUSIC_PAGE, WATER_PAGE, MAIL_PAGE];
+    for page in visible { h.app.set_page_visible(page, true); }
+    for page in 0..h.app.settings.visible_pages.len() {
+        if !visible.contains(&page) { h.app.set_page_visible(page, false); }
     }
-    let dot=h.ctx.read_response(egui::Id::new(("card",true,("dot",2usize)))).unwrap();
-    h.click(dot.interact_rect.center());
-    assert_eq!(h.app.page,2,"底部圆点应仅包含启用的页面");
+    h.app.settings.show_page_shortcuts = true;
+    h.app.settings.hide_page_arrows = false;
+    assert_eq!(h.app.navigation_pages().collect::<Vec<_>>(), visible);
+    h.app.show_page(MUSIC_PAGE);
+    h.hover(H::local(300., 60.), 1.);
+    for expected in [WATER_PAGE, MAIL_PAGE, MUSIC_PAGE] {
+        h.click_card_control("nav-r");
+        assert_eq!(h.app.page, expected);
+        h.hover(H::local(300., 60.), 0.7);
+    }
+    // The toolbar replaced the former page dots. Verify both the missing
+    // shortcut and the visible shortcut through the live widget IDs.
+    let disabled = ("desk-tab", Tab::Page(FOCUS_PAGE));
+    assert!(h.ctx.read_response(egui::Id::new(("card", true, disabled))).is_none());
+    h.click_card_control(("desk-tab", Tab::Page(WATER_PAGE)));
+    assert_eq!(h.app.page, WATER_PAGE);
     h.hover(H::local(300.0,60.0),0.7);
     h.frame(vec![egui::Event::Key{key:egui::Key::ArrowRight,physical_key:None,pressed:true,repeat:false,modifiers:Default::default()}]);
     assert_eq!(h.app.page,5);
@@ -4174,7 +4187,8 @@ fn page_visibility_skips_hidden_pages_in_every_navigation_control() {
     h.hover(H::local(300.0,60.0),0.7);
     h.frame(vec![egui::Event::MouseWheel{unit:egui::MouseWheelUnit::Point,delta:Vec2::new(0.0,40.0),modifiers:Default::default()}]);
     assert_eq!(h.app.page,2,"滚轮应跳过隐藏页面");
-    h.click(H::local(21.0,68.0));
+    h.hover(H::local(300., 60.), 0.7);
+    h.click_card_control("nav-l");
     assert_eq!(h.app.page,0);
 }
 
@@ -11989,6 +12003,7 @@ fn performance_badge_opens_overview_and_drills_into_details() {
     let mut h=H::new();
     h.app.set_page_visible(PERFORMANCE_PAGE,true);
     h.app.settings.performance_bar=BarStyle::Pulse;
+    h.app.settings.hide_page_arrows=false;
     for _ in 0..40 {h.frame(vec![]);}
     let badge=h.ctx.read_response(egui::Id::new(("card",true,"performance-open"))).expect("应绘制可交互的性能徽标");
     assert!(badge.rect.is_positive(),"{:?}",badge.rect);
@@ -11997,6 +12012,14 @@ fn performance_badge_opens_overview_and_drills_into_details() {
     assert_eq!(h.app.performance.view,None,"展开先显示设置里的总览");
     let settle = |h: &mut H| { for _ in 0..50 { h.frame(vec![]); } };
     settle(&mut h);
+    for arrow in ["nav-l", "nav-r"] {
+        let nav = h.ctx.read_response(egui::Id::new(("card", true, arrow))).unwrap().rect;
+        for view in View::DETAILS {
+            let key = ("performance-card", view.key());
+            let tile = h.ctx.read_response(egui::Id::new(("card", true, key))).unwrap().rect;
+            assert!(!nav.intersects(tile), "{arrow} overlaps {view:?}");
+        }
+    }
     for view in View::DETAILS {
         h.click_card_control(("performance-card", view.key()));
         assert_eq!(h.app.performance.view, Some(view), "总览进入 {view:?}");

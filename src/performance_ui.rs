@@ -46,7 +46,7 @@ pub(crate) const OVERVIEW_H:f32=IO_Y+IO_H+14.0;
 const LEFT: f32 = 37.0;
 const RIGHT: f32 = 381.0;
 // 总览的三张硬件仪表与两张传输卡共用左右基线。
-const CARD_GAP: f32 = 7.0;
+const CARD_GAP: f32 = crate::paint::island_frame::PANEL_GAP as f32;
 const TOP_Y: f32 = 36.0;
 const TOP_H: f32 = 128.0;
 const IO_Y: f32 = TOP_Y + TOP_H + CARD_GAP;
@@ -73,8 +73,8 @@ fn tab_w() -> f32 {
     (RIGHT - LEFT - TAB_GAP * 4.) / 5.
 }
 fn card_column(index: usize, count: usize, top: f32, height: f32) -> [f32; 4] {
-    let stride = (RIGHT - LEFT + CARD_GAP) / count as f32;
-    [LEFT + index as f32 * stride, top, stride - CARD_GAP, height]
+    let (x, width) = crate::paint::island_frame::panel_column(index, count);
+    [x, top, width, height]
 }
 
 fn top_card(index: usize) -> [f32; 4] {
@@ -610,6 +610,21 @@ mod tests {
             let (parts, free) = memory_parts(&r);
             assert_eq!(parts[2].1 + free, 4 * gb, "缓存 {} + 空闲 {free} 应等于可用", parts[2].1);
             assert_eq!(parts[0].1 + parts[1].1, 12 * gb);
+        }
+    }
+}
+
+#[test]
+fn panel_grid_performance_rows_span_the_home_grid() {
+    use crate::paint::island_frame::{PANEL_INSET, PANEL_END};
+    for scale in [1_f32, 1.25, 1.5, 2.] {
+        for row in [vec![top_card(0), top_card(1), top_card(2)], vec![io_card(0), io_card(1)]] {
+            let mut next = PANEL_INSET as f32;
+            for [x, _, w, _] in row {
+                assert_eq!((x * scale).round(), (next * scale).round());
+                next = x + w + CARD_GAP;
+            }
+            assert_eq!(((next - CARD_GAP) * scale).round(), (PANEL_END as f32 * scale).round());
         }
     }
 }

@@ -1,3 +1,15 @@
+# Jino Dock 独立试用版
+
+[下载 Windows x64 安装包](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.19-dock.1/Jino-Dock-Preview-x64-Setup.exe) · [便携版](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.19-dock.1/Jino-Dock-Preview-x64.zip) · [动效预览](https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.19-dock.1/Jino-Dock-Preview-60fps.mp4) · [使用说明](docs/Dock-Preview.md)
+
+这个标签基于 V1.2.19，包含内置程序坞和独立控制中心。先从托盘退出其他版本的 Jino。首次启动会显示五步设置引导，完成后也能从「设置 → 任务栏」重新打开。
+
+<p align="center"><img src="docs/images/dock-preview/dark.png" width="49%" alt="深色控制中心和程序坞"><img src="docs/images/dock-preview/light.png" width="49%" alt="浅色控制中心和程序坞"></p>
+
+以上界面由 Jino 使用示例数据渲染。下方为正式版项目介绍，[正式版下载](https://github.com/XUAN-JI-01/jino-island/releases/latest) 保持独立。
+
+---
+
 <p align="center">
   <a href="https://github.com/XUAN-JI-01/jino-island/releases/download/v1.2.17/Jino-D2-29s-1080p60.mp4"><img src="docs/images/liquid/cover.webp" width="100%" alt="Jino 的小岛 · Windows 10 / 11 · 液态玻璃主题首页 · 点击下载 29 秒精华版"></a>
 </p>

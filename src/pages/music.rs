@@ -378,25 +378,26 @@ impl App {
             0.22,
         );
         let quiet = Color32::from_rgb(118, 118, 122);
+        let mid = crate::paint::island_frame::MID;
+        let step = 48.;
         for (control, x, width, id, enabled) in [
-
             (
                 1,
-                162.,
+                mid - step,
                 30.,
                 "m-prev",
                 has && capabilities.is_none_or(|p| p.previous || p.window_controls),
             ),
             (
                 2,
-                209.5,
+                mid,
                 30.,
                 "m-play",
                 has && capabilities.is_none_or(|p| p.toggle || p.window_controls),
             ),
             (
                 3,
-                258.,
+                mid + step,
                 30.,
                 "m-next",
                 has && capabilities.is_none_or(|p| p.next || p.window_controls),
@@ -450,7 +451,13 @@ impl App {
             let ink = if enabled && control==2 && !glass {
                 button.circle(x,CONTROLS,14.,crate::settings_theme::action(c.ui.ctx()));
                 crate::settings_theme::on_accent(c.ui.ctx())
-            }else if enabled {theme::WHITE}else{quiet};
+            } else if !enabled {
+                quiet
+            } else if control == 2 || hit.hovered() || hit.has_focus() {
+                theme::WHITE
+            } else {
+                paint::alpha(theme::WHITE, 0.8)
+            };
             let button=button.scaled(x,CONTROLS, (radius-4.)/9.);
             match control {
                 1 | 3 => {
@@ -468,7 +475,7 @@ impl App {
                 2 => {
                     paint::play_pause(
                         &button,
-                        209.5,
+                        x,
                         CONTROLS,
                         if glass { 12.5 } else { 15. },
                         playing,

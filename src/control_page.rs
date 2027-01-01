@@ -13,22 +13,25 @@ use std::{
 // Both orientations use one surface and one split for the ink. Keep these
 // colors together through palette mapping, including the light previews.
 fn level_surface(c:&Card, rect:[f32;4], fraction:f32, vertical:bool, muted:bool, control:Option<egui::Id>, draw:impl Fn(&Card,Color32)){
+    level_with_radius(c,rect,fraction,vertical,muted,control,None,draw)
+}
+fn level_with_radius(c:&Card, rect:[f32;4], fraction:f32, vertical:bool, muted:bool, control:Option<egui::Id>,sheet:Option<(f32,bool)>, draw:impl Fn(&Card,Color32)){
     use crate::visual::emission::level_white;
     let [x,y,w,h]=rect;
-    let r=w.min(h)*0.5;
+    let r=sheet.map_or(w.min(h)*0.5,|v|v.0);
     let pass=crate::skin_paint::shape_count(c.ui.ctx(),c.painter.layer_id());
     let f=fraction.clamp(0.,1.);
     // Source-over white keeps the same material on the home page and
     // control centre. Any colour under the frost comes from the actual scene.
-    let light=crate::settings_theme::light_controls(c.ui.ctx());
-    c.fill(x,y,w,h,r,Color32::from_black_alpha(if light{88}else if vertical{64}else{34}));
-    c.fill(x,y,w,h,r,level_white(if vertical{26}else{16}));
+    let light=sheet.map_or_else(||crate::settings_theme::light_controls(c.ui.ctx()),|v|v.1);
+    c.fill(x,y,w,h,r,Color32::from_black_alpha(if sheet.is_some(){if light{50}else{0}}else if light{88}else if vertical{64}else{34}));
+    c.fill(x,y,w,h,r,level_white(if sheet.is_some(){42}else if vertical{26}else{16}));
     c.stroke(x,y,w,h,r,0.70,level_white(35));
     let ink=if light{Color32::from_rgb(20,22,26)}else{Color32::WHITE};
     let state=control.and_then(|id|crate::visual::emission::slider_state(c,id,f));
     let held=control.is_some_and(|id|c.live && c.ui.ctx().read_response(id).is_some_and(|r|r.is_pointer_button_down_on()));
     let gain=state.as_ref().map_or(0.,|s|s.gain);
-    let margin=r*(if vertical{0.215}else{0.225})*(1.-gain);
+    let margin=r*(if sheet.is_some(){0.}else if vertical{0.215}else{0.225})*(1.-gain);
     let (iw,ih)=(w-2.*margin,h-2.*margin);
     let (lit,rest)=if vertical{
         let cut=if f<=0.{h}else if f>=1.{0.}else{margin+ih*(1.-f)};
@@ -38,12 +41,12 @@ fn level_surface(c:&Card, rect:[f32;4], fraction:f32, vertical:bool, muted:bool,
         (c.clipped(x,y,cut,h),c.clipped(x+cut,y,w-cut,h))
     };
     if f>0. {
-        lit.fill(x+margin,y+margin,iw,ih,r-margin,level_white(if held && state.is_none(){86}else if muted{30}else{55}));
+        lit.fill(x+margin,y+margin,iw,ih,r-margin,level_white(if sheet.is_some(){if muted{82}else{194}}else if held && state.is_none(){86}else if muted{30}else{55}));
     }
     if let Some(state)=state {
         state.paint(c,c.rect(x,y,w,h),vertical,f);
     }
-    if f>0. {draw(&lit,if gain>0.54 || light{Color32::from_rgb(20,22,26)}else{Color32::WHITE});}
+    if f>0. {draw(&lit,if gain>0.54 || light || (sheet.is_some() && !muted){Color32::from_rgb(20,22,26)}else{Color32::WHITE});}
     if f<1. {draw(&rest,ink);}
     crate::skin_paint::tone_since(c.ui.ctx(),c.painter.layer_id(),pass,|ink,_|ink);
 }
@@ -362,8 +365,10 @@ fn open_settings(cmds: &mut Vec<Cmd>, uri: &str) {
     cmds.push(Cmd::Open(uri.into()));
 }
 
+#[cfg(windows)]
+pub(crate) mod dock_sheet;
 mod deck;
-pub(crate) use deck::pill as control_pill;
+pub(crate) use deck::control_face;
 use deck::*;
 impl App {
     pub(crate) fn draw_controls(&mut self, c: &Card, env: &Env, cmds: &mut Vec<Cmd>) {

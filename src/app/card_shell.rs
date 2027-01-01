@@ -126,14 +126,24 @@ impl App {
 
     pub(super) fn nav(&mut self,c:&Card) {
         if self.navigation_pages().nth(1).is_none() || self.page_shortcuts_enabled()&&self.settings.hide_page_arrows {return;}
-        let y=match self.dock(){
-            model::Dock::Top=>68.,
-            model::Dock::Bottom=>c.to_local(c.painter.clip_rect().center_bottom()).y-(PH-68.),
-            _=>68.+(self.page_height.pos-PH)/2.,
+        let d = NAV_ARROW_HIT_RADIUS;
+        // Performance uses the full panel width. Its outer card buttons would
+        // otherwise share part of their hit area with the page arrows.
+        let (inset, y) = if self.desk.view == crate::capsule_desk::View::Original
+            && self.page == PERFORMANCE_PAGE && self.subpage != Some(self.page)
+        {
+            use crate::paint::island_frame::{AXIS, PANEL_INSET};
+            (PANEL_INSET as f32 + d, AXIS)
+        } else {
+            let y = match self.dock() {
+                model::Dock::Top => 68.,
+                model::Dock::Bottom => c.to_local(c.painter.clip_rect().center_bottom()).y - (PH - 68.),
+                _ => 68. + (self.page_height.pos - PH) / 2.,
+            };
+            (NAV_ARROW_X, y)
         };
-        let d=NAV_ARROW_HIT_RADIUS;
         for right in [false,true] {
-            let (x,sign,id)=if right{(PW-NAV_ARROW_X,1.,"nav-r")}else{(NAV_ARROW_X,-1.,"nav-l")};
+            let (x,sign,id)=if right{(PW-inset,1.,"nav-r")}else{(inset,-1.,"nav-l")};
             let Some(chrome)=(if self.side(){c.edge_control(x-d,y-d,d*2.,d*2.)}else{Some(c.clone())}) else{continue;};
             let action=chrome.hit(x-d,y-d,d*2.,d*2.,id);
             let (over,push)=chrome.hover_t(&action);

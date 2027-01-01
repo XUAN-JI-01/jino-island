@@ -22,7 +22,7 @@ use windows::{
         },
     },
 };
-const ENTRY: PCWSTR = w!("JinoIsland");
+const ENTRY: PCWSTR = w!("JinoIslandDockPreview");
 const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 
 pub fn single_instance() -> bool {

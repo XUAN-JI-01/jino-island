@@ -21,7 +21,6 @@ impl App {
             let [x,y,w,h]=bounds;
             crate::visual::press_light::card_face(c,egui::Rect::from_min_size(egui::pos2(x,y),egui::vec2(w,h)));
             c.instrument(x,y,w,h,hue,false,false);
-            if !is_resource { instruments::panel(c, bounds, hue); }
             if overview_button(c, view, bounds) {
                 selected = Some(view);
             }
@@ -49,7 +48,7 @@ impl App {
         let peak = minute.peak(slot);
         let mid=x+w*0.5;
         let peak_note=peak.map(|n|format!("↑{n:.0}%"));
-        header(c,left,right,y+9.,view,peak_note.as_deref());
+        header(c, left, right, y + 12., view, peak_note.as_deref());
         let center=y+43.;
         let label=if value.is_some(){percent(value)}else{"—".into()};
         let font=14.*(37./c.text_w(&label,14.,W::Bold).max(1.)).min(1.);
@@ -193,7 +192,7 @@ impl App {
 
 fn header(c: &Card, left: f32, right: f32, y: f32, view: View, note: Option<&str>) {
     let hue = view_color(view);
-    c.fill(left,y-4.5,3.,9.,1.5,hue);
+    instruments::heading_mark(c, left, y, hue);
     let start = left + 9.0;
     // The complete category name takes priority in a narrow translated layout.
     let label = view.label();
@@ -290,6 +289,7 @@ fn overview_button(c: &Card, view: View, [x, y, w, h]: [f32; 4]) -> bool {
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     action
         .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, c.live, view.label()));
+    let inner_radius = crate::paint::island_frame::PANEL_RADIUS - 1.;
     let (hover, press) = c.hover_t(&action);
     if hover > 0.0 || press > 0.0 {
         c.fill(
@@ -297,7 +297,7 @@ fn overview_button(c: &Card, view: View, [x, y, w, h]: [f32; 4]) -> bool {
             y + 1.0,
             w - 2.0,
             h - 2.0,
-            9.0,
+            inner_radius,
             alpha(view_color(view), 0.06 * hover + 0.06 * press),
         );
     }
@@ -307,7 +307,7 @@ fn overview_button(c: &Card, view: View, [x, y, w, h]: [f32; 4]) -> bool {
             y + 1.0,
             w - 2.0,
             h - 2.0,
-            9.0,
+            inner_radius,
             1.0,
             view_color(view),
         );

@@ -22,19 +22,28 @@ mod tray;
 #[cfg(windows)]
 mod flyout;
 #[cfg(windows)]
+mod quick;
+#[cfg(windows)]
+mod setup;
+#[cfg(windows)]
 mod preview;
 #[cfg(all(windows, feature = "sdk-material"))]
 type Gpu<'a> = Option<&'a eframe::egui_wgpu::RenderState>;
 #[cfg(all(windows, not(feature = "sdk-material")))]
 type Gpu<'a> = Option<&'a ()>;
 mod view;
-pub(crate) use view::system_stub;
+pub(crate) use view::{is_system_stub, system_stub};
 pub(crate) use view::screen_options;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub(crate) struct Preferences {
     pub enabled: bool,
+    pub native_dock: bool,
+    pub quick_order:[u8;4],
+    pub setup:bool,
+    pub glass_tiles:bool,
+    pub magnify:bool,
     pub running: bool,
     pub fold: bool,
     pub size: u32,
@@ -57,7 +66,7 @@ pub(crate) struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: false, native_dock:false,quick_order:[0,1,2,3],setup:false,glass_tiles:false,magnify:true,
             running: true,
             fold: false,
             size: 100, spacing:4,
@@ -196,6 +205,8 @@ pub(crate) struct Runtime {
     badges: Vec<u16>,
     badge_refresh:Option<Instant>,
     preview_loaded: bool,
+    #[cfg(windows)]
+    guide:setup::Guide,
     preview_hover: motion::Hover,
     items: Vec<Item>,
     offset: usize,
@@ -245,6 +256,7 @@ struct Live {
     spill:[Option<[i32;4]>;14],
     hwnd: isize,
     fly:flyout::Flyout,
+    quick:quick::Quick,
     panel: tray::Panel,
     windows: preview::Preview,
     surface: tray::Surface,
@@ -316,7 +328,7 @@ impl Live {
             panel: Default::default(),
             windows: Default::default(),
             surface: Default::default(),
-            fly:Default::default(),spill:[None;14],region: None,
+            quick:Default::default(),fly:Default::default(),spill:[None;14],region: None,
             checked: None,
             dodge: Default::default(),
             spring: Default::default(),
@@ -366,6 +378,20 @@ impl App {
         full: Option<crate::display_layout::Bounds>,
         gpu: Gpu<'_>,
     ) -> Option<Cmd> {
+        let setup_visible=self.settings.dabai.taskbar.setup && !env.screen_locked &&
+            !env.fullscreen_hidden && !crate::display_layout::hide_for_fullscreen(true,full,
+                crate::display_layout::selected(&self.displays,&self.settings.display_id).map(|d|d.bounds));
+        if !setup_visible {self.dabai.taskbar.guide.suspend();}
+        if setup_visible {
+            if let Some(d)=crate::display_layout::selected(&self.displays,&self.settings.display_id){
+                let state=&mut self.dabai.taskbar;
+                let mut guide=std::mem::take(&mut state.guide);
+                if guide.show(ctx,d,&mut self.settings,state){
+                    self.settings.dabai.taskbar.setup=false;
+                    self.settings.save();
+                }else{state.guide=guide;}
+            }
+        }
         let pref=&self.settings.dabai.taskbar;
         let state=&mut self.dabai.taskbar;
         let off=!pref.enabled || env.screen_locked || self.displays.is_empty();
@@ -653,7 +679,8 @@ impl App {
         if !layout.system && live.panel.menu.is_none() {
             live.panel.close();
         }
-        state.stack_open=live.fly.open;
+        if !pref.native_dock || [6,12,14].iter().all(|i|layout.keys[*i]==0.){live.quick.close();}
+        state.stack_open=live.fly.open || live.quick.open;
         let engaged = state.stack_open || state.drag.is_some() || live.panel.open || live.windows.open();
         let over_frame = cursor.is_some_and(|(px, py)| {
             live.placement.zip(live.region).is_some_and(|((x,y,..),[l,t,r,b])| {
@@ -892,6 +919,21 @@ impl App {
                 return None;
             }
         }
+        if live.quick.open && action.is_none(){
+            use crate::control_page::dock_sheet::Pick;
+            let anchor=dock[0]+((layout.width-layout.right*0.5)*scale).round() as i32;
+            let pick=live.quick.show(&suffix,ctx,anchor,dock,bottom,scale,d.work,key.4,look,gpu,particles,
+                &mut self.dabai.controls,&self.displays,self.settings.dabai.brightness_target.as_deref(),
+                env,self.music_artwork.as_ref().map(|(img,tex)|(img.size,tex.id())));
+            match pick? {
+                Pick::Command(cmd)=>return Some(cmd),
+                Pick::Music=>self.show_page(crate::app::MUSIC_PAGE),
+                Pick::Settings=>{self.settings_tab=crate::extras::SETTINGS_TAB_DOCK;self.open_settings();}
+                Pick::Order(order)=>{self.settings.dabai.taskbar.quick_order=order;self.settings.save();}
+                Pick::Power(mode)=>if !quick::perform(mode){self.say(crate::tr!("系统未能执行此操作","Windows could not complete the action"));},
+            }
+            return None;
+        }
         if live.fly.open && action.is_none(){
             let index=if live.fly.notices{8}else{3};
             let anchor=dock[0]+(layout.stretch.local(layout.keys[index])*scale).round() as i32;
@@ -917,6 +959,11 @@ impl App {
         if !matches!(action,Action::Files|Action::Notifications){live.fly.open=false;}
 
         ctx.request_repaint();
+        if pref.native_dock && matches!(action,Action::Network|Action::Volume|Action::Performance) {
+            live.quick.toggle(pref.quick_order);
+            return None;
+        }
+        live.quick.close();
         if matches!(action,Action::Start|Action::Search) {
             let launch=&mut self.dabai.search;
             match action{Action::Start=>launch.start_panel(),_=>launch.request()}
@@ -1063,6 +1110,9 @@ struct Layout {
     keys:[f32;15],
     clock_x:f32,
     liquid:bool,
+    native_dock:bool,
+    glass_tiles:bool,
+    magnify:bool,
     gap:f32,
 }
 impl Layout {
@@ -1077,12 +1127,15 @@ impl Layout {
         let budget=available/zoom;
         let mut enabled=[false;15];
         let clock=pref.clock && budget>=if count==0{116.}else{226.};
-        let mut free=budget-20.-if count>0 {90.}else{0.}-if clock{96.}else{0.};
+        let native=pref.native_dock;
+        let clock_width=if native {70.}else{96.};
+        let reserve=if native {6.}else{0.};
+        let mut free=budget-20.-reserve-if count>0 {90.}else{0.}-if clock{clock_width}else{0.};
         if pref.system {
             // Slot 1 was the grid launcher. Leave its saved bit unused so
             // existing users keep the mapping for Search and all later keys.
             for i in [0,2,4,3,5,6,7,8,9,10,11,12,13,14] {
-                let w=Self::key_width(i);
+                let w=Self::key_width(i,native);
                 if pref.buttons[i] && (i!=13 || power) && free>=w {free-=w; enabled[i]=true;}
             }
         }
@@ -1091,23 +1144,23 @@ impl Layout {
         for i in [0,2] {
             if enabled[i] { keys[i]=left+26.;left+=52.; }
         }
-        let right=10.+(3..15).filter(|i|enabled[*i]).map(Self::key_width).sum::<f32>()+if clock{96.}else{0.};
+        let right=10.+reserve+(3..15).filter(|i|enabled[*i]).map(|i|Self::key_width(i,native)).sum::<f32>()+if clock{clock_width}else{0.};
         let room=budget-left-right;
-        let preferred=48.+pref.spacing.clamp(2,40) as f32;
+        let preferred=if native {46.}else{48.}+pref.spacing.clamp(2,40) as f32;
         let pitch=if count==0{preferred}else{(room/count as f32).clamp(40.,preferred)};
         let overflow=count>32 || pitch*count as f32>room+0.001;
         let pager=if overflow {42.}else{0.};
         let slots=if overflow {((room-pager)/pitch).floor().clamp(1.,32.) as usize}else{count};
         let end=left+slots as f32*pitch+pager;
-        let mut x=end;
+        let mut x=end+reserve;
         let mut clock_x=0.;
-        for i in [9,11,12,13,14,3,4,5,6,7,8,10] {
-            if i==8 && clock {clock_x=x+48.;x+=96.;}
-            if enabled[i]{let w=Self::key_width(i);keys[i]=x+w*0.5;x+=w;}
+        for i in if native {[9,11,3,4,5,6,7,14,12,13,8,10]}else{[9,11,12,13,14,3,4,5,6,7,8,10]} {
+            if i==8 && clock {clock_x=x+clock_width*0.5;x+=clock_width;}
+            if enabled[i]{let w=Self::key_width(i,native);keys[i]=x+w*0.5;x+=w;}
         }
         Self {stretch: Default::default(),width:(end+right)*zoom,height:60.*zoom,pitch:pitch*zoom,
             zoom,slots,clock,overflow,left:left*zoom,right:right*zoom,system:enabled[4],
-            keys:keys.map(|x|x*zoom),clock_x:clock_x*zoom,liquid:false,gap:gap*pref.size.clamp(80,140) as f32/100.}
+            keys:keys.map(|x|x*zoom),clock_x:clock_x*zoom,native_dock:native,glass_tiles:pref.glass_tiles,magnify:pref.magnify,liquid:false,gap:gap*pref.size.clamp(80,140) as f32/100.}
     }
     fn fit(mut self,area:egui::Vec2)->Self{
         let ratio=(area.x/self.width).min(area.y/self.height).clamp(0.01,1.);
@@ -1117,7 +1170,10 @@ impl Layout {
         self.keys=self.keys.map(|x|x*ratio);
         self
     }
-    fn key_width(i:usize)->f32 {match i{13=>72.,10=>18.,_=>52.}}
+    fn key_width(i:usize,native:bool)->f32 {match i{13=>72.,10=>18.,12|14 if native=>28.,_=>52.}}
+    fn icon(self)->f32 {
+        if self.native_dock {(46.*self.zoom).min(self.pitch-4.*self.zoom)}else{34.*self.zoom}
+    }
 }
 impl Runtime {
     fn draw_transition(&mut self,ui:&mut Ui,b:Rect,handle:Rect,layout:Layout,colors:(Color32,Color32),
@@ -1169,3 +1225,6 @@ mod scale_tests {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(windows,test))]
+mod native_tests;

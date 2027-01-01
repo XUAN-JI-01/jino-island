@@ -2,6 +2,22 @@
 use super::{alpha, Card, H};
 use crate::theme::{self, W};
 use eframe::egui::{self, Color32};
+// Body panels and the title row have different insets. The editor stores
+// integer coordinates, so keep the default grid integral until drawing.
+pub(crate) const PANEL_INSET: u16 = 17;
+pub(crate) const PANEL_GAP: u16 = 6;
+pub(crate) const PANEL_END: u16 = crate::app::PW as u16 - PANEL_INSET;
+pub(crate) const PANEL_RADIUS: f32 = 12.;
+pub(crate) const ACTION_RADIUS: f32 = 10.;
+
+pub(crate) fn panel_column(index: usize, columns: usize) -> (f32, f32) {
+    debug_assert!(index < columns);
+    let step = (PANEL_END - PANEL_INSET + PANEL_GAP) as f32 / columns as f32;
+    let edge = |i: usize| PANEL_INSET as f32 + i as f32 * step;
+    let start = edge(index);
+    (start, edge(index + 1) - PANEL_GAP as f32 - start)
+}
+
 pub(crate) const MID: f32 = crate::app::PW / 2.;
 pub(crate) const AXIS: f32 = 19.;
 pub(crate) const LEAD: f32 = 25.;
@@ -14,7 +30,29 @@ pub(crate) const BEFORE_PIN: f32 = END - 34. - CAP * 0.5;
 pub(crate) const ACTION_FONT: f32 = 10.5;
 pub(crate) const TITLE_FONT: f32 = 14.;
 
+/// Layout the visible ink as a single group. Both bounds and gap are in
+/// painter coordinates, independent of the font's line height and bearings.
+pub(crate) fn stacked_ink(
+    at: egui::Pos2, main: egui::Vec2, detail: egui::Vec2, gap: f32, align: egui::Align,
+) -> [egui::Rect; 2] {
+    let top = at.y - (main.y + gap + detail.y) * 0.5;
+    let row = |y: f32, size: egui::Vec2| {
+        let x = at.x - align.to_factor() * size.x;
+        egui::Rect::from_min_size(egui::pos2(x, y), size)
+    };
+    [row(top, main), row(top + main.y + gap, detail)]
+}
+
 impl Card<'_> {
+    pub(crate) fn control_label(&self, x: f32, y: f32, name: &str, caption: &str) {
+        let title = self.galley(name, 11., W::Semibold, theme::WHITE);
+        let detail = self.galley(caption, 10., W::Regular, theme::GRAY);
+        let group = stacked_ink(self.pos(x, y), title.mesh_bounds.size(),
+            detail.mesh_bounds.size(), 5. * self.s, egui::Align::Min);
+        self.paint_readout(group[0].min - title.mesh_bounds.min.to_vec2(), title, theme::WHITE);
+        self.paint_readout(group[1].min - detail.mesh_bounds.min.to_vec2(), detail, theme::GRAY);
+    }
+
     pub(crate) fn card_heading(&self, title: &str) {
         let size = TITLE_FONT;
         let label = self.fit(title, size, W::Semibold, 132.);
@@ -80,7 +118,13 @@ impl Card<'_> {
             label,
             size,
             W::Semibold,
-            if enabled { theme::WHITE } else { theme::DIM },
+            if !enabled {
+                theme::DIM
+            } else if confirm || r.hovered() || r.has_focus() {
+                theme::WHITE
+            } else {
+                alpha(theme::WHITE, 0.82)
+            },
             H::Center,
         );
         r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
@@ -144,6 +188,25 @@ fn card_heading_centers_on_fixed_axis() {
                 (mid.x - MID).abs() * ppp <= 1.01 && (mid.y - AXIS).abs() * ppp <= 1.01,
                 "{label} {mid:?} {ppp}x"
             );
+        }
+    }
+}
+
+#[test]
+fn stacked_ink_centers_the_visible_pair_at_each_scale() {
+    for scale in [1_f32, 1.25, 1.5, 2.] {
+        let center = egui::pos2(60.5, 19.) * scale;
+        for align in [egui::Align::Min, egui::Align::Center] {
+            let [a, b] = stacked_ink(
+                center, egui::vec2(24., 12.) * scale, egui::vec2(59., 9.) * scale,
+                4. * scale, align,
+            );
+            assert!((a.union(b).center().y - center.y).abs() < 0.001);
+            assert!((b.top() - a.bottom() - 4. * scale).abs() < 0.001);
+            for r in [a, b] {
+                let x = if align == egui::Align::Min { r.left() } else { r.center().x };
+                assert!((x - center.x).abs() < 0.001);
+            }
         }
     }
 }

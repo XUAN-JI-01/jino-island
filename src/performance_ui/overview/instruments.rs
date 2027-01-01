@@ -1,6 +1,6 @@
-//! Accent marks for the two throughput summaries.
+//! Keep the five metric headings on the same axis.
 use super::super::{Card, Color32};
 
-pub(super) fn panel(c: &Card, [x, y, _, h]: [f32; 4], hue: Color32) {
-    c.fill(x+5.,y+6.,2.,(h-12.).min(12.),1.,hue);
+pub(super) fn heading_mark(c: &Card, left: f32, axis: f32, hue: Color32) {
+    c.fill(left, axis - 4.5, 3., 9., 1.5, hue);
 }

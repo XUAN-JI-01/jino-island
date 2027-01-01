@@ -354,6 +354,7 @@ fn app_start(l: &Layout) -> f32 {
 }
 fn targets(l: &Layout, focus: f32) -> Weights {
     let mut weights = [0.; MAX_SLOTS];
+    if !l.magnify{return weights;}
     let start = app_start(l);
     let end = start + l.slots as f32 * l.pitch;
     // Ease across the boundary of the app strip, leaving the clock and
@@ -363,7 +364,7 @@ fn targets(l: &Layout, focus: f32) -> Weights {
     if u <= 0. {
         return weights;
     }
-    let radius = (if l.liquid { 1.8 } else { 2.4 }) * 34. * l.zoom;
+    let radius = (if l.liquid { 1.8 } else { 2.4 }) * l.icon();
     for (i, weight) in weights[..l.slots].iter_mut().enumerate() {
         let center = start + (i as f32 + 0.5) * l.pitch;
         *weight = u * u * (3. - 2. * u) * gaussian(focus - center, radius);
@@ -394,7 +395,7 @@ impl Stretch {
     }
     fn map(l: Layout, mut weights: Weights) -> Self {
         let n = l.slots;
-        let unit = 34. * l.zoom;
+        let unit = l.icon();
         let mut before = [0.; MAX_SLOTS];
         // Redistribute area inside the app strip. Keep the gap constant even
         // when there are only a few apps or the user has increased spacing.
@@ -418,7 +419,7 @@ impl Stretch {
         let mut give = 0.;
         let mut take = 0.;
         for v in &mut weights[..n] {
-            *v = ((*v - mean) * l.gain()).max(-0.10);
+            *v = ((*v - mean) * l.gain()).max(if l.native_dock {-0.36}else{-0.10});
             give += (-*v).max(0.);
             take += v.max(0.);
         }
@@ -581,7 +582,7 @@ impl Drag {
     pub(super) fn track(&mut self, pointer: f32, first: usize, last: usize, l: Layout) {
         let x = pointer - self.grab;
         let center = |index: usize| app_start(&l) + l.pitch * (0.5 + (index - first) as f32);
-        let inset = 0.3 * 34. * l.zoom;
+        let inset = 0.3 * l.icon();
         let bound = x.clamp(center(first), center(last));
         self.x = bound + inset * ((x - bound) / inset).tanh();
         while self.to < last && self.x > center(self.to + 1) - inset {

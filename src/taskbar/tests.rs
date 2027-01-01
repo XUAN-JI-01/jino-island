@@ -269,7 +269,15 @@ fn hovering_apps_keeps_unread_badges_on_the_visible_surface() {
         ..Default::default()
     };
     let dir = std::env::var_os("CAPSULE_DESK_SHOTS").map(PathBuf::from);
-    let mut l = Layout::with_power(&Preferences::default(), 5, 1800., true);
+    let mut profile=Preferences::default();
+    if std::env::var_os("JINO_NATIVE_DOCK_SHOTS").is_some(){
+        profile.native_dock=true;
+        profile.buttons.fill(false);
+        for i in [0,12,14]{profile.buttons[i]=true;}
+        state.status.volume=Some((60,false));
+        state.status.network=Some(true);
+    }
+    let mut l = Layout::with_power(&profile, 5, 1800., true);
     l.liquid=true;
     let room = motion::Stretch::room(l, 1920.);
     let canvas = Rect::from_min_size(pos2(0., 0.), vec2(l.width, l.height) + room);

@@ -357,7 +357,8 @@ fn shortcut_fallback(c:&Card,path:&Path,x:f32,y:f32){
     };
     let font=egui::FontId::new(19.0*c.s,egui::FontFamily::Name("windows-ui-symbols".into()));
     if c.ui.fonts(|fonts|fonts.families().contains(&font.family)&&fonts.has_glyph(&font,glyph)) {
-        c.painter.text(c.pos(x,y),egui::Align2::CENTER_CENTER,glyph,font,theme::WHITE);
+        let run = c.painter.layout_no_wrap(glyph.to_string(), font, theme::WHITE);
+        c.painter.galley(c.pos(x, y) - run.mesh_bounds.center().to_vec2(), run, theme::WHITE);
     }else{
         crate::desk_ui::icon(c,alternate,x-9.,y-9.,18.,theme::WHITE);
     }

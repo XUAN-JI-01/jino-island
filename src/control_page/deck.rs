@@ -1,9 +1,22 @@
 use super::*;
 use crate::{paint, smtc::Transport};
 use egui::Key;
+use crate::paint::island_frame::{ACTION_RADIUS, PANEL_INSET, PANEL_GAP, PANEL_END};
+
+const LEFT: f32 = PANEL_INSET as f32;
+const GAP: f32 = PANEL_GAP as f32;
+const METER_W: f32 = 44.;
+const SIDE_W: f32 = 45.;
+const LEVELS_W: f32 = 2. * (METER_W + GAP) + SIDE_W;
+const LEVELS_X: f32 = PANEL_END as f32 - LEVELS_W;
+const BLOCK_W: f32 = (LEVELS_X - LEFT) * 0.5 - GAP;
+const RADIO_X: f32 = LEFT + BLOCK_W + GAP;
+const SIDE_X: f32 = LEVELS_X + LEVELS_W - SIDE_W;
 const TOP: f32 = 67.;
 const END: f32 = 179.;
-const ROW: f32 = 205.;
+const HALF_H: f32 = (END - TOP - GAP) * 0.5;
+const ACTION_H: f32 = 34.;
+const ROW: f32 = END + GAP + ACTION_H * 0.5;
 const HOLD: f64 = 0.46;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Detail {
@@ -70,58 +83,33 @@ fn press(c: &Card, r: &egui::Response, x: f32, y: f32, radius: f32) -> Press {
         Press::None
     }
 }
-pub(crate) fn pill(c: &Card, x: f32, y: f32, w: f32, h: f32, active: bool, hot: bool) {
-    let a = if active { crate::settings_theme::action(c.ui.ctx()) } else { theme::WHITE };
-    c.fill(
-        x,
-        y,
-        w,
-        h,
-        h * 0.5,
-        paint::alpha(
-            a,
-            if active {
-                0.15
-            } else if hot {
-                0.13
-            } else {
-                0.073
-            },
-        ),
-    );
-    c.stroke(
-        x,
-        y,
-        w,
-        h,
-        h * 0.5,
-        0.8,
-        paint::alpha(
-            a,
-            if hot {
-                0.38
-            } else if active {
-                0.21
-            } else {
-                0.11
-            },
-        ),
-    );
+pub(crate) fn control_face(c: &Card, bounds: [f32; 4], active: bool, hot: bool) {
+    c.panel_face(bounds, ACTION_RADIUS, crate::settings_theme::action(c.ui.ctx()), active, hot);
 }
+
+fn row_top(index: usize) -> f32 {
+    TOP + (HALF_H + GAP) * index as f32
+}
+
+fn meter_center(index: usize) -> f32 {
+    LEVELS_X + METER_W * 0.5 + if index == 0 { METER_W + GAP } else { 0. }
+}
+
 pub(super) fn radio_tile(c: &Card, index: usize, state: RadioState, busy: bool) -> Press {
-    let (x, y) = (143., TOP + 60. * index as f32);
+    let (x, y) = (RADIO_X, row_top(index));
+    let mid = y + HALF_H * 0.5;
     let name = RADIO_LABELS[index];
     let r = c
-        .hit(x, y, 103., 52., ("system-radio", index))
+        .hit(x, y, BLOCK_W, HALF_H, ("system-radio", index))
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(format!("{name} · 点击切换，长按或右键打开选项"));
     let on = state == RadioState::On;
     r.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, !busy, on, name));
-    pill(c, x, y, 103., 52., on, r.hovered() || r.has_focus());
+    control_face(c, [x, y, BLOCK_W, HALF_H], false, r.hovered() || r.has_focus());
     let (h, p) = c.hover_t(&r);
     c.circle(
-        x + 24.,
-        y + 26.,
+        x + 26.,
+        mid,
         16. + h - 1.4 * p,
         if on {
             crate::settings_theme::action(c.ui.ctx())
@@ -132,33 +120,17 @@ pub(super) fn radio_tile(c: &Card, index: usize, state: RadioState, busy: bool) 
     glyph(
         c,
         index,
-        x + 24.,
-        y + 26.,
+        x + 26.,
+        mid,
         if on {
             crate::settings_theme::on_accent(c.ui.ctx())
         } else {
             theme::WHITE
         },
     );
-    c.centered_text(
-        x + 47.,
-        y + 18.,
-        name,
-        11.,
-        W::Semibold,
-        theme::WHITE,
-        H::Left,
-    );
-    c.centered_text(
-        x + 47.,
-        y + 34.,
-        if busy { "切换中" } else { state.text() },
-        10.,
-        W::Regular,
-        if on { crate::settings_theme::action(c.ui.ctx()) } else { theme::GRAY },
-        H::Left,
-    );
-    press(c, &r, x + 24., y + 26., 19.)
+    let caption = if busy { "切换中" } else { state.text() };
+    c.control_label(x + 51., mid, name, caption);
+    press(c, &r, x + 26., mid, 19.)
 }
 pub(super) fn radio_detail(c: &Card, index: usize, cmds: &mut Vec<Cmd>) -> bool {
     let header = c.shifted(0., crate::desk_ui::HEADER);
@@ -200,7 +172,7 @@ pub(super) fn radio_detail(c: &Card, index: usize, cmds: &mut Vec<Cmd>) -> bool 
         let r = c
             .hit(48., y, 323., 39., ("radio-option", index, i))
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        pill(c, 48., y, 323., 39., false, r.hovered() || r.has_focus());
+        control_face(c, [48., y, 323., 39.], false, r.hovered() || r.has_focus());
         crate::desk_ui::icon(c, icon, 64., y + 11.5, 16., crate::settings_theme::action(c.ui.ctx()));
         c.centered_text(
             94.,
@@ -232,8 +204,9 @@ pub(super) enum Slide {
     Details,
 }
 pub(super) fn vertical(c: &Card, index: usize, a: ReadingLevel, preview: &mut Option<u8>) -> Slide {
-    let (x,name)=if index==0 {(319.,crate::tr!("音量","Volume"))}else{(274.,crate::tr!("亮度","Brightness"))};
-    let w = 38.;
+    let name = if index == 0 { crate::tr!("音量","Volume") } else { crate::tr!("亮度","Brightness") };
+    let x = meter_center(index);
+    let w = METER_W;
     let r = c
         .hit_drag(
             x - w / 2.,
@@ -325,12 +298,18 @@ pub(super) fn vertical(c: &Card, index: usize, a: ReadingLevel, preview: &mut Op
 impl App {
     pub(super) fn control_media(&mut self, c: &Card, cmds: &mut Vec<Cmd>) {
         let has = self.media.is_music();
+        let inset = LEFT + 11.;
+        let center = LEFT + BLOCK_W * 0.5;
+        let text_w = BLOCK_W - 2. * (inset - LEFT);
         let open = c
-            .hit(30., TOP, 104., 76., "control-media")
+            .hit(LEFT, TOP, BLOCK_W, 76., "control-media")
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text("打开音乐");
-        c.instrument(30., TOP, 104., END - TOP, crate::settings_theme::action(c.ui.ctx()), false, open.hovered());
-        let cover = c.rect(40., 76., 30., 30.);
+        crate::visual::press_light::card_face(c, egui::Rect::from_min_size(
+            egui::pos2(LEFT, TOP), egui::vec2(BLOCK_W, END - TOP),
+        ));
+        c.instrument(LEFT, TOP, BLOCK_W, END - TOP, crate::settings_theme::action(c.ui.ctx()), false, open.hovered());
+        let cover = c.rect(inset, 76., 30., 30.);
         if let Some((image, texture)) = self.music_artwork.as_ref().filter(|_| has) {
             let [w, h] = image.size;
             let side = w.min(h).max(1) as f32;
@@ -343,8 +322,8 @@ impl App {
                     .with_texture(texture.id(), uv),
             );
         } else {
-            c.fill(40., 76., 30., 30., 8., paint::alpha(crate::settings_theme::action(c.ui.ctx()), 0.18));
-            crate::desk_ui::icon(c, "music-2", 46., 82., 18., crate::settings_theme::action(c.ui.ctx()));
+            c.fill(inset, 76., 30., 30., 8., paint::alpha(crate::settings_theme::action(c.ui.ctx()), 0.18));
+            crate::desk_ui::icon(c, "music-2", inset + 6., 82., 18., crate::settings_theme::action(c.ui.ctx()));
         }
         let title = if has {
             &self.media.title[..]
@@ -352,9 +331,9 @@ impl App {
             crate::tr!("未在播放", "Not playing")
         };
         c.centered_text(
-            40.,
+            inset,
             118.,
-            &c.fit(title, 11.5, W::Semibold, 84.),
+            &c.fit(title, 11.5, W::Semibold, text_w),
             11.5,
             W::Semibold,
             theme::WHITE,
@@ -362,9 +341,9 @@ impl App {
         );
         if has {
             c.centered_text(
-                40.,
+                inset,
                 134.,
-                &c.fit(&self.media.artist, 10., W::Regular, 84.),
+                &c.fit(&self.media.artist, 10., W::Regular, text_w),
                 10.,
                 W::Regular,
                 theme::GRAY,
@@ -392,19 +371,25 @@ impl App {
         .into_iter()
         .enumerate()
         {
-            let x = 52. + i as f32 * 30.;
+            let x = center + (i as f32 - 1.) * (BLOCK_W - 48.) * 0.5;
             let r = c
                 .hit(x - 13., 146., 26., 26., ("quick-track", i))
                 .on_hover_text(label);
             let (hover, push) = c.hover_t(&r);
             let b = c.scaled(x, 159., 1. + hover * 0.07 - push * 0.08);
-            let fg = if has && ok { theme::WHITE } else { theme::DIM };
+            let fg = if !has || !ok {
+                theme::DIM
+            } else if i == 1 || r.hovered() || r.has_focus() {
+                theme::WHITE
+            } else {
+                paint::alpha(theme::WHITE, 0.8)
+            };
             if i == 1 {
                 paint::play_pause(
                     &b,
                     x,
                     159.,
-                    11.,
+                    13.,
                     if self.media.playing { 1. } else { 0. },
                     fg,
                 );
@@ -473,12 +458,9 @@ impl State {
             let selected = Some(client) == view.selected;
             let r = c.hit(48., y, 323., 31., ("system-client", client as u8));
             let enabled = c.live && (can_switch || selected);
-            pill(
+            control_face(
                 c,
-                48.,
-                y,
-                323.,
-                31.,
+                [48., y, 323., 31.],
                 selected,
                 enabled && (r.hovered() || r.has_focus()),
             );
@@ -517,26 +499,20 @@ impl State {
     }
     pub(super) fn shortcuts(&mut self, c: &Card, env: &Env, cmds: &mut Vec<Cmd>) {
         let muted = env.volume.is_some_and(|v| v.1);
-        for (y, label, key) in [
-            (92., if muted { "取消静音" } else { "静音" }, "mute"),
-            (154., "夜间模式", "night"),
+        for (index, label, key) in [
+            (0, if muted { "取消静音" } else { "静音" }, "mute"),
+            (1, "夜间模式", "night"),
         ] {
-            let x = 368.;
+            let top = row_top(index);
+            let x = SIDE_X + SIDE_W * 0.5;
+            let y = top + HALF_H * 0.5;
             let r = c
-                .hit(x - 21., y - 21., 42., 42., ("control", key))
+                .hit(SIDE_X, top, SIDE_W, HALF_H, ("control", key))
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(label);
             let active = key == "mute" && muted;
             let ink = if active { crate::settings_theme::action(c.ui.ctx()) } else { theme::WHITE };
-            pill(
-                c,
-                x - 20.,
-                y - 20.,
-                40.,
-                40.,
-                active,
-                r.hovered() || r.has_focus(),
-            );
+            control_face(c, [SIDE_X, top, SIDE_W, HALF_H], active, r.hovered() || r.has_focus());
             if key == "mute" {
                 glyph(c, 2, x, y, ink);
                 c.seg((x - 7., y - 8.), (x + 7., y + 8.), 1.7, ink);
@@ -573,20 +549,14 @@ impl State {
         }
         let proxy = self.proxy.value.selected.zip(self.proxy.value.switch);
         for (x, w, icon, label, uri) in [
-            (30., 104., "headphones", "声音", "ms-settings:sound"),
-            (143., 103., "zap", "电源", "ms-settings:powersleep"),
-            (
-                255.,
-                133.,
-                "ethernet-port",
-                "系统代理",
-                "ms-settings:network-proxy",
-            ),
+            (LEFT, BLOCK_W, "headphones", "声音", "ms-settings:sound"),
+            (RADIO_X, BLOCK_W, "zap", "电源", "ms-settings:powersleep"),
+            (LEVELS_X, LEVELS_W, "ethernet-port", "系统代理", "ms-settings:network-proxy"),
         ] {
             let is_proxy = label == "系统代理";
             let on = is_proxy && matches!(proxy, Some((_, proxy::Switch::Ready { on: true, .. })));
             let r = c
-                .hit(x, ROW - 17., w, 34., uri)
+                .hit(x, ROW - ACTION_H * 0.5, w, ACTION_H, uri)
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             let r = if let Some((client, status)) = proxy.filter(|_| is_proxy) {
                 let hint = match status {
@@ -598,16 +568,17 @@ impl State {
             } else {
                 r.on_hover_text(format!("打开{label}设置"))
             };
-            pill(c, x, ROW - 17., w, 34., on, r.hovered() || r.has_focus());
-            let x0 = x + (w - c.text_w(label, 11., W::Semibold) - 22.) / 2.;
-            let color = if on { crate::settings_theme::action(c.ui.ctx()) } else { theme::WHITE };
-            crate::desk_ui::icon(c, icon, x0, ROW - 7.5, 15., color);
-            c.centered_text(x0 + 22., ROW, label, 11., W::Semibold, color, H::Left);
+            let hot = r.hovered() || r.has_focus();
+            control_face(c, [x, ROW - ACTION_H * 0.5, w, ACTION_H], on, hot);
+            let color = if on { crate::settings_theme::action(c.ui.ctx()) }
+                else if hot { theme::WHITE } else { paint::alpha(theme::WHITE, 0.84) };
+            let icon_x = c.paired_label([x + w * 0.5, ROW], w, 14., label, 10.5, color);
+            crate::desk_ui::icon(c, icon, icon_x - 7., ROW - 7., 14., color);
             if !c.live {
                 continue;
             }
             if let Some((client, status)) = proxy.filter(|_| is_proxy) {
-                match press(c, &r, x0 + 7.5, ROW, 12.) {
+                match press(c, &r, icon_x, ROW, 12.) {
                     Press::Details => self.menu = Some(Detail::Proxy),
                     Press::Tap if !self.proxy.writing => {
                         if let proxy::Switch::Ready { endpoint, .. } = status {
@@ -626,7 +597,7 @@ impl State {
                     _ => {}
                 }
             } else if is_proxy {
-                match press(c, &r, x0 + 7.5, ROW, 12.) {
+                match press(c, &r, icon_x, ROW, 12.) {
                     Press::Details => self.menu = Some(Detail::Proxy),
                     Press::Tap => open_settings(cmds, uri),
                     _ => {}
@@ -635,5 +606,21 @@ impl State {
                 open_settings(cmds, uri);
             }
         }
+    }
+}
+
+#[test]
+fn panel_grid_controls_share_edges_with_their_actions() {
+    for scale in [1_f32, 1.25, 1.5, 2.] {
+        let same = |a: f32, b: f32| assert_eq!((a*scale).round(), (b*scale).round());
+        same(LEFT + BLOCK_W + GAP, RADIO_X);
+        same(RADIO_X + BLOCK_W + GAP, LEVELS_X);
+        same(meter_center(1) - METER_W * 0.5, LEVELS_X);
+        same(meter_center(1) + METER_W + GAP, meter_center(0));
+        same(meter_center(0) + METER_W * 0.5 + GAP, SIDE_X);
+        same(SIDE_X + SIDE_W, crate::app::PW - LEFT);
+        same(row_top(0), TOP);
+        same(row_top(1) + HALF_H, END);
+        same(END + GAP, ROW - ACTION_H * 0.5);
     }
 }

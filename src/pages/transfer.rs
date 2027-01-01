@@ -224,6 +224,11 @@ impl App {
         y: f32,
         size: f32,
     ) -> bool {
+        // Both home layouts draw an app-specific symbol for packaged system
+        // launchers, even after the shell returns its generic document icon.
+        if crate::taskbar::is_system_stub(path) {
+            return false;
+        }
         if let Some(texture) = self.icons.get(c.ui.ctx(), path).and_then(|item| item.image) {
             image(c, &texture, (x, y), size);
             true

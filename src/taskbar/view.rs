@@ -11,9 +11,20 @@ pub(super) fn ink_text(ui: &Ui, at: egui::Pos2, s: &str, size: f32, color: Color
     ui.painter()
         .galley(at - g.mesh_bounds.center().to_vec2(), g, color);
 }
+// Only scale painted ink. Pointer, wheel and focus regions keep their full cell.
+fn glyph_weight(cmd: &Action) -> f32 {
+    match cmd {
+        Action::Start | Action::Search | Action::Tasks | Action::Desktop => 1.,
+        Action::Input | Action::Power => 0.95,
+        Action::Performance => 0.76,
+        Action::Music | Action::Files => 0.82,
+        _ => 0.88,
+    }
+}
+
 fn divider(ui:&Ui,x:f32,y:f32,ink:Color32,z:f32){
     let p=ui.painter();
-    let h=15.5*z;
+    let h=0.23 * 60. * z;
     let px=1./p.pixels_per_point();
     let axis=(x/px).floor()*px+px*0.5;
     p.vline(axis-px, y-h..=y+h,(px,Color32::from_black_alpha(52)));
@@ -50,9 +61,14 @@ fn hint(ui:&Ui,b:Rect,anchor:Rect,top:bool,name:&str,ink:Color32,z:f32)->Rect{
     r.expand(6.*z)
 }
 // Windows sometimes returns the blank-document icon for these launch stubs.
+// Windows may resolve packaged application stubs to a generic document.
+pub(crate) fn is_system_stub(path: &Path) -> bool {
+    path.parent().and_then(Path::file_name).is_some_and(|s| s.eq_ignore_ascii_case("System32"))
+        && path.file_name().is_some_and(|s| s.eq_ignore_ascii_case("calc.exe") || s.eq_ignore_ascii_case("notepad.exe"))
+}
+
 pub(crate) fn system_stub(ui:&Ui,icon:Rect,path:&Path)->bool{
-    if path.parent().and_then(Path::file_name).is_some_and(|s|s.eq_ignore_ascii_case("System32"))
-        && path.file_name().is_some_and(|s|s.eq_ignore_ascii_case("calc.exe")||s.eq_ignore_ascii_case("notepad.exe")){
+    if is_system_stub(path) {
         placeholder(ui,icon,path);
         return true;
     }
@@ -135,7 +151,7 @@ impl Runtime {
         let mut tip:Option<(String,Rect)>=None;
         let mut spill=Rect::NOTHING;
         let wheel=ui.input(|i|i.raw_scroll_delta.y);
-        let on_meter=pointer.is_some_and(|p|[6,7].iter().any(|&i|l.keys[i]>0. && (p.x-b.left()-l.stretch.local(l.keys[i])).abs()<26.*z));
+        let on_meter=pointer.is_some_and(|p|[6,7,12].iter().any(|&i|l.keys[i]>0. && (p.x-b.left()-l.stretch.local(l.keys[i])).abs()<0.5*Layout::key_width(i,l.native_dock)*z));
         let at = |x: f32| pos2(b.left() + l.stretch.local(x), y);
         let box_at = |x: f32, w: f32| Rect::from_min_max(
             pos2(at(x - w * 0.5).x, b.top() + 3. * z),
@@ -154,15 +170,27 @@ impl Runtime {
             let value=self.lifts.sample(id,weight,now,motion).clamp(-0.45,1.10);
             let c = pos2(r.center().x,y)-vec2(0.,sign*value*3.5*z);
             let strength=if matches!(cmd,Action::Power|Action::Desktop){0.06}else{0.16};
-            let scale=z*(1.+strength*value);
-            system_glyph(ui,c,&cmd,&self.status,ink,accent,scale,
-                live && self.meter.is_some_and(|m| m.2.elapsed().as_millis()<120));
+            let scale=z * glyph_weight(&cmd) * (1. + strength * value);
+            let label=if l.native_dock && matches!(cmd,Action::Volume|Action::Network|Action::Performance){
+                crate::tr!("控制中心","Control Center")
+            }else{label};
+            if l.native_dock && cmd==Action::Start {
+                let d=(42.+4.*value)*z;
+                let tile=Rect::from_center_size(c,Vec2::splat(d));
+                p.rect_filled(tile,d*0.255,crate::paint::alpha(ink,0.14+value*0.06));
+                p.rect_stroke(tile,d*0.255,(z,crate::paint::alpha(ink,0.22)),egui::StrokeKind::Inside);
+                for i in -1..=1 {for j in -1..=1 {
+                    let pt=c+vec2(i as f32,j as f32)*(d*0.22);
+                    p.circle_filled(pt,d*0.066,ink);
+                }}
+            }else{system_glyph(ui,c,&cmd,&self.status,ink,accent,scale,
+                live && self.meter.is_some_and(|m| m.2.elapsed().as_millis()<120));}
             if cmd==Action::Notifications && self.status.notices>0{
-                badge(ui,c+vec2(8.,-11.)*z,self.status.notices,z*0.88,Color32::from_rgb(12,128,240));
+                badge(ui,c+vec2(8.,-10.)*z,self.status.notices,z*0.80,Color32::from_rgb(12,128,240));
             }
             if live && resp.hovered(){
                 tip=Some((label.to_owned(),r));
-                if matches!(cmd,Action::Performance|Action::Music) && wheel.abs()>0.01 {
+                if (matches!(cmd,Action::Performance|Action::Music) || (l.native_dock && cmd==Action::Volume)) && wheel.abs()>0.01 {
                     let player=cmd==Action::Music && self.status.music_volume.is_some();
                     if let Some(n)=if player{self.status.music_volume}else{self.status.volume.map(|v|v.0)}{
                         let prev=self.wheel_level.filter(|(_,t)|t.elapsed().as_millis()<550).map_or(n,|p|p.0);
@@ -179,7 +207,7 @@ impl Runtime {
             }
         };
         for (i,cmd,label) in dock_buttons(){
-            if l.keys[i]>0. {control(l.keys[i],Layout::key_width(i),cmd,label);}
+            if l.keys[i]>0. {control(l.keys[i],Layout::key_width(i,l.native_dock),cmd,label);}
         }
 
         drop(control);
@@ -256,7 +284,9 @@ impl Runtime {
             let x = start + (k - self.offset) as f32 * l.pitch + l.pitch / 2.;
             let mut hit = box_at(x, l.pitch);
             let magnification=l.stretch.lens(k-self.offset);
-            let extra=(10.+magnification*12.)*z;
+            let extra=if l.native_dock {
+                (l.icon()*(0.5+magnification)-l.height*0.5+6.*z).max(10.*z)
+            }else{(10.+magnification*12.)*z};
             if self.top_edge{hit.max.y+=extra;}else{hit.min.y-=extra;}
             let id = app_id(row);
             let rest=hit.center().x-b.left();
@@ -291,15 +321,15 @@ impl Runtime {
             // A separate spring is only needed for pressing and releasing.
             let pressed=resp.is_pointer_button_down_on() && !grabbed;
             let press=self.lifts.sample(id,if pressed{-0.17}else{0.},now,motion);
-            let t=(magnification + if motion {press*l.gain()} else {0.}).clamp(-0.22,0.68);
+            let t=(magnification + if motion {press*l.gain()} else {0.}).clamp(-0.40,0.68);
             let pitch = hit.width();
             let bounce = (self.reveal - 1.).max(0.) * 1.35;
             let entry = if !live && self.reveal > 0. {
                 motion::arrival(self.reveal, k-self.offset, l.slots)
             } else { 1. };
             let wave = 0.45*profile.wave(hit.center().x-b.left());
-            let size=(34.*z*(1.+t+bounce)).min(pitch-4.*z)*entry;
-            let lift=(size-34.*z)*0.5+wave+if grabbed && motion {7.*z}else{0.};
+            let size=(l.icon()*(1.+t+bounce)).min(pitch-4.*z)*entry;
+            let lift=(size-l.icon())*0.5+wave+if grabbed && motion {7.*z}else{0.};
             let center=pos2(hit.center().x,y-sign*lift);
             let icon=Rect::from_center_size(center,Vec2::splat(size));
             let tile=icon.expand(2.*z);
@@ -312,7 +342,12 @@ impl Runtime {
                 }else{0.};
                 p.rect_filled(tile.expand(2.*z),size*0.28,crate::paint::alpha(ink,0.34+pulse));
             }else{ui.ctx().data_mut(|d|d.remove::<f64>(id.with("attention")));}
-            if !system_stub(ui,icon,&row.app.target) && !self.icons.paint_dock(ui,&row.app.target,icon,34.*z,
+            let (icon,base)=if l.glass_tiles{
+                p.rect_filled(icon,size*0.26,crate::paint::alpha(ink,0.14));
+                p.rect_stroke(icon,size*0.26,(z,crate::paint::alpha(ink,0.20)),egui::StrokeKind::Inside);
+                (icon.shrink(size*0.12),l.icon()*0.76)
+            }else{(icon,l.icon())};
+            if !system_stub(ui,icon,&row.app.target) && !self.icons.paint_dock(ui,&row.app.target,icon,base,
                 t.abs()<0.001 && (pitch-l.pitch).abs()<0.001 && bounce==0. && entry==1. && wave==0.) {
                 placeholder(ui,icon,&row.app.target);
             }
@@ -323,7 +358,7 @@ impl Runtime {
                 if !b.contains_rect(badge_box){spill=spill.union(badge_box.expand(1.));}
             }
             if !row.windows.is_empty() {
-                let marker=pos2(center.x,y+sign*22.5*z);
+                let marker=pos2(center.x,y+sign*(if l.native_dock {26.}else{22.5})*z);
                 if selected {
                     p.rect_filled(Rect::from_center_size(marker,vec2(9.,3.)*z),2.*z,accent);
                 }else{
@@ -386,30 +421,30 @@ impl Runtime {
         }
         if live && self.drag.is_none() && !app_over && pointer.is_some() && ui.input(|i|i.pointer.secondary_clicked()) {action=Some(Action::Settings);}
         if l.clock {
-            let clock_rect=box_at(l.clock_x,96.*z);
+            let clock_rect=box_at(l.clock_x,(if l.native_dock {70.}else{96.})*z);
             let center=clock_rect.center();
-            ink_text(
-                ui,
-                center - vec2(0., 7.6*z),
-                time,
-                15.*z,
-                if timer { accent } else { ink },
-                W::Bold,
-            );
+            let main_ink = if timer { accent } else { ink };
+            let main = p.layout_job(crate::paint::island_text(time, 15.*z, main_ink, W::Semibold));
             let detail = if timer {
                 crate::tr!("专注中", "Focus").to_owned()
             } else {
-                self.status.date.replace('-', "/")
+                if l.native_dock && self.status.date.len()==10 {
+                    self.status.date.get(5..).unwrap_or_default().replace('-',"/")
+                } else {self.status.date.replace('-', "/")}
             };
-            let mut job =
-                crate::paint::island_text(&detail, 11.4*z, crate::paint::alpha(ink, 0.8), W::Semibold);
-            job.wrap = egui::text::TextWrapping::truncate_at_width(76.*z);
-            let g = p.layout_job(job);
-            p.galley(
-                center + vec2(0., 9.*z) - g.mesh_bounds.center().to_vec2(),
-                g,
-                ink,
-            );
+            let sub_ink = crate::paint::alpha(ink, 0.76);
+            let mut job = crate::paint::island_text(&detail, 11.4*z, sub_ink, W::Regular);
+            job.wrap = egui::text::TextWrapping::truncate_at_width((if l.native_dock{64.}else{76.})*z);
+            let sub = p.layout_job(job);
+            if sub.mesh_bounds.is_positive() {
+                let group = crate::paint::island_frame::stacked_ink(
+                    center, main.mesh_bounds.size(), sub.mesh_bounds.size(), 4.*z, egui::Align::Center,
+                );
+                p.galley(group[0].min - main.mesh_bounds.min.to_vec2(), main, main_ink);
+                p.galley(group[1].min - sub.mesh_bounds.min.to_vec2(), sub, sub_ink);
+            } else {
+                p.galley(center - main.mesh_bounds.center().to_vec2(), main, main_ink);
+            }
             if live
                 && ui
                     .interact(clock_rect, ui.id().with("dock-clock"), Sense::click())
@@ -419,7 +454,7 @@ impl Runtime {
                 action = Some(if timer && pointer.is_some_and(|pos|pos.y>center.y){Action::Calendar}else{Action::Time});
             }
         }
-        if n>0 && l.right>11.*z {divider(ui,at(l.width-l.right).x,y,ink,z);}
+        if n>0 && l.right>17.*z {divider(ui,at(l.width-l.right+if l.native_dock{2.*z}else{0.}).x,y,ink,z);}
         self.lifts.finish(ui.ctx());
         self.lift_rect=(live && spill.is_positive()).then_some(spill);
         self.name_rect=None;
@@ -440,14 +475,7 @@ impl Runtime {
     }
 }
 
-impl App {
-    pub(crate) fn taskbar_settings(&mut self, ui: &mut Ui) {
-        let mut look = self.auxiliary_capsule(true);
-        let pref = &mut self.settings.dabai.taskbar;
-        let state = &mut self.dabai.taskbar;
-        settings_card(ui, |ui| {
-            setting_row(ui,crate::tr!("显示悬浮任务栏","Show floating dock"),crate::tr!("可独立选择显示屏。全屏时自动隐藏。","Choose displays independently. Hidden in full screen."),&mut pref.enabled);
-            let (b, _) = ui.allocate_exact_size(vec2(ui.available_width(), 100.), Sense::hover());
+pub(super) fn preview_dock(ui:&Ui,b:Rect,mut look:Look,pref:&Preferences,state:&mut Runtime,wave:([u8;3],bool)){
             crate::visual::preview_stage(ui,b,look.festival,look.skin == crate::model::Skin::Liquid);
             let pins = pref.pins.as_deref().unwrap_or_default();
             let mut preview = Runtime {
@@ -458,7 +486,7 @@ impl App {
             if preview.status.date.is_empty() {
                 preview.status.date = chrono::Local::now().format("%Y-%m-%d").to_string();
             }
-            preview.status.wave=(self.settings.dabai.wave_rgb,self.settings.dabai.wave_flow);
+            preview.status.wave=wave;
             let logical_width=ui.input(|i|i.viewport().monitor_size.map_or(1440.,|m|m.x));
             let mut layout=Layout::with_power(pref,pins.len(),(logical_width-24.).max(208.),preview.status.battery.is_some())
                 .fit(b.size()-vec2(24.,16.));
@@ -476,6 +504,22 @@ impl App {
             preview.draw(ui, bounds, layout, colors, 0, &time, false, false);
             state.icons = preview.icons;
             state.preview_loaded = true;
+}
+
+impl App {
+    pub(crate) fn taskbar_settings(&mut self, ui: &mut Ui) {
+        let look = self.auxiliary_capsule(true);
+        let pref = &mut self.settings.dabai.taskbar;
+        let state = &mut self.dabai.taskbar;
+        settings_card(ui, |ui| {
+            setting_row(ui,crate::tr!("显示悬浮任务栏","Show floating dock"),crate::tr!("可独立选择显示屏。全屏时自动隐藏。","Choose displays independently. Hidden in full screen."),&mut pref.enabled);
+            let (b, _) = ui.allocate_exact_size(vec2(ui.available_width(), 100.), Sense::hover());
+            preview_dock(ui,b,look,pref,state,(self.settings.dabai.wave_rgb,self.settings.dabai.wave_flow));
+            setting_row(ui,crate::tr!("原生 Dock 布局","Native Dock layout"),
+                crate::tr!("放大应用图标。点击网络、音量或状态圆环，在任务栏旁打开控制中心。","Larger apps. Open Control Center from network, volume or status."),&mut pref.native_dock);
+            setting_row(ui,crate::tr!("玻璃图标","Glass tiles"),crate::tr!("为应用图标添加半透明方形底板。","Place app icons on translucent tiles."),&mut pref.glass_tiles);
+            setting_row(ui,crate::tr!("悬停放大","Magnify icons"),crate::tr!("图标随指针放大，相邻应用向两侧让位。","Nearby apps move aside as the hovered icon grows."),&mut pref.magnify);
+            if ui.button(crate::tr!("重新打开设置引导","Open setup guide")).clicked(){pref.setup=true;pref.enabled=true;pref.native_dock=true;}
             dock_slider(ui,crate::tr!("大小","Size"),&mut pref.size,80..=140,5.,100,"%");
             dock_slider(ui,crate::tr!("图标间距","Icon spacing"),&mut pref.spacing,2..=40,1.,4,"");
             settings_hint(ui,crate::tr!("仅调整任务栏大小，不影响小岛和首页。","Resize the dock independently of the island and Home."));
@@ -714,7 +758,10 @@ fn dock_choice_columns_fit_settings_widths(){
 
 fn dock_choices(ui:&mut Ui,pref:&mut Preferences,title:&str,indices:&[usize]){
     settings_hint(ui,title);
-    let all=dock_buttons();
+    let mut all=dock_buttons();
+    if pref.native_dock {
+        for (i,_,label) in &mut all {if *i==12{*label=crate::tr!("音量","Volume");}}
+    }
     let minimum=indices.iter().filter_map(|&i|all.iter().find(|b|b.0==i))
         .map(|b|ui.painter().layout_no_wrap(b.2.into(),egui::FontId::proportional(12.),ui.visuals().text_color()).size().x+38.)
         .fold(106_f32,f32::max);
@@ -813,7 +860,7 @@ fn system_glyph(
             let progress=status.level.map(|s|s.1 as f32/100.).or_else(||status.battery.map(|v|v as f32/100.)).unwrap_or(1.).clamp(0.,1.);
             let arc=|end:f32,color|{
                 let pts=(0..=56).map(|i|{let a=(122.+296.*i as f32/56.*end).to_radians();at(a.cos()*13.2,a.sin()*13.2)}).collect();
-                p.add(egui::Shape::line(pts,(2.1*k,color)));
+                p.add(egui::Shape::line(pts,(1.85*k,color)));
             };
             arc(1.,crate::paint::alpha(ink,0.23));
             let v=if crate::bar_layout::animations_enabled(){ui.ctx().animate_value_with_time(ui.id().with("ring-value"),progress,0.18)}else{progress};
@@ -846,7 +893,7 @@ fn system_glyph(
                 let col=if flow{crate::paint::wave_ink(i as f32,t,motion)}
                     else if [r,g,b]==[255;3]{ink}
                     else{Color32::from_rgb(r,g,b)};
-                p.line_segment([at(x,-h),at(x,h)],(2.65*k,col));
+                p.line_segment([at(x,-h),at(x,h)],(2.25*k,col));
             }
         }
         Action::Start => {
@@ -955,5 +1002,16 @@ fn system_glyph(
             }
         }
         _ => {}
+    }
+}
+
+#[test]
+fn dock_status_weights_and_shortcut_fallbacks() {
+    assert!(is_system_stub(Path::new("Windows/System32/CALC.exe")));
+    assert!(is_system_stub(Path::new("Windows/system32/notepad.exe")));
+    assert!(!is_system_stub(Path::new("Apps/notepad.exe")));
+    assert!(!is_system_stub(Path::new("Windows/System32/mstsc.exe")));
+    for cmd in [Action::Performance, Action::Music, Action::Notifications, Action::Network] {
+        assert!(glyph_weight(&cmd) < glyph_weight(&Action::Start));
     }
 }

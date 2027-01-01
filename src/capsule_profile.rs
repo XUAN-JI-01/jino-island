@@ -1,7 +1,7 @@
 //! User data belongs to the Windows account, independently of install location or version.
 use std::{fs, io::{self, Write}, path::{Path, PathBuf}, sync::atomic::{AtomicU64, Ordering}};
 
-const DIRECTORY: &str = "Jino.Island";
+const DIRECTORY: &str = "Jino.Island.DockPreview";
 const DEFAULTS: &[u8] = include_bytes!("../assets/capsule-defaults.txt");
 const BACKUP: &str = "settings.previous.txt";
 const IMPORT: &str = "settings.imported.txt";
@@ -47,20 +47,11 @@ pub(super) fn root() -> PathBuf {
 pub(super) fn prepare() -> io::Result<()> {
     if let Some(dir) = resolve_explicit_root()? { return prepare_at(&dir, &[]); }
     let account = windows_account_data().ok_or_else(|| io::Error::other("无法定位当前 Windows 账户的数据目录，已暂停启动。"))?;
-    let destination = account.join(DIRECTORY);
-    import_dabai_preferences(&account, &destination)?;
-    let mut legacy = Vec::new();
-    if let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_owned)) {
-        legacy.push(dir.join(DIRECTORY));
-    }
-    // A relative data directory was used when LOCALAPPDATA was missing. Only import from
-    // a directory associated with our executable, never an arbitrary shell working folder.
-    if let Ok(dir) = std::env::current_dir() {
-        if dir.join("Jino的小岛.exe").is_file() { legacy.push(dir.join(DIRECTORY)); }
-    }
-    prepare_at(&account.join(DIRECTORY), &legacy)
+    // Standalone preview. Never migrate settings from a regular installation.
+    prepare_at(&account.join(DIRECTORY), &[])
 }
 
+#[cfg(test)]
 fn import_dabai_preferences(account: &Path, destination: &Path) -> io::Result<()> {
     let previous = account.join("WorkIsland.Daozai").join("settings.txt");
     if !destination.join("settings.txt").exists() && previous.is_file() {
